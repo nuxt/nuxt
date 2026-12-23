@@ -4,8 +4,6 @@
  */
 declare module '#build/app-component.mjs'
 declare module '#build/app.config.mjs'
-declare module '#build/component-chunk'
-declare module '#build/component-chunk.mjs'
 declare module '#build/component-names.mjs'
 declare module '#build/components'
 declare module '#build/components.islands'

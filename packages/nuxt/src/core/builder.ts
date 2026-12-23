@@ -12,7 +12,7 @@ import { isDirectory } from '../utils.ts'
 import { generateApp as _generateApp, assertNoCircularPluginDependencies, clearPluginSourceCache, createApp, invalidateAppStructure } from './app.ts'
 import { checkForExternalConfigurationFiles } from './external-config-files.ts'
 import { createChangedFileFilter } from './template-dependencies.ts'
-import { BuildInputsPlugin, cleanupCaches, getVueHash, recordBundlerInputs } from './cache.ts'
+import { BuildInputsPlugin, cleanupCaches, getVueHash, recordBundlerInputs, replaceRestoredBuildId } from './cache.ts'
 import { clearParseCache } from './utils/parse.ts'
 import type { Nuxt, NuxtBuilder, NuxtHooks } from 'nuxt/schema'
 
@@ -115,14 +115,14 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
   }
 
   const cache = isBuildCacheEnabled(nuxt)
-    ? await getVueHash(nuxt).catch((error) => { consola.warn('Failed to read the build cache.', error) })
+    ? await getVueHash(nuxt).catch(async (error) => {
+        consola.warn('Failed to read the build cache.', error)
+        await replaceRestoredBuildId(nuxt)
+      })
     : undefined
   if (cache) {
-    const { restoreCache, collectCache, collectServerCache, refreshSsrCache, clientCachePlugins } = cache
-    const hit = await restoreCache().catch((error) => {
-      consola.warn('Failed to read the build cache.', error)
-      return false
-    })
+    const { restoreCache, collectCache, collectServerCache, refreshSsrCache, isClientRebuilt, clientCachePlugins } = cache
+    const hit = await restoreCache()
 
     if (hit && useServerBuild(nuxt).buildsSeparately) {
       // `@nuxt/nitro-server` builds nitro from `build:done` in the legacy path
@@ -142,7 +142,7 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
 
     nuxt.hooks.hookOnce('build:done', async () => {
       try {
-        await Promise.all([hit ? refreshSsrCache() : collectCache(), collectServerCache()])
+        await Promise.all([hit && !isClientRebuilt() ? refreshSsrCache() : collectCache(), collectServerCache()])
       } catch (error) {
         consola.warn('Failed to write the build cache.', error)
       }

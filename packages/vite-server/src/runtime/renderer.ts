@@ -24,13 +24,20 @@ export interface NuxtRenderer {
  * them. Keys a module declares through `RouteRuleConfigExtensions` are carried as well.
  */
 export type MatchRouteRules = (path: string, method?: string) => {
-  ssr?: boolean
-  streaming?: boolean
-  noScripts?: boolean
-  csp?: CSPRouteRule
-  prerender?: boolean
-  redirect?: { to: string, status?: number, base?: string } | false
-  headers?: Record<string, string>
+  'ssr'?: boolean
+  'streaming'?: boolean
+  'noScripts'?: boolean
+  'csp'?: CSPRouteRule
+  '~cspRules'?: Record<string, number>
+  '~cspReadings'?: Array<Record<string, number>>
+  'prerender'?: boolean
+  'redirect'?: { to: string, status?: number, base?: string } | false
+  'headers'?: Record<string, string>
+}
+
+interface ErrorRenderState {
+  /** The rules that select the CSP of the request an error page is rendered for, in place of those of the error route. */
+  '~error-csp-rules'?: Pick<ReturnType<MatchRouteRules>, '~cspRules' | '~cspReadings'>
 }
 
 /**
@@ -51,7 +58,11 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     runtimeConfig,
     buildAssetsURL,
     publicAssetsURL,
-    getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method) }),
+    getRouteRules: event => ({
+      ssr: true,
+      ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method),
+      ...(event.context as { nuxt?: ErrorRenderState }).nuxt?.['~error-csp-rules'],
+    }),
     matchRouteRules: (path, event) => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL), event.req.method) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
@@ -266,6 +277,7 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
     // for are reported alongside those the failed render collected before it threw
     const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
     state['~rendering-error'] = true
+    state['~error-csp-rules'] = { '~cspRules': rules['~cspRules'], '~cspReadings': rules['~cspReadings'] } satisfies ErrorRenderState['~error-csp-rules']
     if (rules.ssr === false) {
       state.noSSR = true
     }

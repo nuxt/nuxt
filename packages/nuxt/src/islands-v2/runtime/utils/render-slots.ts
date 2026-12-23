@@ -101,7 +101,8 @@ export function renderScopedSlot (slots: Slots, name: string, props: Record<stri
 
 function isOwnSlot (slots: Slots, name: string): boolean {
   // `<NuxtIsland>` renders its `fallback` slot itself while loading or on error.
-  return name !== '_' && name !== 'fallback' && Object.hasOwn(slots, name) && typeof slots[name] === 'function'
+  // The slot is read first, which tracks it even while the page lacks it.
+  return name !== '_' && name !== 'fallback' && typeof slots[name] === 'function' && Object.hasOwn(slots, name)
 }
 
 // Vue hydrates a component root as one node unless it starts with `<!--[-->`.

@@ -269,6 +269,25 @@ describe('compileCspPolicy', () => {
 })
 
 describe('resolveCspRendererConfig', () => {
+  it('shares module sources and route rule IDs between copies of `@nuxt/kit`', async () => {
+    vi.resetModules()
+    const copy = await import('../../kit/src/internal/csp.ts')
+    expect(copy.resolveCspRendererConfig).not.toBe(resolveCspRendererConfig)
+
+    const rule = (host: string) => ({ csp: { directives: { 'img-src': [host] } } })
+    const nuxt = mockNuxt({ csp: resolveCsp(true), routeRules: { '/a': rule('https://a.test'), '/b': rule('https://b.test') } })
+    copy.registerModuleCspSources({ 'img-src': ['https://module.test'] }, nuxt)
+    expect(resolveCspRendererConfig(nuxt).input?.context.moduleSources).toEqual({ 'img-src': ['https://module.test'] })
+    expect(resolveCspRendererConfig(mockNuxt({ csp: resolveCsp(true) })).input?.context.moduleSources).toBeUndefined()
+
+    const reversed: Record<string, Record<string, any>> = { '/b': rule('https://b.test'), '/a': rule('https://a.test') }
+    copy.assignCspRouteRuleIds(nuxt, reversed)
+    const { rules } = resolveCspRendererConfig(nuxt).input!
+    for (const path in reversed) {
+      expect(rules![Object.keys(reversed[path]!['~cspRules'])[0]!]).toEqual(reversed[path]!.csp)
+    }
+  })
+
   it('returns all flags false when CSP is disabled', () => {
     expect(resolveCspRendererConfig(mockNuxt())).toEqual({ enabled: false, hasNonce: false, hasSri: false })
   })

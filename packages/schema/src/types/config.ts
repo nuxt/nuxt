@@ -251,7 +251,7 @@ interface ResolvedConfigSchema {
   features: { noScripts: Exclude<ConfigSchema['features']['noScripts'], true> }
   experimental: {
     payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
-    componentIslands: Exclude<ConfigSchema['experimental']['componentIslands'], 'local' | 'local+remote'>
+    componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
     parseErrorData: true
   }

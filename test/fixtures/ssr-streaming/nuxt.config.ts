@@ -7,8 +7,6 @@ export default withMatrix({
   },
   experimental: {
     ssrStreaming: true,
-    // Enables the legacy `nuxt-client` selective-client island path exercised by
-    // `/islands` (the `uid;client` teleport marker).
-    componentIslands: { version: 'v1', selectiveClient: true },
+    componentIslands: true,
   },
 })

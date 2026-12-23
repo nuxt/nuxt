@@ -57,7 +57,7 @@ const defaults = { theme: 'light' }
 useState('settings', () => defaults)
 
 // A new object on each call
-useState('settings', () => ({ theme: 'light' }))
+useState('preferences', () => ({ theme: 'light' }))
 ```
 ::
 

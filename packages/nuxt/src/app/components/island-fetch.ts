@@ -35,10 +35,6 @@ export interface IslandFetchOptions {
   }
   apply: (result: NuxtIslandResponse) => void | Promise<void>
   /**
-   * Makes instances with the same island key share one fetch, and so one response, during a server render.
-   */
-  shareServerFetch?: boolean
-  /**
    * Guards the fetch of a remote island against a hostile server.
    * Redirects are refused, the response is bounded in time and its prerender hints are ignored.
    * This reads its body, bounding its size and filtering its head.
@@ -275,7 +271,7 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
     const nonces = [result.nonce, ...result.nonces ?? []]
     // The client accepts more than two nonces without checking the HTML. See `holdsNonces`.
     if (nonces.length > 2 || nonces.some(nonce => result.html.includes(nonce))) { return true }
-    if (result.components || result.slots || result.chunks) { return true }
+    if (result.chunks) { return true }
     const head = result.head
     return !!head && typeof head === 'object' && Object.keys(head).length > 0
   }
@@ -295,8 +291,9 @@ export function useIslandFetch (options: IslandFetchOptions): IslandFetch {
   function fetchComponent (force = false): Promise<void> {
     removeUngrantedHead()
     const promises = nuxtApp[PROMISES_KEY] ||= {}
-    // A shared server fetch stays cached for the whole render, as the payload keeps no HTML to reuse.
-    const shared = import.meta.server && !!options.shareServerFetch
+    // Instances with the same island key share one fetch for the whole server render.
+    // The payload keeps one set of nonces per key, and no HTML to reuse.
+    const shared = import.meta.server
     const key = islandKey.value
     const id = shared ? `${SHARED_PREFIX}${key}` : `${uid.value}:${key}`
     if (force) { delete promises[id] }

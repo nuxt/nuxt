@@ -12,7 +12,7 @@ import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
 import { hashChunkRef } from '../packages/nuxt/src/islands-v2/plugins/compiler/paths'
 
-import { isDev, isWebpack, islandsV2, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
+import { isDev, isWebpack, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
 import { fixturePath, renderPage, setupFixture } from './utils'
 
 /** Per-step cap under the fixture projects' `testTimeout` (20s, 60s on Windows), so a stalled wait names the step that stalled. */
@@ -84,18 +84,14 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     // test islands wrapped with client-only
     expect(await page.locator('#wrapped-client-only').innerHTML()).toContain('Was router enabled')
 
-    if (islandsV2 || !isWebpack) {
-      // test nested client components
-      await page.locator('.server-with-nested-client button').click()
-      expect(await page.locator('.server-with-nested-client .sugar-counter').innerHTML()).toContain('Sugar Counter 13 x 1 = 13')
-    }
+    // test nested client components
+    await page.locator('.server-with-nested-client button').click()
+    expect(await page.locator('.server-with-nested-client .sugar-counter').innerHTML()).toContain('Sugar Counter 13 x 1 = 13')
 
-    if (islandsV2 || !isWebpack) {
-      // test client component interactivity
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
-      await page.locator('.interactive-component-wrapper button').click()
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
-    }
+    // test client component interactivity
+    expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
+    await page.locator('.interactive-component-wrapper button').click()
+    expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
 
     await page.close()
   })
@@ -106,12 +102,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     await page.getByText('Go to page with lazy server component').click()
 
     const text = await page.innerText('pre')
-    if (islandsV2) {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"> Loading server component </section><section id="no-fallback"><!----></section><!---->"')
-    } else {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"> Loading server component </section><section id="no-fallback"><div></div></section><div></div>"')
-      expect(text).toContain('Loading server component')
-    }
+    expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"> Loading server component </section><section id="no-fallback"><!----></section><!---->"')
     expect(text).not.toContain('async component that was very long')
 
     await page.waitForFunction(() => (document.querySelector('#no-fallback') as HTMLElement)?.innerText?.includes('async component'))
@@ -145,13 +136,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
 
     const text = normaliseIslandHTML(await page.innerText('pre'))
 
-    if (islandsV2) {
-      expect(text).toMatchInlineSnapshot(`" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border: 1px solid red;"> The component below is not a slot but declared as interactive <!--i:c:NONCE[{"multiplier":1},"/components/Counter.vue","default"]--><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--/i:c:NONCE--></div></div>"`)
-    } else if (isWebpack) {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <div class="sugar-counter" nuxt-client=""> Sugar Counter 12 x 1 = 12 <button> Inc </button></div></div></div>"')
-    } else {
-      expect(text).toMatchInlineSnapshot('" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--[--><div style="display: contents;" data-island-component></div><!--teleport start--><!--teleport end--><!--]--></div></div>"')
-    }
+    expect(text).toMatchInlineSnapshot(`" End page <pre></pre><section id="fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><section id="no-fallback"><div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">42</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div></section><div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border: 1px solid red;"> The component below is not a slot but declared as interactive <!--i:c:NONCE[{"multiplier":1},"/components/Counter.vue","default"]--><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--/i:c:NONCE--></div></div>"`)
     expect(text).toContain('async component that was very long')
 
     await page.waitForFunction(() => (document.querySelector('#no-fallback') as HTMLElement)?.innerText?.includes('async component'))
@@ -286,6 +271,29 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  it('shows slots the page adds after an island has mounted, and removes them again', async () => {
+    const { page, consoleLogs, requests } = await renderPage('/island-late-slots')
+    try {
+      await page.waitForLoadState('networkidle')
+      const late = page.locator('#late-slot')
+      for (const count of [1, 2]) {
+        await page.locator('#late-slot-toggle').click()
+        await late.click()
+        await expect.poll(() => late.innerText()).toContain(`late ${count}`)
+        expect(await page.locator('#late-slot-count').innerText()).toContain(`page ${count}`)
+        expect(await page.locator('.unused-fallback').count()).toBe(0)
+        expect(await page.locator('.slot-echo #late-slot-in-client').innerText()).toContain(`late in client ${count}`)
+        await page.locator('#late-slot-toggle').click()
+        await expect.poll(() => late.count()).toBe(0)
+        expect(await page.locator('.unused-fallback').count()).toBe(1)
+      }
+      expect(requests.filter(url => url.includes('/__nuxt_island/'))).toEqual([])
+      expect(consoleLogs.filter(log => log.text.includes('Hydration'))).toEqual([])
+    } finally {
+      await page.close()
+    }
+  })
+
   it('refreshes an island whose context holds values other than strings', async () => {
     const { page } = await renderPage('/island-context')
     try {
@@ -305,7 +313,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     expect(response.status).toBe(200)
     const html = await response.text()
     expect(html).toContain('Island 403 failed with 403')
-    expect(html).toContain('Island 204 failed with')
+    expect(html).toContain('Island 204 failed with 500')
     expect(html).not.toContain('island content')
   })
 
@@ -318,9 +326,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
       await page.waitForLoadState('networkidle')
       expect(await page.locator('#island-error-fallback').textContent()).toContain('Island failed with 404')
       expect(await page.locator('#island-error-no-fallback').textContent()).not.toContain('never rendered')
-      if (islandsV2) {
-        expect(consoleLogs.filter(log => log.text.includes('Hydration'))).toEqual([])
-      }
+      expect(consoleLogs.filter(log => log.text.includes('Hydration'))).toEqual([])
 
       await page.locator('#island-error-recover').click()
       await expect.poll(() => page.locator('#island-error').textContent()).toContain('Route: /island-error')
@@ -343,7 +349,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
-  it.skipIf(!islandsV2)('renders page slots interactively at the island\'s own slot placeholders', async () => {
+  it('renders page slots interactively at the island\'s own slot placeholders', async () => {
     // The island response has no page slots, so it only holds markers and fallbacks.
     const island = await $fetch<NuxtIslandResponse>(islandURL('ServerSlots'))
     expect(normaliseIslandHTML(island.html!)).toMatchInlineSnapshot(`"<div class="server-slots"><div class="slot-box"><!--[--><p class="box-content"> island box content </p><!--]--></div><!--i:s:NONCE["default",{},null,"\\u003Cp class=\\"default-fallback\\"> default fallback \\u003C/p>"]--><!--/i:s:NONCE--><!--i:c:NONCE[null,"/components/SlotEcho.vue","default"]--><div class="slot-echo"><button class="slot-echo-inc"> echo 0</button><!--[--><!--i:v:NONCE["default",""]--><!--i:s:NONCE["in-client",{},null,""]--><!--/i:s:NONCE--><!--/i:v:NONCE--><!--]--></div><!--/i:c:NONCE--><!--i:s:NONCE["unused",{},null,"\\u003Cp class=\\"unused-fallback\\"> unused fallback \\u003C/p>"]--><!--/i:s:NONCE--></div>"`)
@@ -387,7 +393,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
-  it.skipIf(!islandsV2)('renders identical islands on a page once and hydrates each of them', async () => {
+  it('renders identical islands on a page once and hydrates each of them', async () => {
     // Each island render has its own nonces, so a single nonce in the page means a single render.
     const html = await $fetch<string>('/island-twins')
     expect(new Set([...html.matchAll(/i:s:([a-z0-9]+)\[/g)].map(match => match[1])).size).toBe(1)
@@ -473,7 +479,7 @@ describe('component islands', () => {
     expect((await contents(output.serverDir)).some(code => code.includes(marker))).toBe(true)
   })
 
-  it.skipIf(!oncePerBuild || isDev || !islandsV2)('loads the client half of a pair and never a server-only component with `v-load-client`', async () => {
+  it.skipIf(!oncePerBuild || isDev)('loads the client half of a pair and never a server-only component with `v-load-client`', async () => {
     // @ts-expect-error ssssh! untyped secret property
     const { output } = useTestContext().nuxt._nitro.options
     const contents = async (dir: string) => (await Promise.all((await glob('**/*.{js,mjs}', { cwd: dir, absolute: true })).map(file => readFile(file, 'utf8')))).join('\n')
@@ -486,7 +492,7 @@ describe('component islands', () => {
     expect(publicCode).toContain('PAIRED_LOAD_CLIENT_CLIENT_SENTINEL')
   })
 
-  it.skipIf(!oncePerBuild || !islandsV2)('renders `v-load-client` pairs with their client half in the browser', async () => {
+  it.skipIf(!oncePerBuild)('renders `v-load-client` pairs with their client half in the browser', async () => {
     const { page, consoleLogs, pageErrors } = await renderPage('/load-client-targets')
     await page.locator('#paired-load-client').getByText('PAIRED_LOAD_CLIENT_CLIENT_SENTINEL').waitFor()
     await page.locator('#paired-load-client button').click()
@@ -502,13 +508,13 @@ describe('component islands', () => {
     await page.close()
   })
 
-  it.skipIf(!oncePerBuild || !islandsV2)('does not send a `v-load-client` slot the server did not render without `.slots`', async () => {
+  it.skipIf(!oncePerBuild)('does not send a `v-load-client` slot the server did not render without `.slots`', async () => {
     const html = await $fetch<string>('/load-client-targets')
     expect(html).toContain('TOGGLE_SLOT')
     expect(html).not.toContain('UNSENT_SLOT_CONTENT')
   })
 
-  it.skipIf(!oncePerBuild || !islandsV2)('shows `v-load-client.slots` slot content closed on the server, again after hiding it', async () => {
+  it.skipIf(!oncePerBuild)('shows `v-load-client.slots` slot content closed on the server, again after hiding it', async () => {
     const { page, consoleLogs, pageErrors } = await renderPage('/load-client-targets')
     const toggle = page.locator('#toggle-slot')
     await page.locator('#toggle-slot[data-ready="true"]').waitFor()
@@ -534,64 +540,13 @@ describe('component islands', () => {
   it.skipIf(!oncePerBuild)('render async component', async () => {
     const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('LongAsyncComponent', { props: { count: 3 } })))
 
-    // Legacy teleports page slots and ships fallbacks in `slots`.
-    // v2 renders them at `i:s` slot placeholders.
-    if (islandsV2) {
-      expect(result).toMatchInlineSnapshot(`
-        {
-          "head": {
-            "link": [],
-            "style": [],
-          },
-          "html": "<div><div> count is above 2 </div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--> that was very long ... <div id="long-async-component-count">3</div>  <!--i:s:NONCE["test",{"count":3},null,""]--><!--/i:s:NONCE--><p>hello world !!!</p><!--[--><!--i:s:NONCE["hello",{"t":1},null,"\\u003Cdiv> fallback slot -\\u002D index: 0\\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["hello",{"t":2},null,"\\u003Cdiv> fallback slot -\\u002D index: 1\\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["hello",{"t":3},null,"\\u003Cdiv> fallback slot -\\u002D index: 2\\u003C/div>"]--><!--/i:s:NONCE--><!--]--><!--[--><!--i:s:NONCE["fallback",{"t":"fall"},null,"\\u003Cdiv>fall slot -\\u002D index: 0\\u003C/div>\\u003Cdiv class=\\"fallback-slot-content\\"> wonderful fallback \\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["fallback",{"t":"back"},null,"\\u003Cdiv>back slot -\\u002D index: 1\\u003C/div>\\u003Cdiv class=\\"fallback-slot-content\\"> wonderful fallback \\u003C/div>"]--><!--/i:s:NONCE--><!--]--></div>",
-        }
-      `)
-      return
-    }
     expect(result).toMatchInlineSnapshot(`
       {
         "head": {
           "link": [],
           "style": [],
         },
-        "html": "<div><div> count is above 2 </div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--> that was very long ... <div id="long-async-component-count">3</div>  <!--[--><div style="display: contents;" data-island-slot="test"><!--teleport start--><!--teleport end--></div><!--]--><p>hello world !!!</p><!--[--><div style="display: contents;" data-island-slot="hello"><!--teleport start--><!--teleport end--></div><!--teleport start--><!--teleport end--><!--]--><!--[--><div style="display: contents;" data-island-slot="fallback"><!--teleport start--><!--teleport end--></div><!--teleport start--><!--teleport end--><!--]--></div>",
-        "slots": {
-          "default": {
-            "props": [],
-          },
-          "fallback": {
-            "fallback": "<!--teleport start anchor--><!--[--><div style="display:contents;"><div>fall slot -- index: 0</div><div class="fallback-slot-content"> wonderful fallback </div></div><div style="display:contents;"><div>back slot -- index: 1</div><div class="fallback-slot-content"> wonderful fallback </div></div><!--]--><!--teleport anchor-->",
-            "props": [
-              {
-                "t": "fall",
-              },
-              {
-                "t": "back",
-              },
-            ],
-          },
-          "hello": {
-            "fallback": "<!--teleport start anchor--><!--[--><div style="display:contents;"><div> fallback slot -- index: 0</div></div><div style="display:contents;"><div> fallback slot -- index: 1</div></div><div style="display:contents;"><div> fallback slot -- index: 2</div></div><!--]--><!--teleport anchor-->",
-            "props": [
-              {
-                "t": 1,
-              },
-              {
-                "t": 2,
-              },
-              {
-                "t": 3,
-              },
-            ],
-          },
-          "test": {
-            "props": [
-              {
-                "count": 3,
-              },
-            ],
-          },
-        },
+        "html": "<div><div> count is above 2 </div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--> that was very long ... <div id="long-async-component-count">3</div>  <!--i:s:NONCE["test",{"count":3},null,""]--><!--/i:s:NONCE--><p>hello world !!!</p><!--[--><!--i:s:NONCE["hello",{"t":1},null,"\\u003Cdiv> fallback slot -\\u002D index: 0\\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["hello",{"t":2},null,"\\u003Cdiv> fallback slot -\\u002D index: 1\\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["hello",{"t":3},null,"\\u003Cdiv> fallback slot -\\u002D index: 2\\u003C/div>"]--><!--/i:s:NONCE--><!--]--><!--[--><!--i:s:NONCE["fallback",{"t":"fall"},null,"\\u003Cdiv>fall slot -\\u002D index: 0\\u003C/div>\\u003Cdiv class=\\"fallback-slot-content\\"> wonderful fallback \\u003C/div>"]--><!--/i:s:NONCE--><!--i:s:NONCE["fallback",{"t":"back"},null,"\\u003Cdiv>back slot -\\u002D index: 1\\u003C/div>\\u003Cdiv class=\\"fallback-slot-content\\"> wonderful fallback \\u003C/div>"]--><!--/i:s:NONCE--><!--]--></div>",
       }
     `)
   })
@@ -599,91 +554,40 @@ describe('component islands', () => {
   it.skipIf(!oncePerBuild)('render .server async component', async () => {
     const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('AsyncServerComponent', { props: { count: 2 } })))
 
-    if (islandsV2) {
-      expect(result).toMatchInlineSnapshot(`
-        {
-          "head": {
-            "link": [],
-            "style": [],
-          },
-          "html": "<div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">2</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div>",
-        }
-      `)
-      return
-    }
-    result.props = {}
-    result.components = {}
-    result.slots = {}
-
     expect(result).toMatchInlineSnapshot(`
       {
-        "components": {},
         "head": {
           "link": [],
           "style": [],
         },
-        "html": "<div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">2</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--[--><div style="display: contents;" data-island-slot="default"><!--teleport start--><!--teleport end--></div><!--]--></div>",
-        "props": {},
-        "slots": {},
+        "html": "<div> This is a .server (20ms) async component that was very long ... <div id="async-server-component-count">2</div><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--i:s:NONCE["default",{},null,""]--><!--/i:s:NONCE--></div>",
       }
     `)
   })
 
-  if (islandsV2 || !isWebpack) {
-    it.skipIf(!oncePerBuild)('render server component with selective client hydration', async () => {
-      const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('ServerWithClient')))
+  it.skipIf(!oncePerBuild)('render server component with selective client hydration', async () => {
+    const result = normaliseIslandResponse(await $fetch<NuxtIslandResponse>(islandURL('ServerWithClient')))
 
-      // Legacy teleports client components from `components`.
-      // v2 renders them inline between `i:c` markers.
-      if (islandsV2) {
-        expect(result).toMatchInlineSnapshot(`
-          {
-            "head": {
-              "link": [],
-              "style": [],
-            },
-            "html": "<div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--i:c:NONCE[{"multiplier":1},"/components/Counter.vue","default"]--><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--/i:c:NONCE--></div></div>",
-          }
-        `)
-        return
+    expect(result).toMatchInlineSnapshot(`
+      {
+        "head": {
+          "link": [],
+          "style": [],
+        },
+        "html": "<div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--i:c:NONCE[{"multiplier":1},"/components/Counter.vue","default"]--><div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--/i:c:NONCE--></div></div>",
       }
-      const { components } = result
-      result.components = {}
-      result.slots = {}
+    `)
+  })
 
-      const teleportsEntries = Object.entries(components || {})
+  it.skipIf(!oncePerBuild)('render nested server components with one client component', async () => {
+    const result = await $fetch<NuxtIslandResponse>(islandURL('ServerOuter'))
 
-      expect(result).toMatchInlineSnapshot(`
-        {
-          "components": {},
-          "head": {
-            "link": [],
-            "style": [],
-          },
-          "html": "<div> ServerWithClient.server.vue : <p>count: 0</p> This component should not be preloaded <div><!--[--><div>a</div><div>b</div><div>c</div><!--]--></div> This is not interactive <div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><div class="interactive-component-wrapper" style="border:solid 1px red;"> The component below is not a slot but declared as interactive <!--[--><div style="display: contents;" data-island-component></div><!--teleport start--><!--teleport end--><!--]--></div></div>",
-          "slots": {},
-        }
-      `)
-      expect(teleportsEntries).toHaveLength(1)
-      expect(teleportsEntries[0]![1].props).toMatchInlineSnapshot(`
-        {
-          "multiplier": 1,
-        }
-      `)
-      expect(teleportsEntries[0]![1].html).toMatchInlineSnapshot(`"<div class="sugar-counter"> Sugar Counter 12 x 1 = 12 <button> Inc </button></div><!--teleport anchor-->"`)
-    })
-
-    it.skipIf(!oncePerBuild)('render nested server components with one client component', async () => {
-      const result = await $fetch<NuxtIslandResponse>(islandURL('ServerOuter'))
-
-      const html = result.html!
-      expect(html).toContain('server-outer')
-      expect(html).toContain('server-inner-counter')
-      // Under v2 the nested island's client component travels in an `i:c` marker instead of `components`.
-      const clientComponents = islandsV2 ? html.match(/<!--i:c:\w+\[/g) ?? [] : Object.keys(result.components ?? {})
-      expect(clientComponents).toHaveLength(1)
-    })
-  }
+    const html = result.html!
+    expect(html).toContain('server-outer')
+    expect(html).toContain('server-inner-counter')
+    const clientComponents = html.match(/<!--i:c:\w+\[/g) ?? []
+    expect(clientComponents).toHaveLength(1)
+  })
 
   it.skipIf(!oncePerBuild)('renders pure components', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('PureComponent', {
@@ -741,51 +645,31 @@ describe('component islands', () => {
     }
 
     const html = normaliseIslandHTML(result.html!).replaceAll(/data-v-\w+/g, 'data-v-xxxxx')
-    // Legacy teleports the client Counter out of the HTML.
-    // v2 renders it inline between `i:c` markers.
-    if (islandsV2) {
-      expect(html).toMatchInlineSnapshot(`
-        "<div data-v-xxxxx> Was router enabled: true <br data-v-xxxxx> Props: <!-- eslint-disable-next-line vue/no-v-html --><pre data-v-xxxxx>{
-          "number": 3487,
-          "str": "something",
-          "obj": {
-            "foo": 42,
-            "bar": false,
-            "me": "hi"
-          },
-          "bool": false
-        }</pre><!--i:c:NONCE[{"multiplier":3487},"/components/Counter.vue","default",{},0,"data-v-xxxxx"]--><div class="sugar-counter" data-v-xxxxx> Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div><!--/i:c:NONCE--></div>"
-      `)
-    }
+    expect(html).toMatchInlineSnapshot(`
+      "<div data-v-xxxxx> Was router enabled: true <br data-v-xxxxx> Props: <!-- eslint-disable-next-line vue/no-v-html --><pre data-v-xxxxx>{
+        "number": 3487,
+        "str": "something",
+        "obj": {
+          "foo": 42,
+          "bar": false,
+          "me": "hi"
+        },
+        "bool": false
+      }</pre><!--i:c:NONCE[{"multiplier":3487},"/components/Counter.vue","default",{},0,"data-v-xxxxx"]--><div class="sugar-counter" data-v-xxxxx> Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div><!--/i:c:NONCE--></div>"
+    `)
     const text = html.replace(/data-v-xxxxx|"|<!--.*-->/g, '')
-    // Legacy islands do not support `nuxt-client` on webpack-like builders, so the Counter stays inline.
-    if (!islandsV2 && isWebpack) {
-      expect(text).toMatchInlineSnapshot(`
-        "<div > Was router enabled: true <br > Props: <pre >{
-          number: 3487,
-          str: something,
-          obj: {
-            foo: 42,
-            bar: false,
-            me: hi
-          },
-          bool: false
-        }</pre><div class=sugar-counter nuxt-client > Sugar Counter 12 x 3487 = 41844 <button> Inc </button></div></div>"
-      `)
-    } else {
-      expect(text).toMatchInlineSnapshot(`
-        "<div > Was router enabled: true <br > Props: <pre >{
-          number: 3487,
-          str: something,
-          obj: {
-            foo: 42,
-            bar: false,
-            me: hi
-          },
-          bool: false
-        }</pre></div>"
-      `)
-    }
+    expect(text).toMatchInlineSnapshot(`
+      "<div > Was router enabled: true <br > Props: <pre >{
+        number: 3487,
+        str: something,
+        obj: {
+          foo: 42,
+          bar: false,
+          me: hi
+        },
+        bool: false
+      }</pre></div>"
+    `)
   })
 
   it.skipIf(!oncePerBuild)('test client-side navigation', async () => {
@@ -815,12 +699,10 @@ describe('component islands', () => {
     await page.locator('#first-sugar-counter button').click({ timeout: STEP_TIMEOUT })
     expect(await page.locator('#first-sugar-counter').innerHTML()).toContain('Sugar Counter 13')
 
-    if (islandsV2 || !isWebpack) {
-      // test client component interactivity
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
-      await page.locator('.interactive-component-wrapper button').click({ timeout: STEP_TIMEOUT })
-      expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
-    }
+    // test client component interactivity
+    expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 12')
+    await page.locator('.interactive-component-wrapper button').click({ timeout: STEP_TIMEOUT })
+    expect(await page.locator('.interactive-component-wrapper').innerHTML()).toContain('Sugar Counter 13')
 
     await page.close()
   })
@@ -861,7 +743,7 @@ describe('component islands', () => {
     expect(renderId(a)).toBe(renderId(b))
   })
 
-  it.skipIf(!oncePerBuild || isDev || !islandsV2)('keeps the island nonces of a prerendered page in its inline payload only', async () => {
+  it.skipIf(!oncePerBuild || isDev)('keeps the island nonces of a prerendered page in its inline payload only', async () => {
     // The external payload can come from another render than the HTML.
     // Hydration must not read nonces from it.
     const html = await $fetch<string>('/prerender/island-a')
@@ -1052,12 +934,11 @@ describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
 
 describe.skipIf(!oncePerBuild)('v-for bounds in islands', () => {
   // Bounds both the plain-element path (`ssrRenderList`) and the slot path (`vforToArray`).
-  // Legacy sends slot items in the slot response, and v2 writes one `i:s` placeholder per item.
   it('bounds plain and slot v-for over a large-integer prop', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('BoundedVForComponent', { props: { count: 10_000_000 } }))
     const html = result.html!
     expect(html.match(/class="plain-item"/g)?.length ?? 0).toBe(MAX_VFOR_LENGTH)
-    const loop = islandsV2 ? readSlotPlaceholders(result, 'loop') : result.slots?.loop
+    const loop = readSlotPlaceholders(result, 'loop')
     expect(loop?.props?.length ?? 0).toBe(MAX_VFOR_LENGTH)
     expect(loop?.fallback?.match(/class="slot-item"/g)?.length ?? 0).toBe(MAX_VFOR_LENGTH)
   })
@@ -1066,7 +947,7 @@ describe.skipIf(!oncePerBuild)('v-for bounds in islands', () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('BoundedVForComponent', { props: { count: 3 } }))
     const html = result.html!
     expect(html.match(/class="plain-item"/g)?.length ?? 0).toBe(3)
-    const loop = islandsV2 ? readSlotPlaceholders(result, 'loop') : result.slots?.loop
+    const loop = readSlotPlaceholders(result, 'loop')
     expect(loop?.props?.length ?? 0).toBe(3)
     expect(loop?.fallback?.match(/class="slot-item"/g)?.length ?? 0).toBe(3)
   })
@@ -1124,15 +1005,11 @@ describe.skipIf(!oncePerEnv)('reserved island prop keys', () => {
     }
 
     const result = await $fetch<NuxtIslandResponse>(islandURL('CustomElementRoot', { props: { title: 'ok' } }))
-    if (islandsV2) {
-      // v2 drops undeclared props, so check that the root and a declared prop still render instead.
-      expect(result.html).toContain('custom element root')
-      expect(result.html).not.toContain('title="ok"')
-      const declared = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props: { as: 'section' } }))
-      expect(declared.html).toContain('as: section')
-    } else {
-      expect(result.html).toContain('title="ok"')
-    }
+    // Undeclared props are dropped, so check that the root and a declared prop still render instead.
+    expect(result.html).toContain('custom element root')
+    expect(result.html).not.toContain('title="ok"')
+    const declared = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props: { as: 'section' } }))
+    expect(declared.html).toContain('as: section')
   })
 
   it('renders a top-level `as` prop the island declares', async () => {
@@ -1140,15 +1017,11 @@ describe.skipIf(!oncePerEnv)('reserved island prop keys', () => {
     expect(result.html).toContain('as: section')
   })
 
-  it('applies request props the island does not declare as root attributes only with legacy islands', async () => {
+  it('does not apply request props the island does not declare', async () => {
     const props = { as: 'section', id: 'injected-id', onclick: 'injected()', innerHTML: 'injected-html' }
     const result = await $fetch<NuxtIslandResponse>(islandURL('AsPropComponent', { props }))
-    if (islandsV2) {
-      expect(result.html).toContain('as: section')
-      expect(result.html).not.toContain('injected')
-    } else {
-      expect(result.html).toContain('id="injected-id"')
-    }
+    expect(result.html).toContain('as: section')
+    expect(result.html).not.toContain('injected')
   })
 })
 
@@ -1292,7 +1165,7 @@ describe.skipIf(!oncePerBuild || isDev || isWebpack)('regressions', () => {
   })
 
   // https://github.com/nuxt/nuxt/issues/32251
-  it('does not produce hydration mismatches with selectiveClient: "deep" on slot-using components', async () => {
+  it('does not produce hydration mismatches on slot-using components', async () => {
     const { page, consoleLogs } = await renderPage('/selective-client-slots')
 
     await page.locator('#slotted').waitFor()
@@ -1346,8 +1219,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     expect(html).toContain('Sugar Counter 12 x 5 = 60')
   })
 
-  // Legacy islands only load client components inside islands with Vite.
-  it.skipIf(!islandsV2 && isWebpack)('hydrates client components inside islands without mismatches', async () => {
+  it('hydrates client components inside islands without mismatches', async () => {
     const { page, consoleLogs } = await renderPage('/hydration')
     await page.locator('#hydration-island .sugar-counter button').waitFor()
 
@@ -1362,7 +1234,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(!islandsV2 && isWebpack)('hydrates sibling island client components independently', async () => {
+  it('hydrates sibling island client components independently', async () => {
     const { page } = await renderPage('/multi')
     await page.locator('#multi-a .sugar-counter button').waitFor()
 
@@ -1385,7 +1257,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(!islandsV2 && isWebpack)('loads island client components through navigation and hydrates them', async () => {
+  it('loads island client components through navigation and hydrates them', async () => {
     const { page } = await renderPage('/nav')
     await page.click('#to-nav-island')
 
@@ -1414,7 +1286,7 @@ describe.skipIf(!oncePerBuild)('rendering matrix', () => {
     await page.close()
   })
 
-  it.skipIf(!islandsV2 && isWebpack)('keeps islands working across back/forward navigation', async () => {
+  it('keeps islands working across back/forward navigation', async () => {
     const { page } = await renderPage('/nav/island')
     await page.locator('#nav-island-page .sugar-counter button').waitFor()
 
@@ -1454,7 +1326,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(html).toContain('Remote island failed: true')
   })
 
-  it.skipIf(!islandsV2 || isWebpack)('sends the client path of each chunk the island loads', async () => {
+  it.skipIf(isWebpack)('sends the client path of each chunk the island loads', async () => {
     const result = await $fetch<NuxtIslandResponse>(islandURL('MultiServerCounter', { props: { blockId: 'chunks', multiplier: 1 } }))
     expect(Object.keys(result.chunks ?? {})).toEqual([isDev ? '/components/Counter.vue' : hashChunkRef('/components/Counter.vue')])
     const paths = Object.values(result.chunks ?? {})
@@ -1465,7 +1337,6 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
 
   it('hydrates remote islands, loading client components only when opted in', async () => {
     const { page, consoleLogs } = await renderPage('/remote-island')
-    // Legacy islands only load client components inside islands with Vite.
     if (!isWebpack) {
       await expectInteractive(page, '#remote-interactive-island .sugar-counter', 'Sugar Counter 13 x 3 = 39')
     }
@@ -1475,14 +1346,11 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     expect(await staticCounter.innerText()).toContain('Sugar Counter 12 x 2 = 24')
     expect(await page.locator('#remote-failing-fallback').innerText()).toContain('Remote island failed: true')
 
-    // The legacy implementation reports a mismatch for remote islands.
-    if (islandsV2) {
-      expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
-    }
+    expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
     await page.close()
   })
 
-  it.skipIf(!islandsV2)('hydrates a remote island rendered in a local island\'s page slot', async () => {
+  it('hydrates a remote island rendered in a local island\'s page slot', async () => {
     const html = await $fetch<string>('/remote-island')
     expect(html).toContain('block:remote-in-slot-island x4')
 
@@ -1509,7 +1377,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     await page.close()
   })
 
-  it.skipIf(!islandsV2)('refuses a redirecting remote island and filters a remote island\'s head', async () => {
+  it('refuses a redirecting remote island and filters a remote island\'s head', async () => {
     const html = await $fetch<string>('/remote-island-guards')
     expect(html).toContain('Redirecting island failed: true')
     expect(html).not.toContain('block:redirecting-island')
@@ -1530,7 +1398,7 @@ describe.skipIf(!oncePerBuild)('remote islands', () => {
     await page.close()
   })
 
-  it.skipIf(!islandsV2)('applies the remote island guards during client-side navigation', async () => {
+  it('applies the remote island guards during client-side navigation', async () => {
     const { page } = await renderPage('/nav')
     await page.click('#to-remote-island-guards')
     await page.locator('#redirecting-fallback').getByText('Redirecting island failed: true').waitFor()
@@ -1556,8 +1424,7 @@ async function expectInteractive (page: Awaited<ReturnType<typeof renderPage>>['
   }, { timeout: 15_000 }).toContain(text)
 }
 
-// Props and joined fallback HTML of a v2 island's own `i:s` placeholders named `name`.
-// The result has the legacy `slots` entry shape.
+// Props and joined fallback HTML of an island's own `i:s` placeholders named `name`.
 function readSlotPlaceholders (result: NuxtIslandResponse, name: string): { props: unknown[], fallback: string } {
   const tuples = [...result.html!.matchAll(new RegExp(`<!--i:s:${result.nonce}(\\[.*?\\])-->`, 'g'))]
     .map(match => JSON.parse(match[1]!) as [string, unknown, string | null, string])
@@ -1572,12 +1439,10 @@ function normaliseIslandResponse (result: NuxtIslandResponse): NuxtIslandRespons
 }
 
 // Island HTML without what differs per render or mode only mechanically.
-// That is `data-island-uid`, `data-island-component` values and v2 marker nonces, escaped ones too.
+// That is marker nonces, escaped ones too.
 // A built app's hashed chunk refs are shown as the source paths they hash.
 function normaliseIslandHTML (html: string): string {
   const normalised = html
-    .replaceAll(/ data-island-uid(?:="[^"]*")?/g, '')
-    .replaceAll(/ data-island-component="[^"]*"/g, ' data-island-component')
     .replaceAll(/(\/?i:[cstv]:)[a-z0-9]{16,}/gi, '$1NONCE')
   if (isDev) { return normalised }
   return normalised.replaceAll(/"([\w-]+)"/g, (match, ref) => {
