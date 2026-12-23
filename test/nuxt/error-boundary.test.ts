@@ -383,6 +383,16 @@ describe('NuxtErrorBoundary (server)', () => {
     expect(stored!.cause).toBe(cause)
   })
 
+  it('renders the error slot when a getter in the body of an error throws', async () => {
+    const body = { get hint () { throw new Error('getter boom') } }
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, message: 'body boom', body }) } })
+
+    const { html, escaped } = await renderBoundary(() => h(Fails))
+
+    expect(html).toBe('<!--[--><p class="caught">418 body boom undefined</p><!--]-->')
+    expect(escaped).toEqual([])
+  })
+
   it('keeps data that a payload reducer can serialise', async () => {
     class Point { x = 1 }
     const nuxtApp = useNuxtApp()

@@ -44,9 +44,9 @@ type Push = (item: SSRBufferItem) => void
 
 const noop = () => {}
 
-function canSerialise (value: unknown, nuxtApp: NuxtApp): boolean {
+function canSerialise (getValue: () => unknown, nuxtApp: NuxtApp): boolean {
   try {
-    stringify(value, nuxtApp.ssrContext?.['~payloadReducers'])
+    stringify(getValue(), nuxtApp.ssrContext?.['~payloadReducers'])
     return true
   } catch {
     return false
@@ -58,9 +58,9 @@ function toPublicError (err: unknown, nuxtApp: NuxtApp): NuxtError {
     return createError({ status: 500, statusText: 'Internal Server Error' })
   }
   const error = createError(err as Error)
-  const keepData = canSerialise(error.data, nuxtApp)
+  const keepData = canSerialise(() => error.data, nuxtApp)
   // the payload has the properties of `body` rather than `body` itself
-  const keepBody = canSerialise({ ...error.body }, nuxtApp)
+  const keepBody = canSerialise(() => ({ ...error.body }), nuxtApp)
   if (keepData && keepBody) {
     return error
   }
