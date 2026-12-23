@@ -13,7 +13,7 @@ import { slotCallKey } from '../src/islands-v2/runtime/utils/slot-call-key.ts'
 import { markerProps } from '../src/islands-v2/runtime/ssr/render-state.ts'
 import { stripIslandScopeId, withIslandScopeId } from '../src/app/components/utils.ts'
 import { staticIslandOf } from '../src/islands-v2/runtime/vnode/static-island.ts'
-import { ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
+import { MAX_SLOT_PLACEHOLDERS, ownSlots } from '../src/islands-v2/runtime/utils/render-slots.ts'
 import { renderIslandSlots } from '../src/islands-v2/runtime/utils/render-island-slots.ts'
 import { domToVNode, outerHTMLOf } from '../src/islands-v2/runtime/vnode/dom-to-vnode.ts'
 import { htmlToVNode } from '../src/islands-v2/runtime/vnode/html-to-vnode.ts'
@@ -891,6 +891,27 @@ async function serve (response: Served, slots: Slots, rebound = new Map<string, 
   return { ...bound, html }
 }
 
+// An island response rendered in the component around it, as `<NuxtIsland>` does it.
+function nestedIsland (html: string, nonce = NONCE, slots: Slots = {}, remote = false): Component {
+  return defineComponent({
+    setup () {
+      const bound = rebindMarkers(html, { nonce }, new Map())
+      return () => renderIslandSlots(bound.html, createMarkerSet(bound.nonce), slots, remote)
+    },
+  })
+}
+
+function around (...children: Component[]): Component {
+  return defineComponent({ render: () => h('div', children.map(child => h(child))) })
+}
+
+// Content of each teleport the page mounts into its body for an island response.
+async function servePage (html: string, nonce: string): Promise<string[]> {
+  const context: { teleports?: Record<string, string> } = {}
+  await renderToString(createSSRApp({ render: () => renderIslandSlots(html, createMarkerSet(nonce), {}) }), context)
+  return [...(context.teleports?.body ?? '').matchAll(/<!--teleport start anchor-->(.*?)<!--teleport anchor-->/gs)].map(match => match[1]!)
+}
+
 function hydrate (page: Served): { tree: VNode | undefined, captured: string } {
   const root = parse(page.html)
   return { tree: domToVNode(root, page), captured: outerHTMLOf(root, page.nonce) }
@@ -930,6 +951,10 @@ function componentEnd (nonce = NONCE): string {
 
 function teleport (tuple: unknown[], nonce = NONCE): string {
   return `<!--i:t:${nonce}${encodeMarker(tuple)}-->`
+}
+
+function enabledTeleport (html: string, nonce = NONCE): string {
+  return `${teleport(['body', false, html], nonce)}<!--teleport start--><!--teleport end-->`
 }
 
 function slotCall (html: string, nonce = NONCE, name = 'default', props: Record<string, unknown> = {}): string {
@@ -985,6 +1010,69 @@ function collect (tree: VNode | VNode[] | undefined, vnodes: VNode[] = []): VNod
   }
   return vnodes
 }
+
+describe('teleports of nested islands', () => {
+  it.each([1, 2, 3])('mounts the teleport of an island nested in %i islands', async (depth) => {
+    let { html, nonce } = { html: `<p>inner</p>${enabledTeleport('<b>hi</b>')}`, nonce: NONCE as string | undefined }
+    for (let i = 0; i < depth; i++) { ({ html, nonce } = await renderIsland(around(nestedIsland(html, nonce!)))) }
+    expect(await servePage(html, nonce!)).toEqual(['<b>hi</b>'])
+    expect(decoded(domToVNode(parse(html), { nonce: nonce! })).teleports).toBe(1)
+  })
+
+  it('mounts the teleport of an island in the teleport content of another', async () => {
+    const Deep = nestedIsland(`<i>deep</i>${enabledTeleport('<b>deep</b>')}`)
+    const Root = defineComponent({
+      ssrRender (_ctx: unknown, push: Push, parent: ComponentInternalInstance) {
+        push('<div>')
+        islandSsrRenderTeleport(push, childPush => childPush(ssrRenderComponent(Deep, null, null, parent) as any), 'body', false, parent)
+        push('</div>')
+      },
+    })
+    const teleported = [expect.stringContaining('<i>deep</i>'), '<b>deep</b>']
+    const outer = await renderIsland(Root)
+    expect(await servePage(outer.html, outer.nonce!)).toEqual(teleported)
+    const page = await renderIsland(around(nestedIsland(outer.html, outer.nonce!)))
+    expect(await servePage(page.html, page.nonce!)).toEqual(teleported)
+  })
+
+  it('mounts each teleport of two instances of one island', async () => {
+    const Inner = nestedIsland(`<p>inner</p>${enabledTeleport('<b>hi</b>')}`)
+    const { html, nonce } = await renderIsland(around(Inner, Inner))
+    expect(await servePage(html, nonce!)).toEqual(['<b>hi</b>', '<b>hi</b>'])
+  })
+
+  it('fills the slots in the teleport content up to the placeholder limit', async () => {
+    const content = slotRegion().repeat(MAX_SLOT_PLACEHOLDERS + 1)
+    const { html, nonce } = await renderIsland(around(nestedIsland(enabledTeleport(content), NONCE, { default: () => [h('b', 'slot')] })))
+    const [teleported] = await servePage(html, nonce!)
+    expect(teleported!.split('<b>slot</b>')).toHaveLength(MAX_SLOT_PLACEHOLDERS + 1)
+  })
+
+  it('leaves a disabled teleport in place', async () => {
+    const { html, nonce } = await renderIsland(around(nestedIsland(`${teleport(['body', true])}<!--teleport start--><b>hi</b><!--teleport end-->`)))
+    expect(html).toContain('<!--teleport start--><b>hi</b><!--teleport end-->')
+    expect(await servePage(html, nonce!)).toEqual([])
+  })
+
+  it('ignores the teleports of a remote island', async () => {
+    const { html, nonce } = await renderIsland(around(nestedIsland(`${slotRegion()}${enabledTeleport('<b>hi</b>')}`, NONCE, {}, true)))
+    expect(html).not.toContain(`i:t:${nonce}`)
+    expect(await servePage(html, nonce!)).toEqual([])
+  })
+
+  it('ignores a marker that slot content forges with the public nonce of the nested island', async () => {
+    const slots = { default: () => [createStaticVNode(enabledTeleport('<img src=x>'), 1)] }
+    const { html, nonce } = await renderIsland(around(nestedIsland(`${slotRegion()}${enabledTeleport('<b>hi</b>')}`, NONCE, slots)))
+    expect(await servePage(html, nonce!)).toEqual(['<b>hi</b>'])
+  })
+
+  it('leaves the teleport of an island in a client component\'s template to the client', async () => {
+    const { html, nonce, tuple } = await renderIsland(client(around(nestedIsland(enabledTeleport('<b>hi</b>'))), null, null))
+    expect(tuple).toBeDefined()
+    expect(html).not.toContain(`i:t:${nonce}`)
+    expect(await servePage(html, nonce!)).toEqual([])
+  })
+})
 
 describe('scoped slots, teleports, markerProps, scopeId, and staticIslandOf regressions', () => {
   const markers = createMarkerSet(NONCE)

@@ -1,10 +1,10 @@
-import type { ComponentInternalInstance } from 'vue'
-import { getCurrentInstance } from 'vue'
+import type { ComponentInternalInstance, VNode } from 'vue'
+import { defineComponent, getCurrentInstance } from 'vue'
 import { ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
 import { type IslandTeleportMarker, writeMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { ssrContextOf } from './render-state'
-import { type PushFn, chain, unroll } from './buffer'
+import { type PushFn, chain, renderVNodesToBuffer, unroll } from './buffer'
 import { insideClientComponent } from './client-component'
 
 /**
@@ -45,3 +45,16 @@ export function ssrRenderTeleport (
   contentRenderFn(item => content.push(item))
   marker.push(chain(unroll(content), (html): SSRBuffer => [open(html), '<!--teleport start--><!--teleport end-->']))
 }
+
+/**
+ * Enabled teleport of an island nested in the island being rendered.
+ * It gets a marker of the outer island, holding its content with the slots filled.
+ */
+export const NestedIslandTeleport = /* @__PURE__ */ defineComponent({
+  name: 'NestedIslandTeleport',
+  props: ['to', 'content'],
+  ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance) {
+    const { to, content } = instance.props as { to: string, content: VNode[] }
+    ssrRenderTeleport(push, contentPush => contentPush(renderVNodesToBuffer(content, instance, null)), to, false, instance)
+  },
+})
