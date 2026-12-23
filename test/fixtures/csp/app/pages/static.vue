@@ -23,5 +23,11 @@ useHead({
       Increment
     </button>
     <span id="count">{{ count }}</span>
+    <NuxtLink
+      id="nav-late"
+      to="/late-styles"
+    >
+      Late styles
+    </NuxtLink>
   </main>
 </template>

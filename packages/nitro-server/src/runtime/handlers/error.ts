@@ -188,6 +188,11 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
   if ('res' in event) {
     mergeHeaders(headers, (event as H3Event).res.headers, setCookies)
   }
+  // the scripts of the page have the nonce or hashes of its own policy
+  for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
+    const policy = res.headers.get(name)
+    if (policy) { headers.set(name, policy) }
+  }
 
   return new Response(html, {
     headers,

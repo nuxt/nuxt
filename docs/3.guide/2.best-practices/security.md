@@ -1,14 +1,14 @@
 ---
 navigation.title: 'Security'
 title: Security and Content Security Policy
-description: Enable built-in Content Security Policy (CSP), per-request nonces, Subresource Integrity (SRI), and SSG CSP in Nuxt.
+description: Send a strict Content Security Policy (CSP) with your Nuxt app, using nonces and hashes.
 ---
 
-Nuxt includes built-in Content Security Policy (CSP), Subresource Integrity (SRI), and static-site `<meta>` CSP support. It is opt-in (`csp: false` by default), and apps that leave it disabled ship no CSP runtime code.
+A [Content Security Policy](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CSP) tells browsers which scripts, styles and other resources a page may load. Nuxt can send one that only allows the inline scripts and styles it renders itself, so that markup injected into a page cannot run code.
 
 ## Enabling CSP
 
-Enable the strict preset in `nuxt.config.ts`:
+CSP is off by default. Turn it on in `nuxt.config.ts`:
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
@@ -16,7 +16,7 @@ export default defineNuxtConfig({
 })
 ```
 
-With `csp: true`, Nuxt applies the `'strict'` preset:
+Nuxt then sends a policy with these directives:
 
 - `default-src 'self'`
 - `base-uri 'none'`
@@ -28,13 +28,34 @@ With `csp: true`, Nuxt applies the `'strict'` preset:
 - `img-src 'self' data:`
 - `font-src 'self' data:`
 
-For uncached SSR responses (including streaming SSR), Nuxt generates a fresh cryptographic 128-bit nonce per request, injects `'nonce-<value>'` into eligible script and style directives, and stamps the `nonce` attribute at the source through Unhead and Nuxt's renderer tags. Rendered `html.body` markup is never rewritten with regexes, so untrusted inline scripts injected into body HTML do not receive a nonce and are blocked by the browser.
+If you set [`app.cdnURL`](/docs/api/nuxt-config#cdnurl) when building, its origin is allowed too. An origin that is only set at runtime with `NUXT_APP_CDN_URL` has to be added to `directives`.
 
-In production builds (`nuxt build` and `nuxt generate`), Nuxt computes build-time Subresource Integrity (`sha384-...`) digests for emitted client JavaScript and CSS assets and attaches `integrity` and `crossorigin` attributes automatically.
+## Nonces and Hashes
 
-## Customising Directives
+How inline scripts and styles are allowed depends on how the page is served:
 
-Override individual directives under `csp.directives`. Each configured key replaces the corresponding preset directive, and setting a directive to `false` removes it:
+| Page | Allowed by | Sent as |
+| --- | --- | --- |
+| Rendered for each request, including with streaming | A new nonce for each request | Header |
+| Cached (`cache`, `swr` or `isr` route rules) | Hashes | Header |
+| Prerendered, or a static SPA built with `@nuxt/vite-server` | Hashes | `<meta>` tag |
+
+Tags you add with [`useHead`](/docs/api/composables/use-head) are included automatically. Scripts in the rendered `<body>` are not, so an injected `<script>` is blocked.
+
+On pages that use hashes:
+
+- `'strict-dynamic'` is replaced with `'self'`, as browsers do not extend its trust to the static imports of a module. Add the origins of third-party scripts to `script-src`.
+- Inline scripts added after navigating in the browser are blocked. Load them with `src` instead.
+- Inline styles added after navigating are applied as constructed stylesheets, which do not support `@import`.
+- `frame-ancestors`, `report-uri` and `sandbox` are left out of a `<meta>` tag, which does not support them. Set those as a header on your host.
+
+::warning
+If a CDN in front of your app caches HTML without a Nuxt route rule, set `csp.nonce` to `false` so that a nonce is never reused.
+::
+
+## Changing Directives
+
+Each key in `csp.directives` replaces the default for that directive. Pass a list of sources, `true` for a directive without a value, or `false` to remove it:
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
@@ -48,28 +69,77 @@ export default defineNuxtConfig({
 })
 ```
 
-To author every directive from scratch without preset defaults, set `preset: 'none'`:
+`upgrade-insecure-requests` is left out in development unless the dev server uses HTTPS.
+
+## Changing the Policy of a Route
+
+To replace the policy of a route, set the header with a route rule:
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
-  csp: {
-    preset: 'none',
-    directives: {
-      'default-src': ['\'self\''],
-      'script-src': ['\'self\''],
-      'style-src': ['\'self\''],
+  csp: true,
+  routeRules: {
+    '/embed/**': {
+      headers: { 'content-security-policy': 'frame-ancestors https://partner.example.com' },
     },
   },
 })
 ```
 
+To change part of the policy and keep its nonce or hashes, edit the header in a `render:html` hook. Register the hook from a module with [`addRendererPlugin`](/docs/api/kit/server#addrendererplugin):
+
+```ts [modules/embed/runtime/renderer.ts]
+import type { RendererPlugin } from 'nuxt/server'
+
+export default (({ hooks }) => {
+  hooks.hook('render:html', (_html, { event }) => {
+    const policy = event.res.headers.get('content-security-policy')
+    if (policy && event.url.pathname.startsWith('/embed/')) {
+      event.res.headers.set('content-security-policy', policy.replace('frame-ancestors \'none\'', 'frame-ancestors https://partner.example.com'))
+    }
+  })
+}) satisfies RendererPlugin
+```
+
 ::note
-`upgrade-insecure-requests` is omitted automatically on local HTTP `nuxt dev` servers so development over `http://localhost` continues to load assets without HTTPS errors.
+Neither changes the `<meta>` tag of a prerendered page. Browsers enforce it together with any header, so a header can only make the policy of that page stricter.
 ::
 
-## Reading the Nonce in Application Code
+## Testing a Policy
 
-Use [`useCspNonce()`](/docs/api/composables/use-csp-nonce) to access the current request's nonce when integrating third-party scripts or styles:
+Set `reportOnly` to report violations without blocking anything:
+
+```ts [nuxt.config.ts]
+export default defineNuxtConfig({
+  csp: {
+    reportOnly: true,
+    directives: {
+      'report-uri': ['/api/csp-report'],
+    },
+  },
+})
+```
+
+Browsers do not support this mode in a `<meta>` tag, so prerendered pages have no policy while it is on.
+
+To use `report-to`, name an endpoint in the directive and define it with a `reporting-endpoints` header:
+
+```ts [nuxt.config.ts]
+export default defineNuxtConfig({
+  csp: {
+    directives: {
+      'report-to': ['csp'],
+    },
+  },
+  routeRules: {
+    '/**': { headers: { 'reporting-endpoints': 'csp="https://reports.example.com/csp"' } },
+  },
+})
+```
+
+## Reading the Nonce
+
+Use [`useCspNonce`](/docs/api/composables/use-csp-nonce) to give the nonce to a third-party library that creates its own tags:
 
 ```vue [app/pages/index.vue]
 <script setup lang="ts">
@@ -77,96 +147,21 @@ const nonce = useCspNonce()
 </script>
 ```
 
-On the server, `useCspNonce()` returns the per-request nonce for uncached SSR renders (or `undefined` when nonces are disabled, on prerendered routes, or on cached routes). On the client, it reads the nonce from `<meta property="csp-nonce">`.
+It is `undefined` on pages that use hashes.
 
-Tags registered with `useHead()` do not need a manual `nonce` attribute: Nuxt stamps valid `<script>`, `<style>`, and `<link>` elements automatically.
+## Adding Sources From a Module
 
-## Static Generation (SSG) and Cached Routes
+A module can add the origins it needs to the resolved options:
 
-Prerendered pages (`nuxt generate` or `routeRules: { '/page': { prerender: true } }`) cannot use per-request nonces. Instead, Nuxt computes hashes for executable inline `<script>` tags (including `importmap` and `speculationrules`, while skipping non-executable JSON blocks such as `__NUXT_DATA__` and `application/ld+json`), inline `<style>` tags, and external client asset SRI digests, and emits a `<meta http-equiv="Content-Security-Policy">` tag immediately after `<meta charset>`. Directives that are invalid in `<meta>` (`frame-ancestors`, `report-uri`, and `sandbox`) are stripped at build time.
-
-Cached SSR routes (`cache`, `isr`, or `swr` route rules) never bake a static reusable nonce into cached HTML. Nuxt automatically switches cached routes to hash-based CSP headers.
-
-## Report-Only Mode
-
-Test a policy before enforcing it by setting `reportOnly: true`:
-
-```ts [nuxt.config.ts]
-export default defineNuxtConfig({
-  csp: {
-    reportOnly: true,
-    directives: {
-      'report-uri': '/api/csp-report',
-    },
-  },
-})
-```
-
-In report-only mode, SSR responses emit `Content-Security-Policy-Report-Only`. Because browsers do not support report-only policies in `<meta>` tags, Nuxt does not emit an enforcing `<meta http-equiv="Content-Security-Policy">` tag on prerendered pages when `reportOnly: true`.
-
-You can also configure `csp.reporting` to emit the CSP3 `Reporting-Endpoints` header alongside `report-to`:
-
-```ts [nuxt.config.ts]
-export default defineNuxtConfig({
-  csp: {
-    reporting: {
-      'csp-endpoint': 'https://reports.example.com/csp',
-    },
-  },
-})
-```
-
-When `csp.reporting` defines a single endpoint and `directives['report-to']` is not set, Nuxt adds `report-to` automatically.
-
-## Module Integration
-
-Nuxt modules can register origins they require at build time with [`addCspSources()`](/docs/api/kit/csp) from `@nuxt/kit`:
-
-```ts
-import { addCspSources, defineNuxtModule } from '@nuxt/kit'
+```ts [modules/images.ts]
+import { defineNuxtModule } from '@nuxt/kit'
 
 export default defineNuxtModule({
-  setup () {
-    addCspSources({
-      'img-src': ['https://images.example.com'],
-      'font-src': ['https://fonts.gstatic.com'],
-    })
+  setup (_options, nuxt) {
+    const sources = nuxt.options.csp && nuxt.options.csp.directives['img-src']
+    if (Array.isArray(sources) && !sources.includes('\'none\'')) {
+      sources.push('https://images.example.com')
+    }
   },
 })
 ```
-
-Sources are appended at build time only when CSP is enabled and never widen directives explicitly set to `false` or `'none'` in user config.
-
-Modules can also register extra SRI digests (for example, static files in `public/`) through the `csp:sriHashes` build hook. Renderer plugins registered with `addRendererPlugin()` can import `getCspNonce(event)` and `getPrerenderCspHeaders(event)` from `nuxt/server` to read the request nonce or the full prerendered HTTP policy inside `render:html` (on both buffered and streamed renders).
-
-::warning
-Hashes are computed before `render:html` runs. On pages that use hashes (prerendered and cached routes, or with `nonce: false`), browsers block an inline script added in that hook. Add it with [`useHead`](/docs/api/composables/use-head) instead, for example in a Nuxt plugin.
-::
-
-## Per-Route Overrides
-
-Override or disable CSP for specific routes with `routeRules`:
-
-```ts [nuxt.config.ts]
-export default defineNuxtConfig({
-  csp: true,
-  routeRules: {
-    '/embed/**': {
-      csp: {
-        directives: {
-          'frame-ancestors': ['\'self\'', 'https://partner.example.com'],
-        },
-      },
-    },
-    '/legacy/**': {
-      csp: false,
-    },
-  },
-})
-```
-
-If a route rule or server middleware already sets the target CSP header explicitly, Nuxt preserves the existing header.
-
-::note
-With `@nuxt/vite-server` and `ssr: false`, every route shares one static `index.html`, so only the global `csp` options apply, in development as well as in production. Browsers enforce the `<meta>` policy together with any CSP header, so headers set by your host can only make it stricter. To allow more on specific routes, set `csp.ssgMeta` to `false` and send the full policy for every route from your host.
-::

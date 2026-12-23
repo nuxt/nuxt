@@ -1,8 +1,7 @@
-import type { CSPRouteRule, NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
+import type { NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
 import type { DevErrorObserveOptions, DevErrorReport } from '../dev-error'
 import type { NuxtIslandRequestInput, NuxtIslandResponse, NuxtSSRContext } from '#app/types'
 import type { NuxtServerRendererHooks, ServerHookable } from '../../../server/hooks'
-import type { PrerenderCspHeaders } from '../../../server/csp'
 
 /**
  * The request event the renderer reads. A server runtime whose own event has another
@@ -36,11 +35,6 @@ export interface RendererRouteRules {
   ssr?: boolean
   streaming?: boolean
   noScripts?: boolean
-  csp?: CSPRouteRule
-  /** Internal CSP route-rule markers mapping stable rule IDs to positive specificity ranks. */
-  ['~cspRules']?: Record<string, number>
-  /** The `~cspRules` of each reading of the request path, when the readings match different CSP rules. */
-  ['~cspReadings']?: Array<Record<string, number>>
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object
@@ -137,12 +131,9 @@ export interface NuxtRequestState {
   '~error-cause'?: unknown
   /** Headers the failed render had set, for the server runtime to send with its error response. */
   '~response-headers'?: Headers
-  /** Per-request CSP nonce generated for an uncached SSR render. */
   '~cspNonce'?: string
-  /** The CSP headers, by name, that Nuxt's renderer last wrote on this event. */
-  '~cspHeaderWritten'?: Record<string, string>
-  /** Full HTTP CSP headers computed during prerender, including directives stripped from `<meta>`. */
-  '~cspPrerender'?: PrerenderCspHeaders
+  /** The CSP header the renderer set for this event. */
+  '~cspHeader'?: string
 }
 
 export function getRequestState (event: RendererEvent): NuxtRequestState | undefined {

@@ -66,8 +66,6 @@ export const nuxtServerImportsPreset = {
     'deleteCookie',
     'deriveSecret',
     'getCookie',
-    'getCspNonce',
-    'getPrerenderCspHeaders',
     'getQuery',
     'getRequestHeader',
     'getRequestHeaders',

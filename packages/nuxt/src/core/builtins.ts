@@ -6,7 +6,6 @@ import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
-import { setupCsp } from '../csp/setup.ts'
 import { nuxtIslandPath } from '../islands-v2/module.ts'
 import { setupChromeDevtools } from './chrome-devtools.ts'
 
@@ -151,8 +150,6 @@ export function addBuiltinsAfterModules (nuxt: Nuxt) {
   if (nuxt.options.dev && experimental.chromeDevtoolsProjectSettings) {
     setupChromeDevtools(nuxt)
   }
-
-  setupCsp(nuxt)
 }
 
 /**

@@ -1,0 +1,154 @@
+import { createHash } from 'node:crypto'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Nuxt } from '@nuxt/schema'
+import { resolveCsp } from '../../nuxt/src/config/resolve/csp.ts'
+import { buildDiagnostics } from '../src/diagnostics/build.ts'
+import { compileCsp, insertStaticCsp } from '../src/internal/csp.ts'
+
+const sha256 = (content: string) => `'sha256-${createHash('sha256').update(content).digest('base64')}'`
+
+function createNuxt (csp: unknown, options: Record<string, unknown> = {}): Nuxt {
+  return { options: { app: {}, builder: '@nuxt/vite-builder', dev: false, devServer: {}, ...options, csp: resolveCsp(csp) } } as unknown as Nuxt
+}
+
+function parse (policy: string | undefined): Record<string, string> {
+  return Object.fromEntries((policy ?? '').split('; ').map((directive) => {
+    const [name, ...sources] = directive.split(' ')
+    return [name, sources.join(' ')]
+  }))
+}
+
+describe('compileCsp', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('returns nothing when CSP is disabled', () => {
+    expect(compileCsp(createNuxt(false))).toBeUndefined()
+  })
+
+  it('compiles the default policies', () => {
+    expect(compileCsp(createNuxt(true))).toMatchInlineSnapshot(`
+      {
+        "hash": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'self' 'nuxt-script'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'nuxt-style'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+        "headerName": "content-security-policy",
+        "meta": "default-src 'self'; base-uri 'none'; object-src 'none'; script-src 'self' 'nuxt-script'; style-src 'self' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=' 'nuxt-style'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+        "nonce": "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; script-src 'strict-dynamic' 'nuxt-script'; style-src 'self' 'nuxt-style'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:",
+      }
+    `)
+  })
+
+  it('has no nonce policy with `nonce: false`, and no `<meta>` policy with `reportOnly`', () => {
+    const policy = compileCsp(createNuxt({ nonce: false, reportOnly: true }))!
+    expect(policy).toMatchObject({ headerName: 'content-security-policy-report-only', nonce: undefined, meta: undefined })
+    expect(parse(policy.hash)['script-src']).toContain('\'nuxt-script\'')
+  })
+
+  it('leaves out what a `<meta>` tag does not support', () => {
+    const { hash, meta } = compileCsp(createNuxt({ directives: { 'sandbox': true, 'report-uri': ['/csp'] } }))!
+    expect(Object.keys(parse(hash))).toEqual(expect.arrayContaining(['frame-ancestors', 'sandbox', 'report-uri']))
+    expect(Object.keys(parse(meta))).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(?:frame-ancestors|sandbox|report-uri)$/)]))
+  })
+
+  it('escapes the `<meta>` policy for an attribute', () => {
+    const { hash, meta } = compileCsp(createNuxt({ directives: { 'img-src': ['https://a.test/?a&b="'] } }))!
+    expect(parse(hash)['img-src']).toBe('https://a.test/?a&b="')
+    expect(meta).toContain('img-src https://a.test/?a&amp;b=&quot;')
+  })
+
+  it('replaces and removes directives', () => {
+    const policy = parse(compileCsp(createNuxt({ directives: { 'img-src': ['https://images.example.com'], 'object-src': false, 'upgrade-insecure-requests': true } }))!.nonce)
+    expect(policy).toMatchObject({ 'img-src': 'https://images.example.com', 'upgrade-insecure-requests': '' })
+    expect(policy).not.toHaveProperty('object-src')
+  })
+
+  it('uses the sources a module adds to the resolved options', () => {
+    const nuxt = createNuxt(true)
+    const sources = nuxt.options.csp && nuxt.options.csp.directives['img-src']
+    if (Array.isArray(sources)) { sources.push('https://images.example.com') }
+    expect(parse(compileCsp(nuxt)!.hash)['img-src']).toBe('\'self\' data: https://images.example.com')
+  })
+
+  it('drops sources that would change the rest of the policy, and reports each once', () => {
+    const report = vi.spyOn(buildDiagnostics, 'NUXT_B1043').mockImplementation(() => undefined as never)
+    const nuxt = createNuxt({ directives: { 'img-src': ['\'self\'', 'https://a.test; script-src *', 'https://a.test,', 'a b', 'é'] } })
+    expect(parse(compileCsp(nuxt)!.nonce)['img-src']).toBe('\'self\'')
+    compileCsp(nuxt)
+    expect(report).toHaveBeenCalledTimes(4)
+  })
+
+  it('ignores `\'none\'` beside other sources', () => {
+    expect(parse(compileCsp(createNuxt({ directives: { 'frame-ancestors': ['\'none\'', 'https://partner.example'] } }))!.nonce)['frame-ancestors']).toBe('https://partner.example')
+  })
+
+  it('does not add a nonce or hashes that would turn off `\'unsafe-inline\'`, or that `\'none\'` rules out', () => {
+    const policy = compileCsp(createNuxt({ directives: { 'script-src': ['\'none\''], 'style-src': ['\'self\'', '\'unsafe-inline\''] } }))!
+    for (const value of [policy.nonce, policy.hash]) {
+      expect(parse(value)).toMatchObject({ 'script-src': '\'none\'', 'style-src': '\'self\' \'unsafe-inline\'' })
+    }
+  })
+
+  it('adds the nonce or hashes to the `-elem` directives when they are set', () => {
+    const { nonce } = compileCsp(createNuxt({ directives: { 'script-src-elem': ['\'self\''], 'style-src-elem': ['\'self\''] } }))!
+    expect(parse(nonce)).toMatchObject({
+      'script-src': '\'strict-dynamic\'',
+      'script-src-elem': '\'self\' \'nuxt-script\'',
+      'style-src': '\'self\'',
+      'style-src-elem': '\'self\' \'nuxt-style\'',
+    })
+  })
+
+  it('keeps the hosts of a custom `script-src` in place of `\'strict-dynamic\'` where there is no nonce', () => {
+    const { nonce, hash } = compileCsp(createNuxt({ directives: { 'script-src': ['\'strict-dynamic\'', 'https://scripts.example.com'] } }))!
+    expect(parse(nonce)['script-src']).toBe('\'strict-dynamic\' https://scripts.example.com \'nuxt-script\'')
+    expect(parse(hash)['script-src']).toBe('\'self\' https://scripts.example.com \'nuxt-script\'')
+  })
+
+  it('allows the origin of `app.cdnURL`', () => {
+    const { nonce, hash } = compileCsp(createNuxt({ directives: { 'font-src': ['\'none\''] } }, { app: { cdnURL: 'https://cdn.example.com/assets/' } }))!
+    expect(parse(nonce)).toMatchObject({
+      'script-src': '\'strict-dynamic\' \'nuxt-script\'',
+      'img-src': '\'self\' data: https://cdn.example.com',
+      'connect-src': '\'self\' https://cdn.example.com',
+      'font-src': '\'none\'',
+    })
+    expect(parse(hash)['script-src']).toContain('\'self\' https://cdn.example.com')
+    expect(compileCsp(createNuxt(true, { app: { cdnURL: './' } }))).toEqual(compileCsp(createNuxt(true)))
+  })
+
+  it('allows what each builder needs in development', () => {
+    const vite = compileCsp(createNuxt({ directives: { 'upgrade-insecure-requests': true } }, { dev: true }))!
+    expect(parse(vite.nonce)).toMatchObject({ 'connect-src': '\'self\' ws: wss:', 'style-src': '\'self\' \'nuxt-style\'', 'script-src': '\'strict-dynamic\' \'nuxt-script\'' })
+    expect(parse(vite.hash)['style-src']).toBe('\'self\' \'unsafe-inline\'')
+    expect(parse(vite.nonce)).not.toHaveProperty('upgrade-insecure-requests')
+
+    const webpack = compileCsp(createNuxt(true, { dev: true, builder: '@nuxt/webpack-builder' }))!
+    expect(parse(webpack.nonce)).toMatchObject({ 'script-src': '\'strict-dynamic\' \'unsafe-eval\' \'nuxt-script\'', 'style-src': '\'self\' \'nuxt-style\'' })
+  })
+
+  it('allows the inline scripts and styles of the SPA loading template', () => {
+    const { nonce, hash } = compileCsp(createNuxt(true), '<style>.a{}</style><script src="/a.js"></script><script>\r\nstart()</script>')!
+    for (const policy of [parse(nonce), parse(hash)]) {
+      expect(policy['script-src']).toContain(sha256('\nstart()'))
+      expect(policy['style-src']).toContain(sha256('.a{}'))
+    }
+  })
+})
+
+describe('insertStaticCsp', () => {
+  it('adds a policy with the hashes of the document after its charset', () => {
+    const html = insertStaticCsp('<html><head><title>a</title><meta charset="utf-8"><style>.a{}</style></head><body><script>start()</script></body></html>', createNuxt(true))
+    const [, before, policy] = /^(.*)<meta http-equiv="Content-Security-Policy" content="([^"]*)">/.exec(html)!
+    expect(before).toMatch(/<meta charset="utf-8">$/)
+    expect(parse(policy)['script-src']).toBe(`'self' ${sha256('start()')}`)
+    expect(parse(policy)['style-src']).toContain(sha256('.a{}'))
+  })
+
+  it('adds it at the start of a `<head>` without a charset', () => {
+    expect(insertStaticCsp('<head><title>a</title></head>', createNuxt(true))).toMatch(/^<head><meta http-equiv/)
+  })
+
+  it.each([false, { reportOnly: true }])('leaves the document as it is with `csp: %o`', (csp) => {
+    expect(insertStaticCsp('<head></head>', createNuxt(csp))).toBe('<head></head>')
+  })
+})

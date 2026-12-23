@@ -233,15 +233,9 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or use \`experimental.watcher: 'builder'\` with Vite.`,
       docs: false,
     },
-    NUXT_B1042: {
-      why: (p: { directive: string, blocked: string, location?: string, reportOnly?: boolean }) =>
-        `Content Security Policy${p.reportOnly ? ' (report-only)' : ''} blocked ${p.blocked} under \`${p.directive}\`${p.location ? ` (${p.location})` : ''}.`,
-      fix: (p: { hint: string }) => p.hint,
-      docs: false,
-    },
     NUXT_B1043: {
-      why: (p: { source: string, value: string }) => `Content Security Policy value ${p.value} from ${p.source} was dropped because it is unsafe to emit.`,
-      fix: (p: { expected: string }) => p.expected,
+      why: (p: { directive: string, value: string }) => `\`${p.value}\` was dropped from the \`${p.directive}\` directive of \`csp\`.`,
+      fix: 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.',
       docs: false,
     },
   },

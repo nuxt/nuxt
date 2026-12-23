@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, hashBuildValue, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, hashBuildValue, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
@@ -75,7 +75,7 @@ export async function getVueHash (nuxt: Nuxt) {
   // When the server build runs as a Vite environment the client bundle is written to
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
-  const csp = await getCspBuildInputs(nuxt)
+  const { csp } = nuxt.options
   let templates = hashTemplates(nuxt, csp)
   const options = hashModuleOptions(nuxt)
   let replacedBuildId: string | undefined
@@ -315,7 +315,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (ssr && !ssr.isBuilt && serverBuild.canReuseSsrBuild) {
                   if (await serverBuild.canReuseSsrBuild(ssr)) {
                     ssr.isBuilt = true
-                    await restoreBuildOutputs(nuxt, true)
+                    await restoreBuildOutputs(nuxt)
                   } else {
                     ssrRebuilt = true
                   }
@@ -370,7 +370,7 @@ export async function getVueHash (nuxt: Nuxt) {
                   return undefined
                 }
                 if (environment.name === 'ssr') {
-                  await restoreBuildOutputs(nuxt, true)
+                  await restoreBuildOutputs(nuxt)
                 }
                 environment.isBuilt = true
                 serverRestored = true
@@ -623,8 +623,7 @@ async function listPublicFiles (dir: string): Promise<string[]> {
 }
 
 /**
- * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`, and
- * the contents of the scripts and styles among them that `csp:sriHashes` hooks may add the digest of.
+ * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`.
  * Snapshotted after a build and checked before restoring so directories populated during the
  * build (such as `node_modules/.cache/nuxt/fonts`) match on the next build.
  */
@@ -639,7 +638,6 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
       .filter((_, index) => !isInsideNodeModules(nuxt.options._layers[index]!.cwd))
       .map(dirs => resolve(dirs.public)),
   )
-  const { hasSri } = resolveCspRendererConfig(nuxt)
   const urls = new Set<string>()
   await Promise.all(nitro.options.publicAssets.map(async (asset) => {
     if (!asset?.dir) { return }
@@ -649,24 +647,10 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
       return
     }
     for (const file of await listPublicFiles(dir)) {
-      const url = joinURL(baseURL, file)
-      const data = hasSri && SRI_FILE_RE.test(file) && await readFile(join(dir, file)).catch(() => undefined)
-      urls.add(data ? `${url}\0${hashContents(data)}` : url)
+      urls.add(joinURL(baseURL, file))
     }
   }))
   return urls.size ? hashValue([...urls].sort()) : ''
-}
-
-const SRI_FILE_RE = /\.(?:[cm]?js|css)$/
-
-/**
- * The CSP config with what modules add to it, and hashes of the public scripts and styles that
- * `csp:sriHashes` hooks may add the digest of. A build can contain a policy made from both.
- */
-async function getCspBuildInputs (nuxt: Nuxt) {
-  const { hasSri, input } = resolveCspRendererConfig(nuxt)
-  const dirs = hasSri ? getLayerDirectories(nuxt) : []
-  return { input, files: await Promise.all(dirs.map(dirs => hashFiles(nuxt, dirs.public, ['**/*.{js,mjs,cjs,css}'], [], undefined, new Set()))) }
 }
 
 /**
@@ -688,14 +672,12 @@ async function persistBuildOutputs (nuxt: Nuxt) {
   await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(outputs), 'utf8')
 }
 
-async function restoreBuildOutputs (nuxt: Nuxt, hasClientBuild = false) {
+async function restoreBuildOutputs (nuxt: Nuxt) {
   const file = resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE)
   if (!existsSync(file)) { return }
   const outputs = JSON.parse(await readFile(file, 'utf8')) as Record<keyof NuxtBuildOutputs, string>
   const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(outputs) as Array<keyof NuxtBuildOutputs>) {
-    // `sriHashes` is re-derived from the restored or rebuilt client build so `csp:sriHashes` hooks stay fresh
-    if (key === 'sriHashes' && hasClientBuild && nuxt._clientBuildState?.has('sri-hashes')) { continue }
     let code = outputs[key]
     for (const [reference, placeholder] of references) {
       code = code.replaceAll(placeholder, () => reference)

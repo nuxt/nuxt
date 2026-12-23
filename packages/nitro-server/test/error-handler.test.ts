@@ -284,6 +284,17 @@ describe('HTML error page', () => {
     expect(fallback.headers.has('content-security-policy')).toBe(false)
   })
 
+  it('sends the CSP of the rendered error page, which allows its scripts', async () => {
+    const policy = (nonce: string) => ({ 'content-security-policy': `script-src 'nonce-${nonce}'` })
+    serverFetch.mockResolvedValue(new Response('<html></html>', { headers: policy('PAGE') }))
+    const res = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('FAILED'))
+    expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\'')
+
+    serverFetch.mockResolvedValue(new Response('<html></html>'))
+    const withoutPolicy = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('APP'))
+    expect(withoutPolicy.headers.get('content-security-policy')).toBe('script-src \'nonce-APP\'')
+  })
+
   it('lets the rendered error page set its own security headers', async () => {
     flags.legacyResponseHeaders = true
     serverFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'x-frame-options': 'SAMEORIGIN' } }))

@@ -1,6 +1,6 @@
-import { NUXT_CSP, NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_CSP_POLICY, NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
 
-import { applyCspToStaticError } from './csp'
+import { STATIC_ERROR_CSP } from './csp'
 import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
@@ -84,14 +84,15 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
     }
   }
 
+  if (NUXT_CSP) {
+    headers.set(NUXT_CSP_POLICY!.headerName, STATIC_ERROR_CSP)
+  }
   const { template } = await import('./error-template')
-  const rawHtml = template({
+  return runtime.createResponse(template({
     status: described.status,
     statusText: described.statusText,
     ...(import.meta.dev && { description: described.message }),
-  })
-  const html = NUXT_CSP ? await applyCspToStaticError(rawHtml, headers, event, runtime.getRouteRules(event)) : rawHtml
-  return runtime.createResponse(html, init)
+  }), init)
 }
 
 /** The caught error in the shape `error.vue` receives through the payload. */

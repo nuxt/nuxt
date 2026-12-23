@@ -26,7 +26,6 @@ export const DEFAULT_JSX_FILE_EXTENSIONS: string[] = _DEFAULT_JSX_FILE_EXTENSION
 
 // Utils
 export { setGlobalHead } from './head.ts'
-export { addCspSources } from './csp.ts'
 export { addImports, addImportsDir, addImportsSources } from './imports.ts'
 export { updateAppConfig } from './app-config.ts'
 export { updateRuntimeConfig, useRuntimeConfig } from './runtime-config.ts'

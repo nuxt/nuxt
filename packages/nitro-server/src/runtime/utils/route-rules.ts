@@ -1,8 +1,7 @@
 import { getRouteRules as getNitroRouteRules, useNitroApp } from 'nitro/app'
-import { NUXT_CSP } from 'nuxt/internal/renderer-config'
 import type { AppRouteRules, RequestEvent } from 'nuxt/schema'
 import { withBaseURL } from './base.ts'
-import { getReadingRouteRules, getServedRouteRules } from './route-rule-readings.ts'
+import { getServedRouteRules } from './route-rule-readings.ts'
 
 const ENCODED_SLASH_RE = /%2f/gi
 const REPEATED_SLASH_RE = /\/{2,}/g
@@ -14,8 +13,7 @@ const REPEATED_SLASH_RE = /\/{2,}/g
  */
 export function getRouteRules (event: RequestEvent): AppRouteRules {
   const rules = (event.context.routeRules || getNitroRouteRules(event.req.method, withBaseURL(event.url.pathname)).routeRules || {}) as AppRouteRules
-  const cspReadings = NUXT_CSP ? getReadingRouteRules(event.context)?.['~cspReadings'] : undefined
-  return withSeparatedSlashes(cspReadings ? { ...rules, '~cspReadings': cspReadings } as AppRouteRules : rules, event.url.pathname, event.req.method)
+  return withSeparatedSlashes(rules, event.url.pathname, event.req.method)
 }
 
 export function matchRouteRules (path: string, method = 'GET'): AppRouteRules {

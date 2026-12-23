@@ -1,30 +1,22 @@
-const JS_MIME_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|text\/(?:javascript1\.[0-5]|jscript|livescript))$/
-const ASCII_WHITESPACE_RE = /[\t\n\f\r ]+/
+const EXECUTABLE_TYPE_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|module|importmap|speculationrules)?$/
 
 export function isExecutableScriptType (type: unknown): boolean {
-  if (type === undefined || type === null) { return true }
-  const essence = String(type).split(';', 1)[0]!.trim().toLowerCase()
-  return !essence
-    || essence === 'module'
-    || essence === 'importmap'
-    || essence === 'speculationrules'
-    || JS_MIME_RE.test(essence)
+  return EXECUTABLE_TYPE_RE.test(String(type ?? '').split(';', 1)[0]!.trim().toLowerCase())
 }
 
-export function getNonceableLinkKind (props: Record<string, unknown>): 'script' | 'style' | undefined {
-  if (typeof props.rel !== 'string') { return }
-  const rel = props.rel.toLowerCase().split(ASCII_WHITESPACE_RE)
-  if (rel.includes('modulepreload')) { return 'script' }
-  if (rel.includes('stylesheet')) { return 'style' }
-  if (rel.includes('preload') && typeof props.as === 'string') {
-    const as = props.as.trim().toLowerCase()
-    if (as === 'script' || as === 'style') { return as }
+/** Set `nonce` on a style, a script that executes, or a link that loads either. */
+export function stampNonce (tag: string, props: Record<string, any>, nonce: string): void {
+  if (props.nonce !== undefined) { return }
+  const rel = String(props.rel).toLowerCase()
+  if (tag === 'style'
+    || (tag === 'script' && isExecutableScriptType(props.type))
+    || (tag === 'link' && (rel === 'stylesheet' || rel === 'modulepreload' || (rel === 'preload' && (props.as === 'script' || props.as === 'style'))))) {
+    props.nonce = nonce
   }
 }
 
 export function readCspNonceMeta (): string | undefined {
-  const meta = typeof document !== 'undefined'
-    ? document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')
-    : null
+  if (typeof document === 'undefined') { return }
+  const meta = document.querySelector<HTMLMetaElement>('meta[property="csp-nonce"]')
   return meta?.nonce || meta?.getAttribute('nonce') || undefined
 }

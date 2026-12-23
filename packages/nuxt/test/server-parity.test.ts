@@ -105,7 +105,7 @@ const FOURX_VALUE_EXPORTS = [
 ]
 
 /** Value exports only this branch has. */
-const MAIN_ONLY_VALUE_EXPORTS = ['NuxtError', 'getCspNonce', 'getPrerenderCspHeaders']
+const MAIN_ONLY_VALUE_EXPORTS = ['NuxtError']
 
 describe('the `nuxt/server` surface against 4.x', () => {
   it('carries every value export 4.x does, plus main-only exports', async () => {

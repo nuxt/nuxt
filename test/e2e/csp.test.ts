@@ -1,5 +1,4 @@
 import type { Page } from '@playwright/test'
-import { isNitropack } from '../matrix'
 import { expect, fixtureDir, test } from './test-utils'
 
 interface RecordedViolation {
@@ -35,7 +34,7 @@ test.use({
 })
 
 test.describe('built-in CSP', () => {
-  test('enforces strict SSR nonce CSP, stamps valid tags only, attaches SRI, and hydrates cleanly', async ({ fetch, page, goto, isDev }) => {
+  test('enforces strict SSR nonce CSP, stamps valid tags only, and hydrates cleanly', async ({ fetch, page, goto }) => {
     const res1 = await fetch('/')
     const res2 = await fetch('/')
     const csp1 = res1.headers.get('content-security-policy')
@@ -64,10 +63,6 @@ test.describe('built-in CSP', () => {
     expect(html).not.toMatch(/<script[^>]*id="__NUXT_DATA__"[^>]*nonce=/)
     expect(html).not.toMatch(/<script[^>]*nonce=[^>]*id="__NUXT_DATA__"/)
     expect(html).not.toMatch(/<script type="application\/ld\+json"[^>]*nonce=/)
-
-    if (!isDev) {
-      expect(html).toMatch(/<script[^>]*src="[^"]+"[^>]*crossorigin[^>]*integrity="sha384-[A-Za-z0-9+/=]+"/)
-    }
 
     await installViolationTracker(page)
     await goto('/')
@@ -127,7 +122,7 @@ test.describe('built-in CSP', () => {
     expect(page).toHaveNoErrorsOrWarnings()
   })
 
-  test('emits hash-based SSG meta CSP with inline and SRI hashes and hydrates cleanly', async ({ fetch, page, goto, isDev }) => {
+  test('emits hash-based SSG meta CSP and hydrates cleanly', async ({ fetch, page, goto, isDev }) => {
     test.skip(isDev, 'prerendering only runs in production builds')
 
     const res = await fetch('/static')
@@ -141,13 +136,10 @@ test.describe('built-in CSP', () => {
 
     const metaPolicy = metaMatch![1]!
     expect(metaPolicy).toContain('\'sha256-')
-    expect(metaPolicy).toContain('\'sha384-')
     expect(metaPolicy).not.toContain('nonce-')
     expect(metaPolicy).not.toContain('frame-ancestors')
     expect(metaPolicy).not.toContain('report-uri')
     expect(metaPolicy).not.toContain('sandbox')
-
-    expect(html).toMatch(/<script[^>]*src="[^"]+"[^>]*integrity="sha384-[A-Za-z0-9+/=]+"/)
 
     await installViolationTracker(page)
     await goto('/static')
@@ -181,59 +173,25 @@ test.describe('built-in CSP', () => {
     expect(page).toHaveNoErrorsOrWarnings()
   })
 
-  test('supports reportOnly mode on SSR and skips enforcing meta on prerendered pages', async ({ fetch, page, goto, isDev }) => {
-    const res = await fetch('/report-only')
-    expect(res.headers.get('content-security-policy')).toBeNull()
-    expect(res.headers.get('content-security-policy-report-only')).toContain('default-src \'self\'')
+  test('lets a route rule or a `render:html` hook change the policy of a route', async ({ fetch }) => {
+    const getPolicy = async (path: string) => (await fetch(path)).headers.get('content-security-policy')
 
-    await installViolationTracker(page)
-    await goto('/report-only')
-
-    await page.click('#increment')
-    expect(await page.locator('#count').textContent()).toBe('1')
-    expect(await getViolations(page)).toEqual([])
-    expect(page).toHaveNoErrorsOrWarnings()
-
-    if (!isDev) {
-      const staticHtml = await (await fetch('/report-only-static')).text()
-      expect(staticHtml).not.toContain('http-equiv="Content-Security-Policy"')
-    }
+    expect(await getPolicy('/embed')).toBe('frame-ancestors https://partner.example')
+    expect(await getPolicy('/client-nav')).toMatch(/frame-ancestors https:\/\/partner\.example; script-src 'strict-dynamic'[^;]*'nonce-/)
+    expect(await getPolicy('/untrusted?no-csp')).toBeNull()
   })
 
-  test('supports per-route CSP overrides and disabling via routeRules', async ({ fetch, page }) => {
-    const embedRes = await fetch('/embed')
-    const embedCsp = embedRes.headers.get('content-security-policy')
-    expect(embedCsp).toContain('frame-ancestors \'self\' https://partner.example')
-    expect(embedCsp).toContain('img-src \'self\' https://parent.example')
+  for (const path of ['/does-not-exist', '/?fail=nonce', '/cached?fail=hash']) {
+    test(`renders the error page of ${path} without violations`, async ({ page, goto, isDev }) => {
+      test.skip(isDev && path.startsWith('/cached'), 'the dev error overlay needs a nonce')
 
-    const nestedRes = await fetch('/embed/nested')
-    const nestedCsp = nestedRes.headers.get('content-security-policy')
-    expect(nestedCsp).toContain('frame-ancestors \'self\' https://partner.example')
-    expect(nestedCsp).toContain('img-src \'self\' https://child.example')
-    expect(nestedCsp).not.toContain('https://parent.example')
-
-    const encodedRes = await fetch('/embed%2Fnested')
-    const encodedCsp = encodedRes.headers.get('content-security-policy')
-    expect(encodedCsp).toContain('frame-ancestors \'self\' https://partner.example')
-
-    if (!isNitropack) {
-      const getNoCspRes = await fetch('/get-no-csp')
-      expect(getNoCspRes.headers.get('content-security-policy')).toBeNull()
-      const postGetNoCspRes = await page.request.post('/get-no-csp', { headers: { accept: 'text/html' } })
-      expect(postGetNoCspRes.headers()['content-security-policy']).toContain('frame-ancestors \'none\'')
-    }
-
-    const noCspRes = await fetch('/no-csp')
-    expect(noCspRes.headers.get('content-security-policy')).toBeNull()
-    expect(noCspRes.headers.get('content-security-policy-report-only')).toBeNull()
-
-    const streamedNoCspRes = await fetch('/streaming-no-csp')
-    expect(streamedNoCspRes.headers.get('content-security-policy')).toBeNull()
-    const streamedNoCspHtml = await streamedNoCspRes.text()
-    expect(streamedNoCspHtml).toContain('window.__unhead__')
-    expect(streamedNoCspHtml).not.toContain('integrity=')
-    expect(streamedNoCspHtml).not.toContain('nonce=')
-  })
+      await installViolationTracker(page)
+      const res = await goto(path)
+      expect(res!.headers()['content-security-policy']).toMatch(/'(?:nonce|sha256)-/)
+      await page.getByRole('heading').first().waitFor()
+      expect(await getViolations(page)).toEqual([])
+    })
+  }
 
   test('propagates nonces across client-side navigation, dynamic chunks, and client useHead tags', async ({ page, goto }) => {
     await installViolationTracker(page)
@@ -252,6 +210,30 @@ test.describe('built-in CSP', () => {
     expect(await getViolations(page)).toEqual([])
     expect(page).toHaveNoErrorsOrWarnings()
   })
+
+  for (const from of ['/static', '/cached']) {
+    test(`applies styles added after navigating from ${from}`, async ({ page, goto, isDev }) => {
+      test.skip(isDev, 'prerendering and route rule caching only run in production builds')
+
+      await installViolationTracker(page)
+      await goto(from)
+      await page.click('#nav-late')
+      await page.locator('#island').waitFor()
+
+      const styleOf = (selector: string, property: 'color' | 'letterSpacing') => page.locator(selector).evaluate((el, property) => getComputedStyle(el)[property], property)
+      await expect.poll(() => styleOf('#island', 'color')).toBe('rgb(1, 2, 3)')
+      await expect.poll(() => styleOf('#late', 'color')).toBe('rgb(4, 5, 6)')
+      expect(await styleOf('#late', 'letterSpacing')).toBe('normal')
+
+      await page.click('#recolor')
+      await expect.poll(() => styleOf('#late', 'color')).toBe('rgb(7, 8, 9)')
+
+      await page.click('#back')
+      await page.locator('#nav-late').waitFor()
+      await expect.poll(() => page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0)
+      expect(await getViolations(page)).toEqual([])
+    })
+  }
 
   test('authorizes static spaLoadingTemplate inline styles and scripts on ssr: false routes', async ({ fetch, page, goto }) => {
     const res = await fetch('/spa')

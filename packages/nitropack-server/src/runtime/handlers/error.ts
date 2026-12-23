@@ -9,7 +9,6 @@ import type { SerializedErrorCause } from '#app/types'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
-import { appCspHeaders } from 'nuxt/internal/renderer/headers'
 import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
@@ -159,9 +158,8 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   }
 
   let html = await res.text()
-  const appCsp = new Set(appCspHeaders(name => getResponseHeader(event, name)?.toString(), event.context).map(([name]) => name))
   for (const [header, value] of res.headers.entries()) {
-    if (header === ERROR_PAGE_HEADER || appCsp.has(header)) { continue }
+    if (header === ERROR_PAGE_HEADER) { continue }
     // the error page's `cache-control` applies when neither the response nor its route rule has one
     if (header === 'cache-control') {
       if (sentCacheControl === undefined) {

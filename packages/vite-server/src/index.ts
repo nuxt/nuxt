@@ -16,7 +16,6 @@ import { servedDevServerHandlers, unservedServerHandlers } from './handlers.ts'
 import { finishStaticOutput, writeStaticOutput } from './output.ts'
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
-import { SpaCspPlugin } from './spa-csp.ts'
 import { isPrerendering, manifestTimestamp, prerenderRoutes, writeAppManifest } from './prerender.ts'
 import { DeployTargetPlugin } from './target.ts'
 
@@ -179,11 +178,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
         }
       },
     })
-    addVitePlugin(() => [
-      DocumentPlugin(nuxt, document),
-      EntryImportMapPlugin(),
-      ...(!ssr && nuxt.options.csp && nuxt.options.csp.enabled ? [SpaCspPlugin(nuxt, () => publicDir)] : []),
-    ], { server: false })
+    addVitePlugin(() => [DocumentPlugin(nuxt, document), EntryImportMapPlugin()], { server: false })
   }
 
   if (nuxt.options.dev) {
