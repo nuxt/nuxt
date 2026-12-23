@@ -33,8 +33,7 @@ export async function checkPeerVersion (nuxt: Nuxt, name: RuntimeName): Promise<
 }
 
 function declaredRange (nuxt: Nuxt, name: RuntimeName): string | undefined {
-  // `nitro` publishes `3.0.<date>-rc` prereleases, which no semver range can track, so the version
-  // `nuxt` builds against is what a project's nitro is checked against.
+  // the `nitro` peer range is `*`, so a project's nitro is checked against the range `nuxt` builds with
   const bundled = name === 'nitro' ? pkg.devDependencies.nitro : pkg.peerDependencies[name]
   if (bundled && isValidRange(bundled)) { return bundled }
   // the copy bundled at build time keeps the workspace's catalog specifiers, and only the published
