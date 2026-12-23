@@ -78,14 +78,14 @@ export function getDynamicPageMeta (page: NuxtPage, cache = dynamicPageMetaCache
   return (page.file ? cache.get(normalize(page.file)) : undefined) ?? EMPTY_DYNAMIC_META
 }
 
-/** The routes of the pages in `pages` that set any of `keys` at runtime, as named by their files. */
-export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), keys = ['path', 'alias'], prefix = '/'): string[] {
+/** The routes of the pages in `pages` whose `path` or `alias` is only known at runtime, as named by their files. */
+export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), prefix = '/'): string[] {
   return pages.flatMap((page) => {
     const route = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
     const dynamicMeta = getDynamicPageMeta(page, cache)
     return [
-      ...keys.some(key => dynamicMeta.has(key)) ? [route] : [],
-      ...collectRuntimeRoutes(page.children || [], cache, keys, route),
+      ...dynamicMeta.has('path') || dynamicMeta.has('alias') ? [route] : [],
+      ...collectRuntimeRoutes(page.children || [], cache, route),
     ]
   })
 }

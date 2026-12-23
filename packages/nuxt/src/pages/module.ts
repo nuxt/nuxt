@@ -473,13 +473,11 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     // paths that cannot match any page, before loading the app.
     nuxt.hook('nitro:build:before', async (nitro) => {
       if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
-      // the `path` and `alias` that pages set are not known unless their metadata is read
-      if (!nuxt.options.experimental.scanPageMeta && !nuxt.options.experimental.typedPages) { return }
+      // without `scanPageMeta`, the router reads `path` and `alias` from the page metadata at runtime
+      if (!nuxt.options.experimental.scanPageMeta) { return }
 
       const pages = nuxt.apps.default?.pages || []
-      // without `scanPageMeta`, the router also reads `path` and `alias` from spreads, which are only tracked as `meta`
-      const runtimeKeys = nuxt.options.experimental.scanPageMeta ? ['path', 'alias'] : ['path', 'alias', 'meta']
-      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt), runtimeKeys))
+      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
       const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
       if (!patterns || blockedRoutes.size) {
         pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })

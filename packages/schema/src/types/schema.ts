@@ -1246,8 +1246,8 @@ export interface ConfigSchema {
      * `ssr: false` routes, which respond with a 404 error rather than the SPA shell when
      * no page can match. The option is disabled automatically in development, when using
      * `hashMode`, with a root-level catch-all page, when a page sets a `path` or `alias` that is
-     * only known at runtime, when both `scanPageMeta` and `typedPages` are disabled, and when a
-     * custom `app/router.options` file may modify `routes`.
+     * only known at runtime, when `scanPageMeta` is disabled, and when a custom
+     * `app/router.options` file may modify `routes`.
      *
      * Defaults to the value of `experimental.staticRoutes`.
      *

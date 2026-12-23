@@ -204,14 +204,11 @@ describe('a server builder matching', () => {
     expect(report).toHaveBeenCalledWith({ paths: ['/parent/child'] })
   })
 
-  it('skips the early 404 patterns when the metadata of pages is not read', async () => {
-    expect(await early404Patterns('{ path: \'/custom\' }', { scanPageMeta: false, typedPages: false })).toBeUndefined()
-    expect(await early404Patterns('{ path: \'/custom\' }', { scanPageMeta: false, typedPages: true })).toEqual(['/parent', '/custom'])
+  it.each([true, false])('skips the early 404 patterns without `scanPageMeta` when `typedPages` is %s', async (typedPages) => {
+    expect(await early404Patterns('{ ...shared }', { scanPageMeta: false, typedPages })).toBeUndefined()
   })
 
-  it('skips the early 404 patterns when a spread can set the path of a page', async () => {
-    const experimental = { scanPageMeta: false, typedPages: true }
-    expect(await withDiagnosticsAsync(() => early404Patterns('{ ...shared }', experimental), 'NUXT_B4018')).toBeUndefined()
+  it('uses the file path of a page in the early 404 patterns when its metadata has a spread', async () => {
     expect(await early404Patterns('{ ...shared }')).toEqual(['/parent', '/parent/child'])
   })
 
