@@ -37,14 +37,19 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 | Method | Description |
 |--------|-------------|
-| `get(name, opts?)` | Read and decode a cookie, returning `undefined` (or `opts.default()`) if absent. Return a new object or array from `default` on each call. The value is not cloned, so on the server a shared object carries one request's changes into the next. |
+| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` if it is absent. With a `default` option, returns that value if the cookie is absent or decodes to `null` or `undefined`. Return a new object or array from `default` on each call. The value is not cloned, so on the server a shared object carries one request's changes into the next. |
 | `getAll(opts?)` | Read and decode all cookies visible to the current request (server) or document (client). The returned object has no prototype, so methods like `hasOwnProperty` or `toString` are not available on it. |
 | `has(name)` | Return `true` if a cookie named `name` is present in the cookie jar. |
 | `set(name, value, opts?)` | Encode and write a cookie immediately. Passing `null` or `undefined` removes it. |
 | `remove(name, opts?)` | Remove a cookie. Pass the same `path` and `domain` the cookie was set with. |
-| `onChange(name, callback, opts?)` | Call `callback` with the decoded value (or `undefined` on deletion) whenever the cookie changes, including in other tabs. Returns a stop function and cleans up automatically on effect scope disposal or `opts.signal` abort. Does nothing on the server. |
+| `onChange(name, callback, opts?)` | Call `callback` with the decoded value (or `undefined` on deletion) whenever the cookie changes, including in other tabs. Returns a stop function and cleans up automatically on effect scope disposal or `opts.signal` abort. The `default` option is not applied. Does nothing on the server. |
+| `create(defaults?)` | Create a new `$cookie` instance. `defaults` are merged with the options of the instance it is called on. |
 
-`$cookie.options` is a read-only object with the default options the instance was created with. To create an instance with shared options, see [`$cookie` factory](#cookie-factory).
+`$cookie.options` contains the default options of the instance. Do not change it: use [`$cookie.create()`](#cookie-factory) to create an instance with other options.
+
+::note
+`onChange` uses the [CookieStore API](/docs/guide/going-further/experimental-features#cookiestore). In browsers without it, or with `experimental.cookieStore` disabled, only changes made with `$cookie` or `useCookie`, or reported with [`refreshCookie`](/docs/api/utils/refresh-cookie), call the callback.
+::
 
 ## `$cookie` Factory
 
@@ -60,7 +65,7 @@ const $myCookie = $cookie.create(opts)
 const $jsonCookie = $cookie.create({ serializer: 'json' })
 ```
 
-## Example
+## Examples
 
 Use `$cookie.has()` in route middleware instead of creating a reactive ref with `useCookie()`:
 
@@ -75,4 +80,16 @@ export default defineNuxtRouteMiddleware((to) => {
 })
 ```
 
-To pass a `$cookie` instance to [`useCookie()`](/docs/api/composables/use-cookie), see its documentation.
+Pass an instance to [`useCookie()`](/docs/api/composables/use-cookie) with the `$cookie` option to read and write the ref through it. Its options are the defaults of the ref:
+
+```ts twoslash [app/composables/useTheme.ts]
+import { $cookie, useCookie } from '#app'
+
+// ---cut---
+export const $preferences = $cookie.create({
+  maxAge: 60 * 60 * 24 * 365,
+  sameSite: 'lax',
+})
+
+export const useTheme = () => useCookie('theme', { $cookie: $preferences, default: () => 'light' })
+```
