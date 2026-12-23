@@ -906,9 +906,9 @@ function around (...children: Component[]): Component {
 }
 
 // Content of each teleport the page mounts into its body for an island response.
-async function servePage (html: string, nonce: string): Promise<string[]> {
+async function servePage (html: string, nonce: string, slots: Slots = {}): Promise<string[]> {
   const context: { teleports?: Record<string, string> } = {}
-  await renderToString(createSSRApp({ render: () => renderIslandSlots(html, createMarkerSet(nonce), {}) }), context)
+  await renderToString(createSSRApp({ render: () => renderIslandSlots(html, createMarkerSet(nonce), slots) }), context)
   return [...(context.teleports?.body ?? '').matchAll(/<!--teleport start anchor-->(.*?)<!--teleport anchor-->/gs)].map(match => match[1]!)
 }
 
@@ -1046,6 +1046,15 @@ describe('teleports of nested islands', () => {
     const { html, nonce } = await renderIsland(around(nestedIsland(enabledTeleport(content), NONCE, { default: () => [h('b', 'slot')] })))
     const [teleported] = await servePage(html, nonce!)
     expect(teleported!.split('<b>slot</b>')).toHaveLength(MAX_SLOT_PLACEHOLDERS + 1)
+  })
+
+  it('applies the slot scope ids of a fallback to slot content in its teleport', async () => {
+    const html = slotRegion(NONCE, ['missing', null, 'data-v-inner-s data-v-wrap-s', enabledTeleport(slotRegion())])
+    const slots = { default: () => [h('b', 'slot')] }
+    const content = [expect.stringContaining('<b data-v-inner-s data-v-wrap-s>slot</b>')]
+    expect(await servePage(html, NONCE, slots)).toEqual(content)
+    const outer = await renderIsland(around(nestedIsland(html, NONCE, slots)))
+    expect(await servePage(outer.html, outer.nonce!)).toEqual(content)
   })
 
   it('leaves a disabled teleport in place', async () => {

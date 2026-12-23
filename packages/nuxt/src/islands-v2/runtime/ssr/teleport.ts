@@ -53,10 +53,12 @@ export function ssrRenderTeleport (
 export const NestedIslandTeleport = /* @__PURE__ */ defineComponent({
   name: 'NestedIslandTeleport',
   props: ['to', 'content'],
-  ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance) {
+  ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance, attrs: Record<string, unknown> | undefined) {
+    // `attrs` only holds the slot scope ids Vue passes to a component in a slot.
+    const slotScopeIds = Object.keys(attrs ?? {}).join(' ') || undefined
     const { to, content } = instance.props as { to: string, content: VNode[] }
     ssrRenderTeleport(push, (contentPush) => {
-      for (const vnode of content) { ssrRenderVNode(contentPush, vnode, instance) }
+      for (const vnode of content) { ssrRenderVNode(contentPush, vnode, instance, slotScopeIds) }
     }, to, false, instance)
   },
 })
