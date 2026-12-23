@@ -539,6 +539,21 @@ describe('nitro v2 runtime hook bridge', () => {
     expect(report).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps cookies a hook adds to both the event and the response', async () => {
+    const { hooks, handlers } = createNitroApp()
+    hooks.hook('beforeResponse', (event, response) => {
+      event.res.headers.append('set-cookie', 'event=1')
+      response.response.headers.append('set-cookie', 'response=1')
+    })
+
+    const response = new Response('original', { headers: [['set-cookie', 'a=1']] })
+    const event = { res: { headers: new Headers() } }
+    await handlers.get('response')!(response, event)
+
+    expect(response.headers.getSetCookie().sort()).toEqual(['a=1', 'event=1', 'response=1'])
+    expect(event.res.headers.getSetCookie().sort()).toEqual(['a=1', 'event=1', 'response=1'])
+  })
+
   it('restores event state between `beforeResponse` and `afterResponse` in both directions', async () => {
     const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
     onTestFinished(() => { report.mockRestore() })

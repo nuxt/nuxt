@@ -301,10 +301,16 @@ function applyHeaderDelta (before: HeaderSnapshot, headers: Headers, target: Hea
     }
   }
 
-  if (after.cookies.join('\n') !== before.cookies.join('\n')) {
+  const removed = before.cookies.filter(cookie => !after.cookies.includes(cookie))
+  const added = after.cookies.filter(cookie => !before.cookies.includes(cookie))
+  if (removed.length > 0 || added.length > 0) {
+    const current = target.getSetCookie?.() ?? []
     target.delete('set-cookie')
-    for (const cookie of after.cookies) {
-      target.append('set-cookie', cookie)
+    for (const cookie of current) {
+      if (!removed.includes(cookie)) { target.append('set-cookie', cookie) }
+    }
+    for (const cookie of added) {
+      if (!current.includes(cookie)) { target.append('set-cookie', cookie) }
     }
   }
 }
