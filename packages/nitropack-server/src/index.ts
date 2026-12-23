@@ -13,7 +13,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
@@ -399,7 +399,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         },
       ],
       presets: nuxt.options.experimental.nitroAutoImports ? [...h3Presets] : [],
-      addons: [{ name: 'nuxt:type-reexports', declaration: ignoreAmbientTypeReExportImports }],
       exclude: [...excludePattern, /[\\/]\.git[\\/]/],
     },
     esbuild: {
