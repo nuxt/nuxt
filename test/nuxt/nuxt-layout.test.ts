@@ -10,8 +10,6 @@ import layouts from '#build/layouts.mjs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useRoute } from '#app/composables/router'
 import { resolveLayoutName, useLayout } from '#app/composables/layout'
-import { LayoutMetaSymbol } from '#app/components/injections'
-import type { LayoutMeta } from '#app/components/injections'
 import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('NuxtLayout', () => {
@@ -313,48 +311,83 @@ describe('layout switching', () => {
   })
 
   // #37286
-  it('does not treat a `layout: false` page as current for a route with another layout', async () => {
+  it('does not render the destination page in a `layout: false` fork while the new async layout is pending', async () => {
     const router = useRouter()
-    let layoutMeta: LayoutMeta | null = null
+    let resolveLayout!: () => void
+    const renderedRoutes: string[] = []
 
+    layouts['layout-deferred-async'] = defineComponent({
+      async setup (_, ctx) {
+        await new Promise<void>((resolve) => {
+          resolveLayout = resolve
+        })
+        return () => h('div', { class: 'async-layout' }, ctx.slots.default?.())
+      },
+    })
     router.addRoute({
       name: 'no-layout-start',
       path: '/no-layout-start',
       meta: { layout: false },
       component: defineComponent({
-        setup () {
-          layoutMeta = inject(LayoutMetaSymbol, null)
-          return () => h('div', { id: 'start' })
-        },
+        setup: () => () => h('div', { id: 'start' }),
+      }),
+    })
+    router.addRoute({
+      name: 'no-layout-second',
+      path: '/no-layout-second',
+      meta: { layout: false },
+      component: defineComponent({
+        setup: () => () => h('div', { id: 'second' }),
       }),
     })
     router.addRoute({
       name: 'other-layout-end',
       path: '/other-layout-end',
       // @ts-expect-error dynamically-added layout is not typed
-      meta: { layout: 'other-layout' },
+      meta: { layout: 'layout-deferred-async' },
       component: defineComponent({
         setup: () => () => h('div', { id: 'end' }),
       }),
     })
 
     const el = await mountSuspended({
-      setup: () => () => h(NuxtLayout, {}, { default: () => h(NuxtPage) }),
+      setup: () => () => h(NuxtLayout, {}, {
+        default: () => h(NuxtPage, {}, {
+          default: ({ Component, route }: { Component: ReturnType<typeof defineComponent>, route: RouteLocationNormalizedLoaded }) => {
+            renderedRoutes.push(route.path)
+            return h(Component)
+          },
+        }),
+      }),
     })
 
-    await navigateTo('/no-layout-start')
-    await flushPromises()
-    expect(el.html()).toContain('id="start"')
+    try {
+      await navigateTo('/no-layout-start')
+      await flushPromises()
+      expect(el.html()).toContain('id="start"')
 
-    const startRoute = router.resolve('/no-layout-start') as RouteLocationNormalizedLoaded
-    const endRoute = router.resolve('/other-layout-end') as RouteLocationNormalizedLoaded
+      await navigateTo('/no-layout-second')
+      await flushPromises()
+      expect(el.html()).toContain('id="second"')
 
-    expect(layoutMeta!.isCurrent(startRoute)).toBe(true)
-    expect(layoutMeta!.isCurrent(endRoute)).toBe(false)
+      renderedRoutes.length = 0
+      await navigateTo('/other-layout-end')
+      await flushPromises()
+      expect(el.html()).toContain('id="second"')
+      expect(renderedRoutes).not.toContain('/other-layout-end')
 
-    el.unmount()
-    router.removeRoute('no-layout-start')
-    router.removeRoute('other-layout-end')
+      resolveLayout()
+      await flushPromises()
+      expect(el.html()).toContain('async-layout')
+      expect(el.html()).toContain('id="end"')
+      expect(renderedRoutes).toContain('/other-layout-end')
+    } finally {
+      el.unmount()
+      router.removeRoute('no-layout-start')
+      router.removeRoute('no-layout-second')
+      router.removeRoute('other-layout-end')
+      delete layouts['layout-deferred-async']
+    }
   })
 })
 
