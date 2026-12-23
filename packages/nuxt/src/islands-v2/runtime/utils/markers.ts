@@ -82,6 +82,10 @@ interface FoundSlotMarker {
 interface FoundTeleportMarker {
   marker: IslandTeleportMarker
   /**
+   * Index of the opening comment.
+   */
+  start: number
+  /**
    * Index right after the opening comment, before `<!--teleport start--><!--teleport end-->`.
    */
   commentEnd: number
@@ -205,7 +209,7 @@ export function* findEnabledTeleportMarkers (html: string, markers: MarkerSet): 
     if (!html.startsWith(EMPTY_TELEPORT_ANCHORS, commentEnd)) { continue }
     const marker = decodeTeleportMarkerIn(html, start + open.length - 1, commentClose)
     if (marker && !marker[1]) {
-      yield { marker, commentEnd, end: commentEnd + EMPTY_TELEPORT_ANCHORS.length }
+      yield { marker, start, commentEnd, end: commentEnd + EMPTY_TELEPORT_ANCHORS.length }
     }
   }
 }

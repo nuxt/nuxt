@@ -123,7 +123,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     appManifest: true,
     checkOutdatedBuildInterval: 1000 * 60 * 60,
     asyncContext: false,
-    headNext: true,
     inlineRouteRules: false,
     extraPageMetaExtractionKeys: [],
     cookieStore: true,

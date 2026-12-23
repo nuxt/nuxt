@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { compileCsp, headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { compileCsp, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
 import type { SerializableHead } from '@unhead/vue/types'
 import type { Unimport } from 'unimport'
@@ -35,9 +35,6 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
   },
   setup (options, nuxt) {
     const runtimeDir = resolve(distDir, 'head/runtime')
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headNext = nuxt.options.experimental.headNext
 
     // Transpile @unhead/vue
     nuxt.options.build.transpile.push('@unhead/vue')
@@ -175,10 +172,6 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       filename: 'unhead-options.mjs',
       dependsOn: [],
       getContents () {
-        if (headNext === false) {
-          headDiagnostics.NUXT_B6004()
-        }
-
         // TemplateParamsPlugin is kept because %s / %siteName / %separator title
         // interpolation is a core Nuxt SEO idiom; other plugins must be registered explicitly.
         return [
