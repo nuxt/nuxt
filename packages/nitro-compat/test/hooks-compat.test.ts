@@ -996,6 +996,26 @@ describe('nitro v2 plugin wrapper', () => {
     }
     expect(legacyHooks.callHookWith((fns: unknown[]) => fns.length, 'custom')).toBe(1)
     expect(decorated).toHaveBeenCalledWith('custom')
+
+    // Hookable v6 dispatches through its own `callHookWith`, with a different signature
+    received.length = 0
+    decorated.mockClear()
+    await hooks.callHook('custom', 2, 3)
+    expect(received).toEqual([[2, 3]])
+    expect(decorated).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['HookableCore', () => new HookableCore()],
+    ['Hookable', () => createHooks()],
+  ])('keeps a Hookable v5 method the app installed on a `%s` instance', (_, create) => {
+    const hooks = create() as any
+    const callHookWith = vi.fn(() => 'app')
+    hooks.callHookWith = callHookWith
+    const legacyHooks = toLegacyApp({ hooks } as any).hooks as any
+
+    expect(legacyHooks.callHookWith(() => 'shim', 'custom', 1)).toBe('app')
+    expect(callHookWith).toHaveBeenCalledWith(expect.any(Function), 'custom', 1)
   })
 
   it('reaches the listeners through a `callHook` a v2 plugin decorates', async () => {

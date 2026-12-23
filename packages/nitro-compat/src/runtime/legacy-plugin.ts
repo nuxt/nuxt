@@ -31,6 +31,16 @@ function isLegacyHookMethod (key: PropertyKey): key is LegacyHookMethod {
 }
 
 /**
+ * Whether `value` is the method a full Hookable v6 instance ships under `key`, whose signature
+ * differs from v5, rather than one the app or a plugin installed. Hookable binds some of its
+ * methods onto the instance, so those are told apart by the name `bind` gives them.
+ */
+function isNativeHookMethod (hooks: Hooks, key: LegacyHookMethod, value: unknown): boolean {
+  const native = Reflect.get(Object.getPrototypeOf(hooks) ?? {}, key)
+  return typeof native === 'function' && (value === native || (value as Listener).name === `bound ${native.name}`)
+}
+
+/**
  * The Hookable v5 methods Nitro v2 hooks had and Nitro v3's `HookableCore` lacks, with their
  * v5 behaviour: `callHookWith` hands a copy of the listeners to the caller and returns what it
  * returns, `callHookParallel` starts every listener at once and returns a promise, and `hookOnce`
@@ -94,11 +104,7 @@ function toLegacyHooks (hooks: Hooks): Hooks {
     let hookDelegate: Hooks['hook'] | undefined
     let hook: Hooks['hook'] | undefined
     let methods: ReturnType<typeof createLegacyHookMethods> | undefined
-    const initial: Record<LegacyHookMethod, unknown> = {
-      callHookWith: Reflect.get(hooks, 'callHookWith'),
-      callHookParallel: Reflect.get(hooks, 'callHookParallel'),
-      hookOnce: Reflect.get(hooks, 'hookOnce'),
-    }
+    const replaced: Partial<Record<LegacyHookMethod, unknown>> = {}
     legacy = new Proxy(hooks, {
       has: (target, key) => isLegacyHookMethod(key) || Reflect.has(target, key),
       get: (target, key) => {
@@ -122,11 +128,19 @@ function toLegacyHooks (hooks: Hooks): Hooks {
           return hook
         }
         const value = Reflect.get(target, key)
-        if (isLegacyHookMethod(key) && (value === undefined || value === initial[key])) {
+        if (isLegacyHookMethod(key) && (value === undefined || isNativeHookMethod(target, key, value))) {
           methods ||= createLegacyHookMethods(target, legacy!)
-          return methods[key]
+          return replaced[key] ?? methods[key]
         }
         return value
+      },
+      set: (target, key, value) => {
+        // a replacement follows the v5 signature, and Hookable v6 calls its own method with another
+        if (isLegacyHookMethod(key) && isNativeHookMethod(target, key, Reflect.get(target, key))) {
+          replaced[key] = value
+          return true
+        }
+        return Reflect.set(target, key, value)
       },
     })
     legacyHooks.set(hooks, legacy)
