@@ -414,6 +414,26 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  it('serves the teleported content of an island inside another island', async () => {
+    const html = await $fetch<string>('/island-nested-teleports')
+    const teleported = [...html.matchAll(/<p id="teleported-([^"]+)">(.*?)<\/p>/gs)].map(([, name, content]) => [name, content!.replace(/<!--.*?-->/g, '').trim()])
+    expect(teleported).toEqual([['plain', 'plain'], ['slotted', 'slotted <b>outer slot</b>'], ['client-slot', 'client-slot'], ['fallback', 'fallback']])
+  })
+
+  it('hydrates the teleports of an island inside another island', async () => {
+    const { page, consoleLogs } = await renderPage('/island-nested-teleports')
+    try {
+      expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
+      expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
+      for (const name of ['plain', 'slotted', 'client-slot', 'fallback']) {
+        expect(await page.locator(`body > #teleported-${name}`).count()).toBe(1)
+      }
+      expect(await page.locator('#teleported-slotted').innerText()).toContain('outer slot')
+    } finally {
+      await page.close()
+    }
+  })
+
   it('/nested-server-page/child renders a nested .server.vue child page', async () => {
     const res = await fetch('/nested-server-page/child')
     expect(res.status).toBe(200)

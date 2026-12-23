@@ -1,6 +1,6 @@
-import type { ComponentInternalInstance } from 'vue'
-import { getCurrentInstance } from 'vue'
-import { ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
+import type { ComponentInternalInstance, VNode } from 'vue'
+import { defineComponent, getCurrentInstance } from 'vue'
+import { ssrRenderVNode, ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
 import { type IslandTeleportMarker, writeMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { ssrContextOf } from './render-state'
@@ -45,3 +45,20 @@ export function ssrRenderTeleport (
   contentRenderFn(item => content.push(item))
   marker.push(chain(unroll(content), (html): SSRBuffer => [open(html), '<!--teleport start--><!--teleport end-->']))
 }
+
+/**
+ * Enabled teleport of an island nested in the island being rendered.
+ * It gets a marker of the outer island, holding its content with the slots filled.
+ */
+export const NestedIslandTeleport = /* @__PURE__ */ defineComponent({
+  name: 'NestedIslandTeleport',
+  props: ['to', 'content'],
+  ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance, attrs: Record<string, unknown> | undefined) {
+    // `attrs` only holds the slot scope ids Vue passes to a component in a slot.
+    const slotScopeIds = Object.keys(attrs ?? {}).join(' ') || undefined
+    const { to, content } = instance.props as { to: string, content: VNode[] }
+    ssrRenderTeleport(push, (contentPush) => {
+      for (const vnode of content) { ssrRenderVNode(contentPush, vnode, instance, slotScopeIds) }
+    }, to, false, instance)
+  },
+})
