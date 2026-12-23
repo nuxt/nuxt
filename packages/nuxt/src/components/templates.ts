@@ -308,10 +308,11 @@ export const componentsDeclarationTemplate = {
   write: true,
   getContents: ({ app, nuxt }) => {
     const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
+    const rawTypes = genString(`./${componentsRawTypesTemplate.filename.replace(/\.d\.ts$/, '')}`)
     return `
 import type { DefineComponent } from 'vue'
-import type * as _components from './types/component-types'
-export * from './types/component-types'
+import type * as _components from ${rawTypes}
+export * from ${rawTypes}
 ${hydrationTypes}
 ${lazyHelperTypes}
 ${componentTypes.map(({ pascalName }) => `function _lazy_${pascalName} (component: typeof _components.${pascalName}) { return _lazy(component) }`).join('\n')}
