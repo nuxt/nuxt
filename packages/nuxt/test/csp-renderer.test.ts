@@ -161,6 +161,9 @@ describe('server-rendered CSP', () => {
     expect(headTags).toContain(`<meta charset="utf-8">${meta(sha256('run()'))}`)
     expect((await render({ title: 'Page' })).headTags).toBe(`${meta('')}<title>Page</title>`)
 
+    const description = await render({ script: [{ src: 'https://a.test/a.js' }], meta: [{ name: 'description', content: 'a charset=utf-8 b' }] })
+    expect(description.headTags.startsWith(meta(''))).toBe(true)
+
     config.policy = POLICY
     expect((await render({ title: 'Page' })).headTags).toBe('<title>Page</title>')
   })

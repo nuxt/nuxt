@@ -7,7 +7,7 @@ import type { NuxtRequestState, RendererEvent, RendererRouteRules } from './runt
 
 const SCRIPT_PLACEHOLDER = '\'nuxt-script\''
 const STYLE_PLACEHOLDER = '\'nuxt-style\''
-const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
+const CHARSET_META_RE = /<meta(?:[^"'>]|"[^"]*"|'[^']*')*?\scharset\s*=[^>]*>/i
 const CLOSE_TAG_RE = { script: /<\/script/gi, style: /<\/style/gi }
 const INLINE_SCRIPT_RE = /<script[^>]*>([\s\S]+?)<\/script>/gi
 const NEWLINE_RE = /\r\n?/g

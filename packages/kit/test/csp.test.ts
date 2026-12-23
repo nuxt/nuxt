@@ -179,6 +179,18 @@ describe('insertStaticCsp', () => {
     expect(html.startsWith(`${before}${target}<meta http-equiv="Content-Security-Policy"`)).toBe(true)
   })
 
+  it.each([
+    '<meta name="description" content="charset">',
+    '<meta name="description" content="a charset=utf-8 b">',
+    '<meta name="charset" content=" http-equiv=content-type">',
+  ])('adds it before any script when only %s mentions a charset', (meta) => {
+    expect(insertStaticCsp(`<head><script src="https://a.test/a.js"></script>${meta}</head>`, createNuxt(true))).toMatch(/^<head><meta http-equiv="Content-Security-Policy"/)
+  })
+
+  it.each(['<meta charset=utf-8>', '<meta name="a" charset="utf-8">', '<meta http-equiv="Content-Type" content="text/html; charset=utf-8">'])('adds it after %s', (meta) => {
+    expect(insertStaticCsp(`<head>${meta}</head>`, createNuxt(true)).startsWith(`<head>${meta}<meta http-equiv="Content-Security-Policy"`)).toBe(true)
+  })
+
   it('adds it at the start of a `<head>` without a charset', () => {
     expect(insertStaticCsp('<head><title>a</title></head>', createNuxt(true))).toMatch(/^<head><meta http-equiv/)
   })

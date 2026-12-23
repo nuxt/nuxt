@@ -16,6 +16,8 @@ const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-
 const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
 /** A comment, an element that only contains text, or the opening tag of a `<head>` or `<meta>`. */
 const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>([\s\S]*?)<\/\1\s*>|<(head|meta)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>/gi
+/** Attributes of a `<meta>` that declares the encoding, skipping what is inside quoted values. */
+const CHARSET_RE = /^(?:[^"']|"[^"]*"|'[^']*')*?\s(?:charset\s*=|http-equiv\s*=\s*["']?content-type)/i
 
 function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
   return Array.from(html.matchAll(HTML_RE))
@@ -120,7 +122,7 @@ export function insertStaticCsp (html: string, nuxt: Nuxt): string {
   const policy = getStaticCsp(html, nuxt)?.meta
   if (!policy) { return html }
   const tags = Array.from(html.matchAll(HTML_RE))
-  const target = tags.find(([, , , , name, attrs]) => name?.toLowerCase() === 'meta' && /charset/i.test(attrs!)) ?? tags.find(([, , , , name]) => name?.toLowerCase() === 'head')
+  const target = tags.find(([, , , , name, attrs]) => name?.toLowerCase() === 'meta' && CHARSET_RE.test(attrs!)) ?? tags.find(([, , , , name]) => name?.toLowerCase() === 'head')
   const index = target ? target.index + target[0].length : 0
   return `${html.slice(0, index)}<meta http-equiv="Content-Security-Policy" content="${policy}">${html.slice(index)}`
 }
