@@ -406,6 +406,21 @@ describe('createServerAutoImports', () => {
     })
   })
 
+  it('reports NUXT_B9019 for a call that is spread', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => report.mockRestore())
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+
+    await autoImports.injectImports('export default () => ({ ...useEvent().context })', '/app/server/api/spread.ts')
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({ files: '`server/api/spread.ts` (`useEvent`)' })))
+  })
+
   it('caps batched NUXT_B9019 reports at 10 files and scopes hints to reported names', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())

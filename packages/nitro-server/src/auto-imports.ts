@@ -116,7 +116,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   const legacyOnlyPresets = enabled ? context.legacyOnlyPresets ?? [] : []
   const legacyOnlyNames = collectPresetImportNames(legacyOnlyPresets)
   const legacyOnlyPattern = legacyOnlyNames.length > 0
-    ? new RegExp(`(?<![\\w$.])(?:${legacyOnlyNames.map(name => escapeRE(name)).join('|')})(?![\\w$])`)
+    ? new RegExp(`(?<![\\w$]|(?<!\\.\\.)\\.)(?:${legacyOnlyNames.map(name => escapeRE(name)).join('|')})(?![\\w$])`)
     : undefined
   let legacyOnlyCtx: Unimport | undefined
   const reportedLegacyOnly = new Set<string>()
