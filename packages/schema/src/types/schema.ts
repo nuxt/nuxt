@@ -1370,16 +1370,11 @@ export interface ConfigSchema {
      *
      * Islands wrap each `v-load-client` component in comment markers that the client hydrates.
      * Use `{ remoteIsland: true }` or `'local+remote'` to also enable remote islands.
-     * `'v2'` is a deprecated alias of `true`.
      *
      * @default 'auto'
      */
-    componentIslands: true | 'auto' | 'local' | 'local+remote' | 'v2' | Partial<{
+    componentIslands: true | 'auto' | 'local' | 'local+remote' | Partial<{
       remoteIsland: boolean
-      /** @deprecated Nuxt 5 only has one islands implementation, so this is ignored. */
-      version: 'v2'
-      /** @deprecated `v-load-client` works without it, so this is ignored. */
-      selectiveClient: boolean | 'deep'
     }> | false
 
     /**

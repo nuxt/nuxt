@@ -183,7 +183,7 @@ import { Paired as AliasedPaired, OnlyServer } from '#components'
         dev: false,
         rootDir: root,
         srcDir: appDir,
-        experimental: { componentIslands: 'v2' },
+        experimental: { componentIslands: true },
         _layers: [{ cwd: root, config: { rootDir: root, srcDir: appDir } }],
         app: { buildAssetsDir: '/_nuxt/' },
         ignore: [],
