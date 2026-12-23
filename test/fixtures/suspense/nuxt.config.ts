@@ -1,4 +1,4 @@
-import { withMatrix } from '../../matrix'
+import { withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   // default title/description so unhead's client-side dev validation (#35468)
@@ -8,5 +8,8 @@ export default withMatrix({
       title: 'Suspense',
       meta: [{ name: 'description', content: 'Suspense test fixture' }],
     },
+  },
+  experimental: {
+    clientNodePlaceholder: false,
   },
 })

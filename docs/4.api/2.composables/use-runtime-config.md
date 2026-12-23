@@ -17,12 +17,14 @@ const config = useRuntimeConfig()
 ```
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 })
 ```
 
-:read-more{to="/docs/4.x/guide/going-further/runtime-config"}
+:read-more{to="/docs/guide/going-further/runtime-config"}
 
 ## Define Runtime Config
 
@@ -48,13 +50,15 @@ export default defineNuxtConfig({
 Variables that need to be accessible on the server are added directly inside `runtimeConfig`. Variables that need to be accessible on both the client and the server are defined in `runtimeConfig.public`.
 ::
 
-:read-more{to="/docs/4.x/guide/going-further/runtime-config"}
+:read-more{to="/docs/guide/going-further/runtime-config"}
 
 ## Access Runtime Config
 
 To access runtime config, we can use `useRuntimeConfig()` composable:
 
 ```ts [server/api/test.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
 
@@ -76,7 +80,7 @@ In this example, since `apiBase` is defined within the `public` namespace, it is
 
 It is possible to update runtime config values using a matching environment variable name prefixed with `NUXT_`.
 
-:read-more{to="/docs/4.x/guide/going-further/runtime-config"}
+:read-more{to="/docs/guide/going-further/runtime-config"}
 
 ### Using the `.env` File
 
@@ -95,11 +99,11 @@ Any environment variables set within `.env` file are accessed using `process.env
 In **production runtime**, you should use platform environment variables and `.env` is not used.
 ::
 
-:read-more{to="/docs/4.x/directory-structure/env"}
+:read-more{to="/docs/directory-structure/env"}
 
 ## `app` namespace
 
-Nuxt uses `app` namespace in runtime-config with keys including `baseURL` and `cdnURL`. You can customize their values at runtime by setting environment variables.
+Nuxt uses `app` namespace in runtime-config with keys including `baseURL` and `cdnURL`. `cdnURL` can be set at runtime with an environment variable, while `baseURL` is applied when the app is built.
 
 ::note
 This is a reserved namespace. You should not introduce additional keys inside `app`.
@@ -107,9 +111,13 @@ This is a reserved namespace. You should not introduce additional keys inside `a
 
 ### `app.baseURL`
 
-By default, the `baseURL` is set to `'/'`.
+By default, the `baseURL` is set to `'/'`. It is applied when the app is built, so set it in `nuxt.config` or build with the `NUXT_APP_BASE_URL` environment variable.
 
-However, the `baseURL` can be updated at runtime by setting the `NUXT_APP_BASE_URL` as an environment variable.
+To set it on a running server instead, enable `experimental.runtimeBaseURL` and start the server with the environment variable:
+
+```bash
+NUXT_APP_BASE_URL=/prefix/ node .output/server/index.mjs
+```
 
 Then, you can access this new base URL using `config.app.baseURL`:
 
@@ -131,6 +139,8 @@ You can use a custom CDN for serving static assets inside `.output/public` using
 And then access the new CDN url using `config.app.cdnURL`.
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 
@@ -139,4 +149,4 @@ export default defineEventHandler((event) => {
 })
 ```
 
-:read-more{to="/docs/4.x/guide/going-further/runtime-config"}
+:read-more{to="/docs/guide/going-further/runtime-config"}

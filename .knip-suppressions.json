@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "suppressions": {
+    "pnpm-catalog.yaml": {
+      "catalog": {
+        "default.entries": {
+          "reason": "pnpm catalog setting, not a package entry"
+        },
+        "default.unused": {
+          "reason": "pnpm catalog setting, not a package entry"
+        }
+      }
+    }
+  }
+}

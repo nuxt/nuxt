@@ -2,10 +2,12 @@ import { reactive, ref, shallowReactive, shallowRef } from 'vue'
 import { joinURL, withQuery } from 'ufo'
 import { definePayloadReviver, getNuxtClientPayload } from '../composables/payload'
 import { createError } from '../composables/error'
-import { defineNuxtPlugin, useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin, useNuxtApp } from '../nuxt'
+import { usePrefetchScheduler } from '../internal/prefetch-scheduler'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 
 import { componentIslands } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 function parseRevivedData (data: string) {
   try {
@@ -16,7 +18,11 @@ function parseRevivedData (data: string) {
 }
 
 const revivers: [string, (data: any) => any][] = [
-  ['NuxtError', data => createError(data)],
+  ['NuxtError', (data) => {
+    const error = createError(data)
+    if (import.meta.dev && data?.stack) { error.stack = data.stack }
+    return error
+  }],
   ['EmptyShallowRef', data => shallowRef(data === '_' ? undefined : data === '0n' ? BigInt(0) : parseRevivedData(data))],
   ['EmptyRef', data => ref(data === '_' ? undefined : data === '0n' ? BigInt(0) : parseRevivedData(data))],
   ['ShallowRef', data => shallowRef(data)],
@@ -26,19 +32,45 @@ const revivers: [string, (data: any) => any][] = [
 ]
 
 if (componentIslands) {
-  revivers.push(['Island', ({ key, params, result }: any) => {
+  revivers.push(['Island', ({ key, params, result, remote }: any) => {
     const nuxtApp = useNuxtApp()
-    if (!nuxtApp.isHydrating) {
-      const url = withQuery(joinURL(useRuntimeConfig().app.baseURL ?? '', `/__nuxt_island/${key}.json`), params ?? {})
-      nuxtApp.payload.data[key] ||= fetch(url).then((r) => {
-        if (!r.ok) {
-          throw createError({ status: r.status, statusText: r.statusText })
-        }
-        return r.json()
-      }).then((r) => {
-        nuxtApp.payload.data[key] = r
-        return r
+    // A remote island's key cannot be fetched from this app, so only `<NuxtIsland>` fetches it.
+    if (!remote && !nuxtApp.isHydrating && !nuxtApp.payload.data[key]) {
+      const url = withQuery(joinURL(baseURL(), `/__nuxt_island/${key}.json`), params ?? {})
+      // Scheduled, as a payload has one of these per island and each is a server render.
+      const promise: Promise<unknown> & { fetching?: boolean } = new Promise((resolve, reject) => {
+        usePrefetchScheduler(nuxtApp).schedule({
+          key: `island:${key}`,
+          priority: 'island',
+          scope: 'app',
+          run: (signal) => {
+            // `<NuxtIsland>` takes the key over if it mounts before this runs.
+            // It reuses this fetch once `fetching` is set.
+            if (nuxtApp.payload.data[key] !== promise) { return resolve(nuxtApp.payload.data[key]) }
+            promise.fetching = true
+            return fetch(url, { signal }).then((r) => {
+              if (!r.ok) {
+                throw createError({ status: r.status, statusText: r.statusText })
+              }
+              return r.json()
+            }).then((r) => {
+              // `<NuxtIsland>` may have stored its own, newer response in the meantime.
+              if (nuxtApp.payload.data[key] === promise) {
+                nuxtApp.payload.data[key] = r
+              }
+              resolve(r)
+            }, (error) => {
+              if (nuxtApp.payload.data[key] === promise) {
+                delete nuxtApp.payload.data[key]
+              }
+              reject(error)
+            })
+          },
+        })
       })
+      // An unobserved rejection here is not an app error, as `<NuxtIsland>` refetches on mount.
+      promise.catch(() => {})
+      nuxtApp.payload.data[key] = promise
     }
     return {
       html: '',

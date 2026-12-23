@@ -1,7 +1,8 @@
 /// <reference path="./config-types.ts" />
 
-import { addTypeTemplate, installModule } from 'nuxt/kit'
-import { typescriptBundlerResolution, withMatrix } from '../../matrix'
+import { addTypeTemplate, installModule, updateAppConfig } from 'nuxt/kit'
+import { z } from 'zod'
+import { withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   extends: [
@@ -26,6 +27,11 @@ export default withMatrix({
       }
     },
     './modules/test',
+    function () {
+      updateAppConfig({
+        someThing: z.object({ value: z.union([z.string(), z.literal(false)]).default('default') }),
+      })
+    },
     [
       '~~/modules/example',
       {
@@ -66,6 +72,12 @@ export default withMatrix({
   },
   appConfig: {
     fromNuxtConfig: true,
+    userConfig: z.union([z.literal(123), z.literal(456)]).default(123).meta({ description: 'This is an example app config defined in a schema' }),
+    theme: { primary: 'blue' },
+    themed: {
+      colors: { primary: 'blue', neutral: 'gray' },
+      slots: { root: '', body: '' },
+    },
     nested: {
       val: 1,
     },
@@ -88,10 +100,9 @@ export default withMatrix({
       appLayout: 'custom',
     },
   },
-  future: {
-    typescriptBundlerResolution,
-  },
   experimental: {
+    // this fixture asserts the fully typed surface, including that an unregistered path is rejected
+    strictRouteTypes: true,
     nitroAutoImports: true,
     typedPages: true,
     appManifest: true,
@@ -100,20 +111,6 @@ export default withMatrix({
   },
   telemetry: false, // for testing telemetry types - it is auto-disabled in tests
   hooks: {
-    'schema:extend' (schemas) {
-      schemas.push({
-        appConfig: {
-          someThing: {
-            value: {
-              $default: 'default',
-              $schema: {
-                tsType: 'string | false',
-              },
-            },
-          },
-        },
-      })
-    },
     'prepare:types' ({ tsConfig }) {
       tsConfig.include = tsConfig.include!.filter(i => i !== '../../../../**/*')
     },
@@ -127,13 +124,9 @@ export default withMatrix({
       // Augmented by `_local-modules/hook-augmenting-module/types.d.mts`,
       // which enters the program through `<reference types="hook-augmenting-module" />`
       // generated into `.nuxt/nuxt*.d.ts`.
-      //
-      // Regression test for the bridge in `packages/nuxt/schema.d.ts`:
-      // augments to `@nuxt/schema { interface NuxtHooks }` from a published
-      // module entering through a `<reference types>` boundary must reach
-      // `NuxtConfig['hooks']` when read via `nuxt/schema` (the path
-      // `defineNuxtConfig` takes).
       const _: number = payload.value
     },
   },
+  // `config` only, which is enough to auto-import the nitro v2 cached handler helpers
+  nitroLegacy: { imports: false, h3: false, specifiers: false, runtimeConfig: false },
 })

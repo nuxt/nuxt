@@ -4,10 +4,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { VueWrapper } from '@vue/test-utils'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { NuxtLayout, NuxtPage } from '#components'
 import layouts from '#build/layouts.mjs'
+import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useRoute } from '#app/composables/router'
+import { resolveLayoutName, useLayout } from '#app/composables/layout'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('NuxtLayout', () => {
   let router: ReturnType<typeof useRouter>
@@ -98,6 +101,7 @@ describe('NuxtLayout', () => {
   })
 
   afterAll(() => {
+    el.unmount()
     for (const layout of addedLayouts) {
       delete layouts[layout]
     }
@@ -213,6 +217,30 @@ describe('NuxtLayout', () => {
 
     // Page content (h3) should update even with name=false on inner layout
     expect.soft(nestedEl.find('h3').text()).toBe('Current route: /layout-2')
+
+    nestedEl.unmount()
+  })
+
+  it('should not block navigation when name is overridden to the current meta layout', async () => {
+    const override = ref<string | undefined>(undefined)
+    const overrideEl = await mountSuspended({
+      // @ts-expect-error dynamically-added layout is not typed
+      setup: () => () => h(NuxtLayout, { name: override.value }, { default: () => h(NuxtPage) }),
+    })
+
+    await navigateTo('/layout-1')
+    await flushPromises()
+    expect.soft(overrideEl.find('h3').text()).toBe('Current route: /layout-1')
+
+    override.value = 'layout-1'
+    await nextTick()
+
+    await navigateTo('/no-layout')
+    await flushPromises()
+    expect.soft(overrideEl.find('h1').text()).toBe(`'layout-1' layout`)
+    expect.soft(overrideEl.find('h3').text()).toBe('Current route: /no-layout')
+
+    overrideEl.unmount()
   })
 
   it.todo('should not change layout before child page resolves', async () => {
@@ -280,5 +308,293 @@ describe('layout switching', () => {
     router.removeRoute('layout-switch-start')
     router.removeRoute('layout-switch-end')
     delete layouts['layout-async']
+  })
+})
+
+describe('layout hydration', () => {
+  it('should release the hydration guard when unmounted before its suspense resolves', () => withAllowedLogsAsync(async () => {
+    const nuxtApp = useNuxtApp()
+    const done = vi.fn()
+    const deferHydration = vi.spyOn(nuxtApp, 'deferHydration').mockReturnValue(done)
+
+    layouts['layout-pending'] = defineAsyncComponent(() => new Promise(() => {}))
+
+    const el = nuxtApp.runWithContext(() => mount({
+      setup: () => () => h(NuxtLayout, { name: 'layout-pending' }),
+    }))
+    await flushPromises()
+
+    expect(done).not.toHaveBeenCalled()
+
+    el.unmount()
+    await flushPromises()
+
+    expect(done).toHaveBeenCalled()
+
+    deferHydration.mockRestore()
+    delete layouts['layout-pending']
+  }, [/^\[Vue warn\]: injection "Symbol\(route\)" not found\./]))
+})
+
+describe('layout transition', () => {
+  it('should dispose head entries of the leaving page when switching layout to a suspended page', async () => {
+    const router = useRouter()
+    const nuxtApp = useNuxtApp()
+    const head = nuxtApp.runWithContext(() => injectHead())
+    const titles = () => [...head.entries.values()].map(entry => entry.input?.title)
+
+    for (const layout of ['head-layout-a', 'head-layout-b']) {
+      layouts[layout] = defineComponent({
+        setup: (_, ctx) => () => h('div', { class: layout }, ctx.slots.default?.()),
+      })
+    }
+    const meta = (layout: string) => ({
+      layout,
+      layoutTransition: { name: 'layout', mode: 'out-in' as const, duration: 10 },
+      pageTransition: { name: 'page', mode: 'out-in' as const, duration: 10 },
+    })
+    router.addRoute({
+      name: 'head-layout-a',
+      path: '/head-layout-a',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: meta('head-layout-a'),
+      component: defineComponent({
+        setup () {
+          useHead({ title: 'Page A' })
+          return () => h('div', 'Page A')
+        },
+      }),
+    })
+    router.addRoute({
+      name: 'head-layout-b',
+      path: '/head-layout-b',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: meta('head-layout-b'),
+      component: defineComponent({
+        async setup () {
+          await new Promise(resolve => setTimeout(resolve, 10))
+          return () => h('div', 'Page B')
+        },
+      }),
+    })
+
+    const el = await mountSuspended({
+      setup: () => () => h(NuxtLayout, {}, { default: () => h(NuxtPage) }),
+    }, { global: { stubs: { transition: false } } })
+
+    await navigateTo('/head-layout-a')
+    await flushPromises()
+    await expect.poll(titles).toContain('Page A')
+
+    await navigateTo('/head-layout-b')
+    await flushPromises()
+    await expect.poll(() => el.html()).toContain('Page B')
+
+    await expect.poll(titles).not.toContain('Page A')
+
+    el.unmount()
+    router.removeRoute('head-layout-a')
+    router.removeRoute('head-layout-b')
+    delete layouts['head-layout-a']
+    delete layouts['head-layout-b']
+  })
+
+  it('should settle the page transition when switching layout to a suspended page without a layout transition', async () => {
+    const router = useRouter()
+    const nuxtApp = useNuxtApp()
+
+    for (const layout of ['settle-layout-a', 'settle-layout-b']) {
+      layouts[layout] = defineComponent({
+        setup: (_, ctx) => () => h('div', { class: layout }, ctx.slots.default?.()),
+      })
+    }
+    router.addRoute({
+      name: 'settle-layout-a',
+      path: '/settle-layout-a',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: { layout: 'settle-layout-a' },
+      component: defineComponent({
+        setup: () => () => h('div', 'Page A'),
+      }),
+    })
+    router.addRoute({
+      name: 'settle-layout-b',
+      path: '/settle-layout-b',
+      meta: {
+        // @ts-expect-error dynamically-added layout is not typed
+        layout: 'settle-layout-b',
+        pageTransition: { name: 'page', mode: 'out-in' as const, duration: 10 },
+      },
+      component: defineComponent({
+        async setup () {
+          await new Promise(resolve => setTimeout(resolve, 10))
+          return () => h('div', 'Page B')
+        },
+      }),
+    })
+
+    const el = await mountSuspended({
+      setup: () => () => h(NuxtLayout, {}, { default: () => h(NuxtPage) }),
+    }, { global: { stubs: { transition: false } } })
+
+    await navigateTo('/settle-layout-a')
+    await flushPromises()
+    await expect.poll(() => el.html()).toContain('Page A')
+
+    await navigateTo('/settle-layout-b')
+    await flushPromises()
+    await expect.poll(() => el.html()).toContain('Page B')
+
+    await expect.poll(() => nuxtApp['~transitionPromise']).toBeUndefined()
+
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {})
+    await navigateTo('/settle-layout-a')
+    await expect.poll(() => scrollTo.mock.calls.length).toBeGreaterThan(0)
+
+    scrollTo.mockRestore()
+    el.unmount()
+    router.removeRoute('settle-layout-a')
+    router.removeRoute('settle-layout-b')
+    delete layouts['settle-layout-a']
+    delete layouts['settle-layout-b']
+  })
+})
+
+describe('NuxtLayout nested layout route sync (#32904)', () => {
+  let router: ReturnType<typeof useRouter>
+  let resolveDeferredPage: () => void
+  let el: VueWrapper
+
+  const addedLayouts = ['x-full', 'x-default', 'x-secondary']
+  const addedPages = ['x-a', 'x-b']
+
+  beforeAll(async () => {
+    router = useRouter()
+
+    layouts['x-full'] = defineComponent({
+      setup (_, ctx) {
+        const route = useRoute()
+        return () => h('div', {}, [
+          h('span', { 'data-testid': 'full-route' }, String(route.name)),
+          ...ctx.slots.default?.() || [],
+        ])
+      },
+    })
+
+    layouts['x-default'] = defineComponent({
+      setup (_, ctx) {
+        const route = useRoute()
+        return () => h(NuxtLayout, { name: 'x-full' }, {
+          default: () => [
+            h('span', { 'data-testid': 'default-route' }, String(route.name)),
+            ...ctx.slots.default?.() || [],
+          ],
+        })
+      },
+    })
+
+    layouts['x-secondary'] = defineComponent({
+      setup (_, ctx) {
+        const route = useRoute()
+        return () => h('div', {}, [
+          h('span', { 'data-testid': 'secondary-route' }, String(route.name)),
+          ...ctx.slots.default?.() || [],
+        ])
+      },
+    })
+
+    router.addRoute({
+      name: 'x-a',
+      path: '/x-a',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: { layout: 'x-default' },
+      component: defineComponent({
+        setup () {
+          return () => h('div', { 'data-testid': 'page-a' }, 'A')
+        },
+      }),
+    })
+
+    router.addRoute({
+      name: 'x-b',
+      path: '/x-b',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: { layout: 'x-secondary' },
+      component: defineComponent({
+        async setup () {
+          await new Promise<void>((resolve) => {
+            resolveDeferredPage = resolve
+          })
+          return () => h('div', { 'data-testid': 'page-b' }, 'B')
+        },
+      }),
+    })
+
+    el = await mountSuspended({ setup: () => () => h(NuxtLayout, {}, { default: () => h(NuxtPage) }) })
+  })
+
+  afterAll(() => {
+    el.unmount()
+    for (const layout of addedLayouts) {
+      delete layouts[layout]
+    }
+    for (const page of addedPages) {
+      router.removeRoute(page)
+    }
+  })
+
+  it('does not update inner nested layout route before the suspended destination page resolves', async () => {
+    const nuxtApp = useNuxtApp()
+
+    await navigateTo('/x-a')
+    await flushPromises()
+
+    expect.soft(el.get('[data-testid="full-route"]').text()).toBe('x-a')
+    expect.soft(el.get('[data-testid="default-route"]').text()).toBe('x-a')
+
+    await navigateTo('/x-b')
+    await flushPromises()
+
+    expect.soft(el.get('[data-testid="default-route"]').text()).toBe('x-a')
+    expect.soft(el.get('[data-testid="page-a"]').text()).toBe('A')
+    expect(el.get('[data-testid="full-route"]').text()).toBe('x-a')
+
+    resolveDeferredPage()
+    await new Promise<void>(resolve => nuxtApp.hooks.hookOnce('page:finish', () => resolve()))
+    await flushPromises()
+
+    expect.soft(el.get('[data-testid="secondary-route"]').text()).toBe('x-b')
+    expect.soft(el.get('[data-testid="page-b"]').text()).toBe('B')
+  })
+})
+
+function route (path: string, meta: Record<string, unknown> = {}) {
+  return { path, meta } as unknown as RouteLocationNormalizedLoaded
+}
+
+describe('resolveLayoutName', () => {
+  it('defaults to `default` when nothing is defined', () => {
+    expect(resolveLayoutName(route('/'))).toBe('default')
+  })
+
+  it('resolves the layout defined in route meta', () => {
+    expect(resolveLayoutName(route('/', { layout: 'from-meta' }))).toBe('from-meta')
+  })
+
+  it('prefers an explicit name over route meta', () => {
+    expect(resolveLayoutName(route('/', { layout: 'from-meta' }), 'explicit')).toBe('explicit')
+  })
+
+  it('keeps the layout disabled when set to `false`', () => {
+    expect(resolveLayoutName(route('/', { layout: false }))).toBe(false)
+  })
+})
+
+describe('useLayout', () => {
+  it('falls back to the layout resolved for the current route', async () => {
+    const wrapper = await mountSuspended(defineComponent({
+      setup: () => () => h('div', useLayout().value as string),
+    }))
+    expect(wrapper.text()).toBe('default')
   })
 })

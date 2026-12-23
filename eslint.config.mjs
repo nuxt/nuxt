@@ -8,6 +8,46 @@ import { importX } from 'eslint-plugin-import-x'
 import parser from '@typescript-eslint/parser'
 import markdown from '@eslint/markdown'
 import { runtimeDependencies } from 'nuxt/meta'
+import { generatedTemplateCopies } from './packages/ui-templates/lib/paths.mjs'
+
+const DIR_NAME_RE = /dir|root|cwd/i
+const SLASHED_NAME_RE = /slash/i
+
+const throwDiagnosticRestriction = {
+  message: 'Pass `{ method: \'error\' }` when throwing a diagnostic, so that it is reported as an error.',
+  selector: 'ThrowStatement > CallExpression[callee.object.name=/Diagnostics$/]:not(:has(Property[key.name="method"]))',
+}
+
+/**
+ * Flags `.startsWith(x)` where `x` is named like a directory: without a trailing slash, `/foo`
+ * also matches `/foo-bar`.
+ * @type {import('eslint').Rule.RuleModule}
+ */
+const noUnboundedDirPrefix = {
+  create (context) {
+    return {
+      CallExpression (node) {
+        if (node.callee.type !== 'MemberExpression' || node.callee.property.type !== 'Identifier' || node.callee.property.name !== 'startsWith') {
+          return
+        }
+        const [arg] = node.arguments
+        const name = arg?.type === 'Identifier'
+          ? arg.name
+          : arg?.type === 'MemberExpression' && !arg.computed && arg.property.type === 'Identifier' ? arg.property.name : undefined
+        if (arg && name && DIR_NAME_RE.test(name) && !SLASHED_NAME_RE.test(name)) {
+          context.report({ messageId: 'unbounded', node: arg })
+        }
+      },
+    }
+  },
+  meta: {
+    messages: {
+      unbounded: 'Use `isWithinDir` from `@nuxt/kit/internal`: a directory prefix without a trailing slash also matches its siblings.',
+    },
+    schema: [],
+    type: 'problem',
+  },
+}
 
 export default createConfigForNuxt({
   features: {
@@ -24,15 +64,10 @@ export default createConfigForNuxt({
       // Don't add other attributes to this object
       ignores: [
         '.goff/**',
-        'packages/schema/schema/**',
-        'packages/nuxt/stubs/**',
-        'packages/nuxt/src/app/components/welcome.vue',
-        'packages/nuxt/src/app/components/error-*.vue',
-        'packages/nuxt/src/core/runtime/nitro/templates/error-*',
-        'packages/nitro-server/src/runtime/templates/error-*',
-        'packages/nitro-server/src/templates/spa-loading-icon.ts',
-        'packages/schema/src/templates/loading.ts',
+        ...Object.keys(generatedTemplateCopies),
         'packages/kit/test/types-fixture/**',
+        // deliberately does not compile
+        'test/fixtures/dev-error-sourcemap/app/components/Broken.vue',
       ],
     },
     {
@@ -80,6 +115,8 @@ export default createConfigForNuxt({
         },
       ],
       '@typescript-eslint/no-dynamic-delete': 'off',
+      '@typescript-eslint/no-explicit-any': 'off',
+      '@typescript-eslint/no-invalid-void-type': 'off',
       '@typescript-eslint/no-unused-vars': [
         'error',
         {
@@ -91,14 +128,6 @@ export default createConfigForNuxt({
       ],
       '@typescript-eslint/triple-slash-reference': 'off',
       '@typescript-eslint/unified-signatures': 'off',
-      ...{
-        // TODO: Discuss if we want to enable this
-        '@typescript-eslint/ban-types': 'off',
-        // TODO: Discuss if we want to enable this
-        '@typescript-eslint/no-explicit-any': 'off',
-        // TODO: Discuss if we want to enable this
-        '@typescript-eslint/no-invalid-void-type': 'off',
-      },
     },
   })
 
@@ -122,16 +151,22 @@ export default createConfigForNuxt({
     },
   })
 
+  // typechecked as its own program, against the Nitro v2 types
+  .append({
+    files: ['packages/nitropack-server/**/*.{mjs,js,ts}'],
+    languageOptions: {
+      parserOptions: {
+        project: ['./tsconfig.nitropack.json'],
+        projectService: false,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
+  })
+
   .override('nuxt/tooling/unicorn', {
     rules: {
       'unicorn/no-new-array': 'off',
       'unicorn/prefer-dom-node-text-content': 'off',
-    },
-  })
-
-  .override('nuxt/vue/rules', {
-    rules: {
-
     },
   })
 
@@ -194,11 +229,6 @@ export default createConfigForNuxt({
                 message: 'should not import from barrel/index files',
                 target: 'packages/nuxt/src',
               },
-              {
-                from: 'packages/nitro',
-                message: 'nitro should not directly import other packages.',
-                target: 'packages/!(nitro)/**/*',
-              },
             ],
           },
         ],
@@ -207,7 +237,10 @@ export default createConfigForNuxt({
           {
             definedTags: [
               'experimental',
+              'knipignore',
               '__NO_SIDE_EFFECTS__',
+              'tool',
+              'input',
             ],
           },
         ],
@@ -215,18 +248,43 @@ export default createConfigForNuxt({
     },
     {
       files: ['packages/*/src/**'],
-      ignores: ['packages/nuxt/src/app/**', '**/runtime/**/*'],
+      ignores: ['packages/nuxt/src/app/**', 'packages/nuxt/src/server/**', '**/runtime/**/*'],
       name: 'local/import-extensions',
       plugins: {
         'import-x': importX,
       },
       rules: {
-        'import/extensions': ['error', 'always', {
-          ignorePackages: true,
-          js: 'always',
-          ts: 'always',
-          vue: 'always',
-        }],
+        'import/extensions': ['error', 'always', { ignorePackages: true }],
+      },
+    },
+    {
+      files: ['packages/{nuxt,kit,nitro-compat,nitro-server,nitropack-server,schema,vite,webpack,rsbuild,rspack}/src/**'],
+      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}'],
+      name: 'local/requires/nostics-diagnostics',
+      rules: {
+        'no-restricted-syntax': ['error', {
+          message: 'Use a nostics diagnostic (see packages/kit/src/diagnostics/) instead of logger/console for build-time warnings and errors.',
+          selector: 'CallExpression[callee.object.name=/^(logger|console)$/][callee.property.name=/^(warn|error)$/]',
+        }, throwDiagnosticRestriction],
+      },
+    },
+    {
+      files: ['packages/vite-server/src/**'],
+      ignores: ['**/runtime/**', '**/*.{spec,test}.{js,mjs,ts,mts}'],
+      name: 'local/requires/thrown-diagnostics',
+      rules: {
+        'no-restricted-syntax': ['error', throwDiagnosticRestriction],
+      },
+    },
+    {
+      files: ['packages/*/src/**/*.{ts,mts,js,mjs}'],
+      ignores: ['packages/nuxt/src/app/**', '**/runtime/**', 'packages/kit/src/internal/paths.ts'],
+      name: 'local/requires/dir-prefix-boundary',
+      plugins: {
+        local: { rules: { 'no-unbounded-dir-prefix': noUnboundedDirPrefix } },
+      },
+      rules: {
+        'local/no-unbounded-dir-prefix': 'error',
       },
     },
     {
@@ -259,7 +317,7 @@ export default createConfigForNuxt({
     },
     // manually specify dependencies for nuxt browser app
     {
-      files: ['packages/nuxt/src/app/**', 'packages/nuxt/src/(components,head,imports,pages)/runtime/**'],
+      files: ['packages/nuxt/src/app/**', 'packages/nuxt/src/{components,head,imports,pages}/runtime/**'],
       name: 'local/client-packages',
       rules: {
         '@typescript-eslint/no-restricted-imports': ['error', {
@@ -292,7 +350,6 @@ export default createConfigForNuxt({
       name: 'local/disables/fixtures',
       rules: {
         '@typescript-eslint/no-unused-vars': 'off',
-        '@typescript-eslint/triple-slash-reference': 'off',
         'nuxt/no-nuxt-config-test-key': 'off',
         'vue/multi-word-component-names': 'off',
         'vue/valid-v-for': 'off',
@@ -305,8 +362,6 @@ export default createConfigForNuxt({
         'no-only-tests': noOnlyTests,
       },
       rules: {
-        '@typescript-eslint/no-explicit-any': 'off',
-        'no-console': 'off',
         'no-only-tests/no-only-tests': 'error',
       },
     },

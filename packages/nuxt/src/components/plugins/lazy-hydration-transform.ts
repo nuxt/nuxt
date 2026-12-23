@@ -2,11 +2,14 @@ import { createUnplugin } from 'unplugin'
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { camelCase, pascalCase } from 'scule'
 
-import { componentDiagnostics, tryUseNuxt } from '@nuxt/kit'
+import { tryUseNuxt } from '@nuxt/kit'
+import { componentDiagnostics } from '@nuxt/kit/internal'
 import { parse, walk } from 'ultrahtml'
 import { ScopeTracker, parseAndWalk } from 'oxc-walker'
-import { isVue } from '../../core/utils/index.ts'
-import { resolveToAlias } from '../../utils.ts'
+import { VUE_ID_FILTER } from '../../core/utils/index.ts'
+import { findSFCScriptBlocks } from '../../core/utils/parse-utils.ts'
+import { linkToAlias, offsetToPosition } from '../../utils.ts'
+import { HYDRATION_PROPS } from '../utils.ts'
 import type { Component, ComponentsOptions } from 'nuxt/schema'
 
 interface LoaderOptions {
@@ -14,17 +17,7 @@ interface LoaderOptions {
   transform?: ComponentsOptions['transform']
 }
 
-const SCRIPT_RE = /(?<=<script[^>]*>)[\s\S]*?(?=<\/script>)/gi
 const TEMPLATE_RE = /<template>([\s\S]*)<\/template>/
-const hydrationStrategyMap = {
-  hydrateOnIdle: 'Idle',
-  hydrateOnVisible: 'Visible',
-  hydrateOnInteraction: 'Interaction',
-  hydrateOnMediaQuery: 'MediaQuery',
-  hydrateAfter: 'Time',
-  hydrateWhen: 'If',
-  hydrateNever: 'Never',
-}
 
 const TEMPLATE_WITH_LAZY_HYDRATION_RE = /<template>[\s\S]*\b(?:hydrate-on-idle|hydrateOnIdle|hydrate-on-visible|hydrateOnVisible|hydrate-on-interaction|hydrateOnInteraction|hydrate-on-media-query|hydrateOnMediaQuery|hydrate-after|hydrateAfter|hydrate-when|hydrateWhen|hydrate-never|hydrateNever)\b[\s\S]*<\/template>/
 
@@ -36,22 +29,17 @@ export const LazyHydrationTransformPlugin = (options: LoaderOptions) => createUn
   return {
     name: 'nuxt:components-loader-pre',
     enforce: 'pre',
-    transformInclude (id) {
-      if (exclude.some(pattern => pattern.test(id))) {
-        return false
-      }
-      if (include.some(pattern => pattern.test(id))) {
-        return true
-      }
-      return isVue(id)
-    },
     transform: {
       filter: {
+        id: {
+          include: [...include, ...VUE_ID_FILTER],
+          exclude,
+        },
         code: { include: TEMPLATE_WITH_LAZY_HYDRATION_RE },
       },
 
       async handler (code, id, meta?: unknown) {
-        // change <LazyMyComponent hydrate-on-idle /> to <LazyIdleMyComponent hydrate-on-idle />
+        // change <LazyMyComponent hydrate-on-idle /> to <LazyIdle_MyComponent hydrate-on-idle />
         const { 0: template, index: offset = 0 } = code.match(TEMPLATE_RE) || {}
         if (!template) {
           return
@@ -60,7 +48,7 @@ export const LazyHydrationTransformPlugin = (options: LoaderOptions) => createUn
           const ast = parse(template)
 
           const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
-          for (const { 0: script } of code.matchAll(SCRIPT_RE)) {
+          for (const { content: script } of findSFCScriptBlocks(code)) {
             if (!script) { continue }
             try {
               parseAndWalk(script, id, { scopeTracker })
@@ -90,25 +78,25 @@ export const LazyHydrationTransformPlugin = (options: LoaderOptions) => createUn
             for (const attr in node.attributes) {
               const isDynamic = attr.startsWith(':')
               const prop = camelCase(isDynamic ? attr.slice(1) : attr)
-              if (prop in hydrationStrategyMap) {
+              if (prop in HYDRATION_PROPS) {
                 if (strategy) {
-                  componentDiagnostics.NUXT_B3005({ component: node.name, file: id })
+                  componentDiagnostics.NUXT_B3005({ component: node.name, file: linkToAlias(id, nuxt, offsetToPosition(code, node.loc[0].start + offset)) })
                 } else {
-                  strategy = hydrationStrategyMap[prop as keyof typeof hydrationStrategyMap]
+                  strategy = HYDRATION_PROPS[prop]
                 }
               }
             }
 
             if (strategy && !/^(?:Lazy|lazy-)/.test(node.name)) {
               if (node.name !== 'template' && (nuxt?.options.dev || nuxt?.options.test)) {
-                const relativePath = resolveToAlias(id, nuxt)
+                const relativePath = linkToAlias(id, nuxt, offsetToPosition(code, node.loc[0].start + offset))
                 componentDiagnostics.NUXT_B3006({ component: node.name, file: relativePath, lazyName: `Lazy${pascalCase(node.name)}` })
               }
               return
             }
 
             if (strategy) {
-              const newName = 'Lazy' + strategy + pascalName
+              const newName = 'Lazy' + strategy + '_' + pascalName
               const chunk = template.slice(node.loc[0].start, node.loc.at(-1)!.end)
               const chunkOffset = node.loc[0].start + offset
               const { 0: startingChunk, index: startingPoint = 0 } = chunk.match(new RegExp(`<${node.name}[^>]*>`)) || {}

@@ -1,4 +1,4 @@
-import { isNuxtPrepare, isWebpack, projectSuffix, withMatrix } from '../../matrix'
+import { isNuxtPrepare, isWebpack, projectSuffix, withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
@@ -15,6 +15,11 @@ export default withMatrix({
     logLevel: 'silent',
     build: {
       assetsInlineLimit: 100, // keep SVG as assets URL
+    },
+  },
+  rsbuild: {
+    output: {
+      dataUriLimit: 100, // keep SVG as assets URL
     },
   },
 })

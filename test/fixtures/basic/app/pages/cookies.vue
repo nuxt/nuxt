@@ -7,6 +7,7 @@ useCookie('accessed-with-default-value', { default: () => 'default' })
 useCookie('set').value = 'set'
 useCookie('set-to-null').value = null
 useCookie<string | null>('set-to-null-with-default', { default: () => 'default' }).value = null
+useCookie('readonly-with-default', { default: () => 'default', readonly: true })
 
 // the next set are all sent by browser
 useCookie('browser-accessed-but-not-used')
@@ -17,8 +18,9 @@ useCookie('browser-set').value = 'set'
 useCookie('browser-set-to-null').value = null
 useCookie<string | null>('browser-set-to-null-with-default', { default: () => 'default' }).value = null
 
-const objectCookie = useCookie<{ foo: string } | undefined>('browser-object-default')
+const objectCookie = useCookie<{ foo: string } | undefined>('browser-object-default', { serializer: 'json' })
 const objectCookieSecond = useCookie('browser-object-default', {
+  serializer: 'json',
   default: () => ({ foo: 'bar' }),
 })
 function changeCookie () {

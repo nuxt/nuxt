@@ -1,21 +1,29 @@
 import { createUnplugin } from 'unplugin'
-import type { StaticImport } from 'mlly'
-import { findExports, findStaticImports, parseStaticImport } from 'mlly'
 import MagicString from 'magic-string'
 import { generateTransform, rolldownString } from 'rolldown-string'
-import { ScopeTracker, getUndeclaredIdentifiersInFunction, isBindingIdentifier, parseAndWalk, walk } from 'oxc-walker'
+import { resolve } from 'pathe'
+import { ScopeTracker, getUndeclaredIdentifiersInFunction, isReferenceIdentifier, walk } from 'oxc-walker'
 import type { ScopeTrackerNode } from 'oxc-walker'
 
-import { pageDiagnostics } from '@nuxt/kit'
+import { pageDiagnostics } from '@nuxt/kit/internal'
 import { parseModuleId } from '../../core/utils/plugins.ts'
-import { classifyPageMetaProperty } from '../utils.ts'
+import { parseModule } from '../../core/utils/parse.ts'
+import { getStaticImports } from '../../core/utils/static-imports.ts'
+import type { ParsedStaticImport } from '../../core/utils/static-imports.ts'
+import { classifyPageMetaProperty, isScannablePageFile } from '../page-meta-extraction.ts'
+import { linkToAlias, resolveToAlias } from '../../utils.ts'
+import { distDir } from '../../dirs.ts'
 import type { ESTree, ParserOptions } from 'rolldown/utils'
+import type { Nuxt } from 'nuxt/schema'
 
 interface PageMetaPluginOptions {
   dev?: boolean
+  pageMetaRuntime?: string
   isPage?: (file: string) => boolean
   routesId?: string
   extractedKeys?: string[]
+  extractSerializable?: boolean
+  nuxt?: Nuxt
 }
 
 const HAS_MACRO_RE = /\bdefinePageMeta\s*\(\s*/
@@ -46,6 +54,9 @@ if (import.meta.webpackHot) {
 
 export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnplugin(() => {
   const extractedKeys = new Set(options.extractedKeys)
+  const classifyOptions = { extractSerializable: options.extractSerializable }
+  const noExtractedKeys = new Set<string>()
+  const noExtraction = { extractSerializable: false }
 
   return {
     name: 'nuxt:pages-macros-transform',
@@ -76,7 +87,12 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
 
         const hasMacro = HAS_MACRO_RE.test(code)
 
-        const imports = findStaticImports(code)
+        const scanned = isScannablePageFile(id)
+        const fileExtractedKeys = scanned ? extractedKeys : noExtractedKeys
+        const fileClassifyOptions = scanned ? classifyOptions : noExtraction
+
+        const parsed = parseModule(code, id, { lang: query.lang ?? 'ts' })
+        const imports = getStaticImports(code, parsed.module.staticImports)
 
         // [vite] Re-export any script imports
         const scriptImport = imports.find(i => parseMacroQuery(i.specifier).type === 'script')
@@ -89,15 +105,17 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
         }
 
         // [webpack] Re-export any exports from script blocks in the components
-        const currentExports = findExports(code)
-        for (const match of currentExports) {
-          if (match.type !== 'default' || !match.specifier) {
+        for (const statement of parsed.module.staticExports) {
+          const defaultEntry = statement.entries.find(entry => !entry.isType && entry.exportName.name === 'default')
+          const specifier = defaultEntry?.moduleRequest?.value
+          if (!specifier) {
             continue
           }
 
-          const reorderedQuery = rewriteQuery(match.specifier)
+          const reorderedQuery = rewriteQuery(specifier)
           // Avoid using JSON.stringify which can add extra escapes to paths with non-ASCII characters
-          const quotedSpecifier = getQuotedSpecifier(match.code)?.replace(match.specifier, reorderedQuery) ?? JSON.stringify(reorderedQuery)
+          const statementCode = code.slice(statement.start, statement.end)
+          const quotedSpecifier = getQuotedSpecifier(statementCode)?.replace(specifier, reorderedQuery) ?? JSON.stringify(reorderedQuery)
           s.overwrite(0, code.length, `export { default } from ${quotedSpecifier}`)
           return result()
         }
@@ -106,7 +124,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
           if (!code) {
             s.append(options.dev ? (CODE_DEV_EMPTY + CODE_HMR) : CODE_EMPTY)
             const { pathname } = parseModuleId(id)
-            pageDiagnostics.NUXT_B4001({ pathname })
+            pageDiagnostics.NUXT_B4001({ pathname: linkToAlias(pathname, options.nuxt) })
           } else {
             s.overwrite(0, code.length, options.dev ? (CODE_DEV_EMPTY + CODE_HMR) : CODE_EMPTY)
           }
@@ -114,14 +132,13 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
           return result()
         }
 
-        const importMap = new Map<string, StaticImport>()
+        const importMap = new Map<string, ParsedStaticImport>()
         const addedImports = new Set()
         for (const i of imports) {
-          const parsed = parseStaticImport(i)
           for (const name of [
-            parsed.defaultImport,
-            ...Object.values(parsed.namedImports || {}),
-            parsed.namespacedImport,
+            i.defaultImport,
+            ...Object.values(i.namedImports),
+            i.namespacedImport,
           ].filter(Boolean) as string[]) {
             importMap.set(name, i)
           }
@@ -133,10 +150,7 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
 
         function addImport (name: string | false) {
           if (!isStaticIdentifier(name)) { return }
-          const importValue = importMap.get(name)!.code.trim()
-          if (!addedImports.has(importValue)) {
-            addedImports.add(importValue)
-          }
+          addedImports.add(importMap.get(name)!.code.trim())
         }
 
         const declarationNodes: ScopeTrackerNode[] = []
@@ -184,15 +198,28 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
 
             for (const decl of scopeTrackerNode.variableNode.declarations) {
               if (!decl.init) { continue }
+
+              // `isReferenceIdentifier` cannot distinguish identifiers in destructured binding
+              // patterns (`({ foo }) => foo`) from references, and references to locals of
+              // functions within the initializer must not resolve to same-named declarations
+              // in the outer scope, so track the initializer's own scopes to filter them out
+              const initScopeTracker = new ScopeTracker({
+                preserveExitedScopes: true,
+              })
+              walk(decl.init, { scopeTracker: initScopeTracker })
+              initScopeTracker.freeze()
+
               walk(decl.init, {
+                scopeTracker: initScopeTracker,
                 enter: (node, parent) => {
                   if (node.type === 'AwaitExpression') {
                     const codeSnippet = code.slice(node.start, Math.min(node.end, node.start + 80))
-                    throw pageDiagnostics.NUXT_B4002({ codeSnippet, offset: node.start })
+                    throw pageDiagnostics.NUXT_B4002({ codeSnippet, offset: node.start }, { method: 'error' })
                   }
                   if (
-                    isBindingIdentifier(node, parent)
+                    !isReferenceIdentifier(node, parent)
                   || node.type !== 'Identifier' // checking for `node.type` to narrow down the type
+                  || initScopeTracker.isDeclared(node.name)
                   ) { return }
 
                   addImportOrDeclaration(node.name, scopeTrackerNode)
@@ -213,14 +240,35 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
           }
         }
 
-        const { program: ast } = parseAndWalk(code, id, {
-          scopeTracker,
-          parseOptions: {
-            lang: query.lang ?? 'ts',
-          },
-        })
+        const { program: ast } = parsed
+        walk(ast, { scopeTracker })
 
         scopeTracker.freeze()
+
+        /** Whether evaluating `node` at module scope cannot throw, ignoring the bodies of nested functions. */
+        function isSafeToEvaluate (node: ESTree.Node) {
+          let safe = true
+          let functionDepth = 0
+          walk(node, {
+            enter (child, parent) {
+              if (isFunctionNode(child)) {
+                functionDepth++
+                return
+              }
+              if (!safe || functionDepth) { return }
+              if (UNSAFE_EXPRESSION_TYPES.has(child.type)) {
+                safe = false
+              } else if (child.type === 'Identifier' && isReferenceIdentifier(child, parent)) {
+                const declaration = scopeTracker.getDeclaration(child.name)
+                safe = !!declaration && !isSetupParam(declaration)
+              }
+            },
+            leave (child) {
+              if (isFunctionNode(child)) { functionDepth-- }
+            },
+          })
+          return safe
+        }
 
         let instances = 0
 
@@ -249,12 +297,23 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
                 }
               }
 
+              let lastKeylessRuntimeIndex = -1
+              for (let i = 0; i < meta.properties.length; i++) {
+                const classification = classifyPageMetaProperty(meta.properties[i]!, fileExtractedKeys, fileClassifyOptions)
+                if (classification.kind === 'runtime' && classification.key === undefined) {
+                  lastKeylessRuntimeIndex = i
+                }
+              }
+
               for (let i = 0; i < meta.properties.length; i++) {
                 const prop = meta.properties[i]!
-                const classification = classifyPageMetaProperty(prop, extractedKeys)
+                const classification = classifyPageMetaProperty(prop, fileExtractedKeys, fileClassifyOptions)
+
+                // A later spread or computed key may override this value at runtime, so keep the static fallback.
+                const mayBeOverridden = i < lastKeylessRuntimeIndex
 
                 // The route record now carries the value, so drop it here to keep the two in step.
-                if (classification.kind === 'extract') {
+                if (!mayBeOverridden && (classification.kind === 'extract' || (classification.kind === 'reshape' && classification.value))) {
                   omitProp(prop, i)
                   continue
                 }
@@ -267,16 +326,9 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
                   if (layoutProp.type !== 'Property' || layoutProp.key.type !== 'Identifier') {
                     continue
                   }
-                  if (layoutProp.key.name === 'name') {
-                    m.appendLeft(
-                      prop.start - meta.start,
-                      `layout: ${code.slice(layoutProp.value.start, layoutProp.value.end)},\n`,
-                    )
-                  } else if (layoutProp.key.name === 'props') {
-                    m.appendLeft(
-                      prop.start - meta.start,
-                      `layoutProps: ${code.slice(layoutProp.value.start, layoutProp.value.end)},\n`,
-                    )
+                  const key = layoutProp.key.name === 'name' ? 'layout' : layoutProp.key.name === 'props' ? 'layoutProps' : undefined
+                  if (key) {
+                    m.appendLeft(prop.start - meta.start, `${key}: ${code.slice(layoutProp.value.start, layoutProp.value.end)},\n`)
                   }
                 }
                 omitProp(prop, i)
@@ -284,12 +336,13 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
             }
 
             const definePageMetaScope = scopeTracker.getCurrentScope()
+            const setupReferences: ESTree.Node[] = []
 
             walk(meta, {
               scopeTracker,
               enter (node, parent) {
                 if (
-                  isBindingIdentifier(node, parent)
+                  !isReferenceIdentifier(node, parent)
                 || node.type !== 'Identifier' // checking for `node.type` to narrow down the type
                 ) { return }
 
@@ -309,11 +362,21 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
 
                 if (isStaticIdentifier(node.name)) {
                   addImport(node.name)
+                } else if (declaration && isSetupParam(declaration)) {
+                  setupReferences.push(node)
                 } else if (declaration) {
                   processDeclaration(declaration)
                 }
               },
             })
+
+            if (meta.type === 'ObjectExpression') {
+              for (const prop of meta.properties) {
+                if (setupReferences.some(ref => ref.start >= prop.start && ref.end <= prop.end)) {
+                  pageDiagnostics.NUXT_B4024({ key: propertyKeyName(prop), sources: [linkToAlias(id, options.nuxt)] })
+                }
+              }
+            }
 
             const importStatements = Array.from(addedImports).join('\n')
 
@@ -322,18 +385,33 @@ export const PageMetaPlugin = (options: PageMetaPluginOptions = {}) => createUnp
               .map(node => code.slice(resolveStart(node), resolveEnd(node)))
               .join('\n')
 
-            const extracted = [
-              importStatements,
-              declarations,
-              `const __nuxt_page_meta = ${m.toString() || 'null'}\nexport default __nuxt_page_meta` + (options.dev ? CODE_HMR : ''),
-            ].join('\n')
+            const metaExpression = m.toString() || 'null'
+            const isGuarded = !isSafeToEvaluate(meta) || declarationNodes.some(node =>
+              node.type === 'Variable' && node.variableNode.declarations.some(decl => decl.init && !isSafeToEvaluate(decl.init)),
+            )
 
-            s.overwrite(0, code.length, extracted.trim())
+            const extracted = isGuarded
+              ? [
+                  importStatements,
+                  `import { createPageMetaError as __nuxt_createPageMetaError } from ${JSON.stringify(options.pageMetaRuntime ?? resolve(distDir, 'pages/runtime/page-meta'))}`,
+                  'let __nuxt_page_meta\ntry {',
+                  declarations,
+                  `__nuxt_page_meta = ${metaExpression}`,
+                  `} catch (error) {\n__nuxt_page_meta = __nuxt_createPageMetaError(error${options.dev ? `, ${JSON.stringify(resolveToAlias(parseModuleId(id).pathname, options.nuxt))}` : ''})\n}`,
+                  'export default __nuxt_page_meta' + (options.dev ? CODE_HMR : ''),
+                ].filter(Boolean)
+              : [
+                  importStatements,
+                  declarations,
+                  `const __nuxt_page_meta = ${metaExpression}\nexport default __nuxt_page_meta` + (options.dev ? CODE_HMR : ''),
+                ]
+
+            s.overwrite(0, code.length, extracted.join('\n').trim())
           },
         })
 
         if (instances > 1) {
-          throw pageDiagnostics.NUXT_B4003({ callCount: instances, file: id })
+          throw pageDiagnostics.NUXT_B4003({ callCount: instances, file: linkToAlias(id, options.nuxt) }, { method: 'error' })
         }
 
         if (!s.hasChanged() && !code.includes('__nuxt_page_meta')) {
@@ -381,25 +459,48 @@ function rewriteQuery (id: string) {
   return id.replace(/\?.+$/, r => '?macro=true&' + r.replace(QUERY_START_RE, '').replace(MACRO_RE, ''))
 }
 
-const MACRO_QUERY_RE = /[?&]macro=true(?:&|$)/
 const MACRO_STRIP_RE = /\?macro=true&?/
 const TYPE_PARAM_RE = /[?&]type=([^?&]+)/
 const LANG_PARAM_RE = /[?&]lang=([^?&]+)/
 function parseMacroQuery (id: string) {
   const { search } = parseModuleId(id)
-  const query: { macro?: string, type?: string, lang?: ParserOptions['lang'] } = {
+  return {
     type: TYPE_PARAM_RE.exec(search)?.[1],
-    lang: LANG_PARAM_RE.exec(search)?.[1] as ParserOptions['lang'] ?? undefined,
+    lang: LANG_PARAM_RE.exec(search)?.[1] as ParserOptions['lang'] | undefined,
   }
-  if (MACRO_QUERY_RE.test(search)) {
-    query.macro = 'true'
-  }
-  return query
 }
 
 const QUOTED_SPECIFIER_RE = /(["']).*\1/
 function getQuotedSpecifier (id: string) {
   return id.match(QUOTED_SPECIFIER_RE)?.[0]
+}
+
+const UNSAFE_EXPRESSION_TYPES = new Set([
+  'AssignmentExpression',
+  'AwaitExpression',
+  'CallExpression',
+  'ClassExpression',
+  'MemberExpression',
+  'NewExpression',
+  'TaggedTemplateExpression',
+  'UpdateExpression',
+])
+
+function isFunctionNode (node: ESTree.Node) {
+  return node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression'
+}
+
+function isSetupParam (node: ScopeTrackerNode) {
+  return node.type === 'FunctionParam' || node.type === 'FunctionArguments' || node.type === 'CatchParam'
+}
+
+function propertyKeyName (prop: ESTree.ObjectPropertyKind): string {
+  if (prop.type === 'SpreadElement') {
+    return prop.argument.type === 'Identifier' ? `...${prop.argument.name}` : '...'
+  }
+  if (prop.key.type === 'Identifier' && !prop.computed) { return prop.key.name }
+  if (prop.key.type === 'Literal') { return String(prop.key.value) }
+  return '[computed]'
 }
 
 function resolveStart (node: ScopeTrackerNode) {

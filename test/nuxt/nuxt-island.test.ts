@@ -1,13 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, popScopeId, pushScopeId } from 'vue'
 import { serve } from 'srvx/node'
 import type { ServerHandler } from 'srvx'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { getPort } from 'get-port-please'
-import { $fetch } from '#build/fetch'
 
 import { createServerComponent } from '../../packages/nuxt/src/components/runtime/server-component'
-import NuxtIsland from '../../packages/nuxt/src/app/components/nuxt-island'
+import NuxtIsland from '../../packages/nuxt/src/islands-v2/runtime/nuxt-island'
 
 async function createServer (handler: ServerHandler) {
   const port = await getPort({ host: 'localhost', public: false, random: true })
@@ -47,8 +46,9 @@ vi.mock('#build/nuxt.config.mjs', () => {
     payloadExtraction: false,
     cookieStore: false,
     appManifest: false,
+    serverPathFallback: false,
+    staticRoutes: false,
     remoteComponentIslands: true,
-    selectiveClient: true,
     devPagesDir: null,
     devRootDir: null,
     devLogs: false,
@@ -75,42 +75,26 @@ vi.mock('#build/nuxt.config.mjs', () => {
   }
 })
 
-const consoleError = vi.spyOn(console, 'error')
-const consoleWarn = vi.spyOn(console, 'warn')
+const TEST_NONCE = 'testnonce12345678'
 
-function expectNoConsoleIssue () {
-  expect(consoleError).not.toHaveBeenCalled()
-  expect(consoleWarn).not.toHaveBeenCalled()
+function islandResponse (data: Record<string, unknown>) {
+  return Response.json({ nonce: TEST_NONCE, ...data })
 }
 
-function islandResponse (data: unknown) {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    _data: data,
-    headers: new Headers(),
-  }
-}
-
-let fetchRawSpy: ReturnType<typeof vi.spyOn> | undefined
+let fetchRawSpy: ReturnType<typeof vi.fn> | undefined
 
 function stubFetchRaw (impl: (...args: any[]) => any) {
-  fetchRawSpy = vi.spyOn($fetch, 'raw').mockImplementation(impl)
+  fetchRawSpy = vi.fn(impl)
+  vi.stubGlobal('fetch', fetchRawSpy)
   return fetchRawSpy
 }
 
 afterEach(() => {
-  fetchRawSpy?.mockRestore()
+  vi.unstubAllGlobals()
   fetchRawSpy = undefined
 })
 
 describe('runtime server component', () => {
-  beforeEach(() => {
-    consoleError.mockClear()
-    consoleWarn.mockClear()
-  })
-
   it('expect no data-v- attributes #23051', () => {
     // @ts-expect-error test setup
     const vnode = createServerComponent('DummyName').setup!({
@@ -239,175 +223,23 @@ describe('runtime server component', () => {
 
     expect(wrapper.find('*').attributes()).toHaveProperty('data-v-654e2b21')
   })
-})
 
-describe('client components', () => {
-  it('expect swapping nuxt-client should not trigger errors #25289', async () => {
-    const mockPath = '/nuxt-client.js'
-    const componentId = 'Client-12345'
-
-    vi.doMock(mockPath, () => ({
-      default: {
-        name: 'ClientComponent',
-        setup () {
-          return () => h('div', 'client component')
-        },
-      },
-    }))
-
-    const fetchRaw = stubFetchRaw(() => {
-      return Promise.resolve(islandResponse({
-        id: '123',
-        html: `<div data-island-uid>hello<div data-island-uid data-island-component="${componentId}"></div></div>`,
-        state: {},
-        head: {
-          link: [],
-          style: [],
-        },
-        components: {
-          [componentId]: {
-            html: '<div>fallback</div>',
-            props: {},
-            chunk: mockPath,
-          },
-        },
-      }))
-    })
-
-    const wrapper = await mountSuspended(NuxtIsland, {
-      props: {
-        name: 'NuxtClient',
-        props: {
-          force: true,
-        },
-      },
-      attachTo: 'body',
-    })
-
-    expect(fetchRaw).toHaveBeenCalledOnce()
-    expect(removeDataIslandUid(wrapper.html())).toMatchInlineSnapshot(`
-      "<div>hello<div data-island-component="Client-12345">
-          <div>client component</div>
-        </div>
-      </div>
-      <!--teleport start-->
-      <!--teleport end-->"
-    `)
-
-    fetchRaw.mockImplementation(() => Promise.resolve(islandResponse({
+  it('should ignore a scopeId that is not a Vue scope attribute', async () => {
+    stubFetchRaw(() => Promise.resolve(islandResponse({
       id: '123',
-      html: '<div data-island-uid>hello<div><div>fallback</div></div></div>',
+      html: '<div>hello</div>',
       state: {},
-      head: {
-        link: [],
-        style: [],
-      },
-      components: {},
+      head: { link: [], style: [] },
     })))
 
-    await wrapper.vm.$.exposed!.refresh()
-    await nextTick()
-    expect(removeDataIslandUid(wrapper.html())).toMatchInlineSnapshot(`
-        "<div>hello<div>
-            <div>fallback</div>
-          </div>
-        </div>"
-      `)
-
-    fetchRaw.mockReset()
-    expectNoConsoleIssue()
-  })
-
-  it('should not replace nested client components data-island-uid', async () => {
-    const componentId = 'Client-12345'
-
-    const fetchRaw = stubFetchRaw(() => {
-      return Promise.resolve(islandResponse({
-        id: '1234',
-        html: `<div data-island-uid>hello<div data-island-uid="not-to-be-replaced" data-island-component="${componentId}"></div></div>`,
-        state: {},
-        head: {
-          link: [],
-          style: [],
-        },
-      }))
-    })
-
     const wrapper = await mountSuspended(NuxtIsland, {
       props: {
-        name: 'WithNestedClient',
-        props: {
-          force: true,
-        },
+        name: 'dummyName',
+        scopeId: `x><img src=x onerror="globalThis.__xss=1"><x`,
       },
-      attachTo: 'body',
     })
 
-    expect(fetchRaw).toHaveBeenCalledOnce()
-    expect(wrapper.html()).toContain('data-island-uid="not-to-be-replaced"')
-    fetchRaw.mockReset()
-    expectNoConsoleIssue()
-  })
-
-  it('pass a slot to a client components within islands', async () => {
-    const mockPath = '/nuxt-client-with-slot.js'
-    const componentId = 'ClientWithSlot-12345'
-
-    vi.doMock(mockPath, () => ({
-      default: defineComponent({
-        name: 'ClientWithSlot',
-        setup (_, { slots }) {
-          return () => h('div', { class: 'client-component' }, slots.default?.())
-        },
-      }),
-    }))
-
-    const fetchRaw = stubFetchRaw(() => {
-      return Promise.resolve(islandResponse({
-        id: '123',
-        html: `<div data-island-uid>hello<div data-island-uid data-island-component="${componentId}"></div></div>`,
-        state: {},
-        head: {
-          link: [],
-          style: [],
-        },
-        components: {
-          [componentId]: {
-            html: '<div>fallback</div>',
-            props: {},
-            chunk: mockPath,
-            slots: {
-              default: '<div>slot in client component</div>',
-            },
-          },
-        },
-      }))
-    })
-
-    const wrapper = await mountSuspended(NuxtIsland, {
-      props: {
-        name: 'NuxtClientWithSlot',
-      },
-      attachTo: 'body',
-    })
-    expect(fetchRaw).toHaveBeenCalledOnce()
-    expect(removeDataIslandUid(wrapper.html())).toMatchInlineSnapshot(`
-      "<div>hello<div data-island-component="ClientWithSlot-12345">
-          <div class="client-component">
-            <div style="display: contents" data-island-slot="default">
-              <div>slot in client component</div>
-            </div>
-          </div>
-        </div>
-      </div>
-      <!--teleport start-->
-      <!--teleport end-->"
-    `)
-
-    expectNoConsoleIssue()
+    expect(wrapper.html()).not.toContain('onerror')
+    expect(wrapper.html()).not.toContain('<img')
   })
 })
-
-function removeDataIslandUid (html: string) {
-  return html.replaceAll(/ data-island-uid="[^"]*"/g, '')
-}

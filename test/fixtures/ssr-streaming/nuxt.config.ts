@@ -1,4 +1,4 @@
-import { withMatrix } from '../../matrix'
+import { withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   css: ['~/assets/main.css'],
@@ -7,8 +7,6 @@ export default withMatrix({
   },
   experimental: {
     ssrStreaming: true,
-    // Enables the `nuxt-client` selective-client island path exercised by
-    // `/islands` (the `uid;client` teleport marker).
-    componentIslands: { selectiveClient: true },
+    componentIslands: true,
   },
 })

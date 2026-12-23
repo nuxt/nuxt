@@ -1,50 +1,315 @@
-import type { Import } from 'unimport'
 import { normalize } from 'pathe'
+import type { DevServerHandler, DevServerHandlerInput, NitroInstance, Nuxt, NuxtImport, RendererPluginEntry, RendererPluginInput, ServerApi, ServerApiVariants, ServerHandler, ServerHandlerInput, ServerPlugin, ServerPluginInput } from '@nuxt/schema'
+import type { NitroRouteConfig } from './nitro-types.ts'
 
-import { useNuxt } from './context.ts'
-import type { Nitro, NitroDevEventHandler, NitroEventHandler } from './nitro-types.ts'
+import { tryUseNuxt, useNuxt } from './context.ts'
+import { getNitroVersion } from './compatibility.ts'
+import { getNitroMajor, getServerBuilderMeta } from './internal/server-builder.ts'
+import { writeRouteRules } from './internal/route-rules-update.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
-const HANDLER_METHOD_RE = /\.(get|head|patch|post|put|delete|connect|options|trace)(\.\w+)*$/
-type HANDLER_METHOD_RE = 'get' | 'head' | 'patch' | 'post' | 'put' | 'delete' | 'connect' | 'options' | 'trace'
+const SERVER_APIS = new Set<ServerApi>(['nitro2', 'nitro3', 'nuxt'])
+// `nuxt/server` has no plugin surface, so a startup plugin is written against a nitro major
+const NITRO_APIS = new Set<ServerApi>(['nitro2', 'nitro3'])
+const NITRO_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitro(?:pack)?-server(?:$|[\\/.])/
+const NITROPACK_SERVER_BUILDER_RE = /(?:^|[\\/])(?:@nuxt\/)?nitropack-server(?:$|[\\/.])/
+
 /**
- * normalize handler object
- *
+ * The server APIs the configured `server.builder` runs, most preferred first, or
+ * `undefined` when nothing identifies it. Read from the server builder's `meta`, or on a host
+ * that does not load it before modules run, from the Nitro version of the default builder.
+ * @internal
  */
-function normalizeHandlerMethod (handler: NitroEventHandler) {
-  // retrieve method from handler file name
-  const [, method = undefined] = handler.handler.match(HANDLER_METHOD_RE) || []
-  return {
-    method: method?.toUpperCase() as Uppercase<HANDLER_METHOD_RE> | undefined,
-    ...handler,
-    handler: normalize(handler.handler),
+export function getHostServerApis (nuxt: Nuxt = useNuxt()): ServerApi[] | undefined {
+  const meta = getServerBuilderMeta(nuxt)
+  if (meta) {
+    return [...meta.serverApis]
+  }
+  const builder = nuxt.options.server?.builder
+  if (typeof builder === 'string' && NITROPACK_SERVER_BUILDER_RE.test(builder)) {
+    return ['nitro2', 'nuxt']
+  }
+  if (builder !== undefined && !(typeof builder === 'string' && NITRO_SERVER_BUILDER_RE.test(builder))) {
+    return ['nuxt']
+  }
+  switch (getNitroVersion(nuxt)) {
+    case 3: return ['nitro3', 'nuxt', 'nitro2']
+    case 2: return ['nitro2', 'nuxt']
+    default: return undefined
   }
 }
 
 /**
- * Adds a nitro server handler
+ * Returns the variant the configured server prefers, or `undefined` (with a warning)
+ * when it runs none of them.
  *
+ * @example
+ * ```ts
+ * const server = resolveServerVariant({
+ *   nuxt: resolver.resolve('./runtime/server'),
+ *   nitro2: resolver.resolve('./runtime/server.legacy'),
+ * })
+ * ```
  */
-export function addServerHandler (handler: NitroEventHandler): void {
-  useNuxt().options.serverHandlers.push(normalizeHandlerMethod(handler) as any)
+export function resolveServerVariant<T> (variants: Partial<Record<ServerApi, T>>): T | undefined {
+  return resolveVariant<T, ServerApi>('resolveServerVariant', variants, value => value, SERVER_APIS)?.value
+}
+
+/** An unidentifiable host is, in practice, an older Nuxt on nitro v2. */
+const UNIDENTIFIED_HOST_APIS: ServerApi[] = ['nitro2', 'nuxt', 'nitro3']
+
+/**
+ * The server API a registration was resolved for, and the variants the host does not run.
+ *
+ * Symbol-keyed and non-enumerable, so that an entry is exactly what a server builder
+ * expects to find in `serverHandlers`, including one that hands it straight to nitro.
+ * @internal
+ */
+export const kServerApi = Symbol.for('nuxt.serverApi')
+/** @internal */
+export const kUnusedVariants = Symbol.for('nuxt.serverApiUnused')
+
+interface ResolvedVariant<T> {
+  value: T
+  api?: ServerApi
+  unused: T[]
 }
 
 /**
- * Adds a nitro server handler for development-only
+ * The variant of a registration this host runs, or `undefined` when it runs none of them.
  *
+ * Resolved here rather than by the server builder, because kit is installed against hosts
+ * whose builder knows nothing about variants.
  */
-export function addDevServerHandler (handler: NitroDevEventHandler): void {
-  useNuxt().options.devServerHandlers.push(handler as any)
+function resolveVariant<T, Api extends ServerApi> (api: string, variants: ServerApiVariants<T, Api>, normalizeValue: (value: T) => T, accepted: Set<ServerApi>, hostApis: ServerApi[] = getHostServerApis() ?? UNIDENTIFIED_HOST_APIS): ResolvedVariant<T> | undefined {
+  const host = hostApis.filter(candidate => accepted.has(candidate))
+
+  if (host.length === 0) {
+    kitDiagnostics.NUXT_B8024({ api, declared: '', host: (getHostServerApis() ?? []).join('`, `') })
+    return
+  }
+
+  if (variants === null || typeof variants !== 'object') {
+    return { value: normalizeValue(variants), unused: [] }
+  }
+
+  const declared = new Map<ServerApi, T>()
+  for (const key in variants) {
+    if (!accepted.has(key as ServerApi)) {
+      throw kitDiagnostics.NUXT_B8025({ api, value: key, accepted: [...accepted].join('`, `') }, { method: 'error' })
+    }
+    declared.set(key as ServerApi, normalizeValue((variants as Record<string, T>)[key]!))
+  }
+
+  const picked = host.find(candidate => declared.has(candidate))
+  if (picked === undefined) {
+    kitDiagnostics.NUXT_B8024({ api, declared: [...declared.keys()].join('`, `'), host: host.join('`, `') })
+    return
+  }
+
+  const value = declared.get(picked)!
+  declared.delete(picked)
+  return { value, api: picked, unused: [...declared.values()] }
+}
+
+function withVariantMeta<T extends object, V> (entry: T, resolved: ResolvedVariant<V>): T {
+  if (resolved.api !== undefined) {
+    Object.defineProperty(entry, kServerApi, { value: resolved.api, configurable: true })
+  }
+  if (resolved.unused.length > 0) {
+    Object.defineProperty(entry, kUnusedVariants, { value: resolved.unused, configurable: true })
+  }
+  return entry
+}
+
+const HANDLER_METHOD_RE = /\.(get|head|patch|post|put|delete|connect|options|trace|query)(\.\w+)*$/
+const WILDCARD_SUFFIX_RE = /\/\*\*(?::\w+)?$/
+const UNNAMED_WILDCARD_SUFFIX_RE = /\/\*\*$/
+
+/**
+ * h3 v1 routes with radix3, where `/fonts/**` matches every path below `/fonts` but not
+ * `/fonts` itself; h3 v2 routes with rou3, where it matches both. A second registration on
+ * the base path gives one wildcard route the same reach on either, and rou3 prefers the
+ * static route, so the pair is unambiguous where both are registered.
+ *
+ * A named catch-all such as `/raw/**:slug` matches one or more segments on both routers, so
+ * its base path is out of reach on either and it is not given a second registration.
+ *
+ * A handler already registered on the base path for the same method keeps it: a
+ * method-specific handler there does not answer the other methods the wildcard covers.
+ *
+ * Not applied to middleware, which nitro v2 mounts with `app.use()` as a literal path prefix,
+ * nor to `/**`, whose base would shadow the renderer on `/`.
+ */
+function addLegacyBaseRoute (nuxt: Nuxt, entry: ServerHandler, resolved: ResolvedVariant<string>): void {
+  const route = entry.route
+  if (!route || entry.middleware || getNitroVersion(nuxt) !== 2) {
+    return
+  }
+  const base = route.replace(UNNAMED_WILDCARD_SUFFIX_RE, '')
+  if (base === route || !base || base === '/') {
+    return
+  }
+  const method = entry.method?.toUpperCase()
+  const occupied = nuxt.options.serverHandlers.some(handler => handler.route === base && (!handler.method || handler.method.toUpperCase() === method))
+  if (!occupied) {
+    nuxt.options.serverHandlers.push(withVariantMeta({ ...entry, route: base }, resolved))
+  }
+}
+
+const LITERAL_ROUTE_RE = /^[^:*]+$/
+
+/**
+ * Nitro v2 mounts dev handlers with `app.use()`, a literal prefix match that ignores method,
+ * so a `/fonts/**` route needs a second registration on `/fonts` to reach anything.
+ */
+function addLegacyDevBaseRoute (nuxt: Nuxt, entry: DevServerHandler, resolved: ResolvedVariant<unknown>): void {
+  const route = entry.route
+  if (!route || getNitroVersion(nuxt) !== 2) {
+    return
+  }
+  const base = route.replace(WILDCARD_SUFFIX_RE, '')
+  if (base === route || !base || base === '/' || !LITERAL_ROUTE_RE.test(base)) {
+    return
+  }
+  if (!nuxt.options.devServerHandlers.some(handler => handler.route === base)) {
+    nuxt.options.devServerHandlers.push(withVariantMeta({ ...entry, route: base }, resolved))
+  }
 }
 
 /**
- * Adds a Nitro plugin
+ * Adds a server handler.
+ *
+ * `handler` is a path, or one path per server API for a module shipping an implementation
+ * for each while it migrates: the host runs the one it prefers, and the registration is
+ * skipped if it can run none of them.
+ *
+ * @example
+ * ```ts
+ * addServerHandler({
+ *   route: '/api/test',
+ *   handler: {
+ *     nuxt: resolver.resolve('./runtime/test'),
+ *     nitro2: resolver.resolve('./runtime/test.v2'),
+ *   },
+ * })
+ * ```
  */
-export function addServerPlugin (plugin: string): void {
+export function addServerHandler (handler: ServerHandlerInput): void {
   const nuxt = useNuxt()
+  const resolved = resolveVariant('addServerHandler', handler.handler, normalize, SERVER_APIS)
+  if (!resolved) {
+    return
+  }
+  // retrieve method from handler file name
+  const [, method = undefined] = resolved.value.match(HANDLER_METHOD_RE) || []
+  const entry: ServerHandler = {
+    // nitropack v2 writes the method into its route types as given, where requests are typed with lowercase methods
+    method: (getNitroVersion(nuxt) === 2 ? method : method?.toUpperCase()) as ServerHandler['method'],
+    ...handler,
+    handler: resolved.value,
+  }
+  nuxt.options.serverHandlers.push(withVariantMeta(entry, resolved))
+  addLegacyBaseRoute(nuxt, entry, resolved)
+}
+
+/**
+ * Adds a server handler for development only.
+ *
+ * Variants per server API are resolved as for {@link addServerHandler}.
+ */
+export function addDevServerHandler (handler: DevServerHandlerInput): void {
+  const nuxt = useNuxt()
+  const resolved = resolveVariant('addDevServerHandler', handler.handler, value => value, SERVER_APIS)
+  if (!resolved) {
+    return
+  }
+  const entry: DevServerHandler = { ...handler, handler: resolved.value }
+  nuxt.options.devServerHandlers.push(withVariantMeta(entry, resolved))
+  addLegacyDevBaseRoute(nuxt, entry, resolved)
+}
+
+/**
+ * Adds a nitro plugin, which runs once when the server starts.
+ *
+ * `plugin` is a path, or one path per nitro major, resolved as for
+ * {@link addServerHandler}. A plugin that only registers render hooks is portable as a
+ * renderer plugin: see {@link addRendererPlugin}.
+ */
+export function addNitroPlugin (plugin: ServerPluginInput): void {
+  const resolved = resolveVariant('addNitroPlugin', plugin, normalize, NITRO_APIS)
+  if (resolved) {
+    registerNitroPlugin(useNuxt(), resolved)
+  }
+}
+
+function registerNitroPlugin (nuxt: Nuxt, resolved: ResolvedVariant<string>): void {
+  // a host without `_serverPlugins` is nitro v2, where the metadata has no reader
+  const plugins = nuxt.options._serverPlugins as ServerPlugin[] | undefined
+  if (Array.isArray(plugins)) {
+    plugins.push({ plugin: resolved.value, compatibility: resolved.api, unused: resolved.unused })
+    return
+  }
   nuxt.options.nitro.plugins ||= []
-  nuxt.options.nitro.plugins.push(normalize(plugin))
+  if (!nuxt.options.nitro.plugins.includes(resolved.value)) {
+    nuxt.options.nitro.plugins.push(resolved.value)
+  }
+}
+
+/** @deprecated Use {@link addNitroPlugin}: a startup plugin is nitro's, not a portable server API. */
+export function addServerPlugin (plugin: ServerPluginInput): void {
+  addNitroPlugin(plugin)
+}
+
+/**
+ * Adds a renderer plugin, which every SSR renderer calls once, before it renders, with the
+ * hooks it calls while rendering. It runs under any server builder, and in whatever
+ * runtime the server renders in.
+ *
+ * The plugin default-exports a function taking `{ hooks }`. On a host that does not run
+ * renderer plugins, the same file is registered as a nitro plugin instead, which nitro
+ * calls with its app, whose `hooks` are the ones the renderer calls. Pass `nitro2` or
+ * `nitro3` variants to register a different nitro plugin there.
+ *
+ * @example
+ * ```ts
+ * addRendererPlugin(resolver.resolve('./runtime/server/renderer'))
+ * ```
+ *
+ * ```ts
+ * // runtime/server/renderer.ts
+ * import type { RendererPlugin } from 'nuxt/server'
+ *
+ * export default (({ hooks }) => {
+ *   hooks.hook('render:html', (html) => {
+ *     html.head.push('<meta name="my-module">')
+ *   })
+ * }) satisfies RendererPlugin
+ * ```
+ */
+export function addRendererPlugin (plugin: RendererPluginInput): void {
+  const nuxt = useNuxt()
+  const variants = typeof plugin === 'string' ? { nuxt: plugin } : plugin
+  const hostApis = getHostServerApis(nuxt) ?? UNIDENTIFIED_HOST_APIS
+  // a host without `_rendererPlugins` predates them, and runs the `nuxt` variant as a nitro plugin
+  const rendererPlugins = nuxt.options._rendererPlugins as RendererPluginEntry[] | undefined
+  const supported = Array.isArray(rendererPlugins)
+  const host: ServerApi[] = supported
+    ? ['nuxt', ...hostApis.filter(api => api !== 'nuxt')]
+    : hostApis.some(api => NITRO_APIS.has(api)) ? hostApis : []
+
+  const resolved = resolveVariant('addRendererPlugin', variants, normalize, SERVER_APIS, host)
+  if (!resolved) {
+    return
+  }
+  if (supported && resolved.api === 'nuxt') {
+    if (!rendererPlugins.some(entry => entry.plugin === resolved.value)) {
+      rendererPlugins.push({ plugin: resolved.value, unused: resolved.unused })
+    }
+    return
+  }
+  registerNitroPlugin(nuxt, resolved)
 }
 
 /**
@@ -78,20 +343,55 @@ export function addPrerenderRoutes (routes: string | string[]): void {
  * })
  * ```
  */
-export function useNitro (): Nitro {
-  const nuxt = useNuxt()
-  if (!(nuxt as any)._nitro) {
-    throw kitDiagnostics.NUXT_B8003()
+export function useNitro (): NitroInstance {
+  const nitro = tryUseNitro()
+  if (!nitro) {
+    const nuxt = tryUseNuxt()
+    const meta = nuxt && getServerBuilderMeta(nuxt)
+    // a loaded builder with no Nitro engine never sets `_nitro`, so this is not a timing problem
+    if (meta && getNitroMajor(meta) === undefined) {
+      throw kitDiagnostics.NUXT_B8029({ builder: builderName(nuxt) }, { method: 'error' })
+    }
+    throw kitDiagnostics.NUXT_B8003({}, { method: 'error' })
   }
-  return (nuxt as any)._nitro
+  return nitro
+}
+
+function builderName (nuxt: Nuxt): string {
+  const builder = nuxt.options.server?.builder
+  return typeof builder === 'string' ? builder : 'a custom server builder'
 }
 
 /**
- * Add server imports to be auto-imported by Nitro
+ * Access to the Nitro instance, if there is one.
+ *
+ * Returns `undefined` before the `ready` hook has run, and for the lifetime of the
+ * build when the configured `server.builder` is not backed by Nitro (such as the
+ * static SPA builder). Prefer this over {@link useNitro} for anything that should
+ * still work without a server runtime.
  */
-export function addServerImports (imports: Import | Import[]): void {
+export function tryUseNitro (): NitroInstance | undefined {
+  return (tryUseNuxt() as any)?._nitro
+}
+
+/** A server import whose `from` may be one module per server API. */
+export type ServerImportInput = Omit<NuxtImport, 'from'> & { from: ServerApiVariants<string> }
+
+/**
+ * Add server imports to be auto-imported in the server program.
+ */
+export function addServerImports (imports: ServerImportInput | ServerImportInput[]): void {
   const nuxt = useNuxt()
-  const _imports = toArray(imports)
+  const _imports: NuxtImport[] = []
+  for (const entry of toArray(imports)) {
+    const resolved = resolveVariant('addServerImports', entry.from, value => value, SERVER_APIS)
+    if (resolved) {
+      _imports.push({ ...entry, from: resolved.value })
+    }
+  }
+  if (_imports.length === 0) {
+    return
+  }
   nuxt.hook('nitro:config', (config) => {
     config.imports ||= {}
     config.imports.imports ||= []
@@ -100,11 +400,14 @@ export function addServerImports (imports: Import | Import[]): void {
 }
 
 /**
- * Add directories to be scanned for auto-imports by Nitro
+ * Add directories to be scanned for auto-imports in the server program.
  */
 export function addServerImportsDir (dirs: string | string[], opts: { prepend?: boolean } = {}): void {
   const nuxt = useNuxt()
   const _dirs = toArray(dirs)
+  if (_dirs.length === 0) {
+    return
+  }
   nuxt.hook('nitro:config', (config) => {
     config.imports ||= {}
     config.imports.dirs ||= []
@@ -125,4 +428,27 @@ export function addServerScanDir (dirs: string | string[], opts: { prepend?: boo
       config.scanDirs[opts.prepend ? 'unshift' : 'push'](dir)
     }
   })
+}
+
+/**
+ * Update the route rules the application serves, keyed by route pattern.
+ *
+ * A key a rule sets replaces the key the pattern already had, and leaves the pattern's other keys
+ * as they are, so a module sets what it means to set without discarding the rules the application
+ * or another module supplies for the same pattern. Between modules, the last write wins.
+ *
+ * Call it from a module's setup, or from a hook at any point in the build. Until the build has a
+ * server, the rules join the configuration in `nuxt.options.routeRules` and the build compiles
+ * them. Once the server is running, they are applied to it and the routes that match them are
+ * re-resolved, and the promise resolves once they have been. On a build with no server of its own,
+ * such as the static one, they join the configuration. Once there is a server, a pattern the
+ * route-rule matchers do not support makes the promise reject.
+ *
+ * @example
+ * ```ts
+ * await updateRouteRules({ '/blog/**': { swr: 3600 } })
+ * ```
+ */
+export async function updateRouteRules (routeRules: Record<string, NitroRouteConfig>): Promise<void> {
+  await writeRouteRules(useNuxt(), 'module', routeRules)
 }

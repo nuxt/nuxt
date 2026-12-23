@@ -1,16 +1,16 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'pathe'
 import type { Plugin } from 'vite'
 import Beasties from 'beasties'
 import { genObjectFromRawEntries } from 'knitwork'
 import htmlnano from 'htmlnano'
 import { glob } from 'tinyglobby'
-import { camelCase } from 'scule'
 
 import pkg from '../../nuxt/package.json' with { type: 'json' }
 import genericMessages from '../templates/messages.json' with { type: 'json' }
+import { generatedTemplateCopies } from './paths.mjs'
 
 const r = (path: string) => fileURLToPath(new URL(join('..', path), import.meta.url))
 const replaceAll = (input: string, search: string | RegExp, replace: string) => input.split(search).join(replace)
@@ -37,12 +37,6 @@ export const RenderPlugin = () => {
         cwd: outputDir,
         absolute: true,
       })
-
-      const templateExports: Array<{
-        exportName: string
-        templateName: string
-        types: string
-      }> = []
 
       for (const fileName of htmlFiles) {
         // Infer template name
@@ -94,7 +88,13 @@ export const RenderPlugin = () => {
         }
 
         // Minify HTML
-        html = await htmlnano.process(html, { collapseWhitespace: 'aggressive' }).then(r => r.html)
+        html = await htmlnano.process(html, {
+          collapseWhitespace: 'aggressive',
+          removeAttributeQuotes: false,
+          removeOptionalTags: false,
+          normalizeDoctype: false,
+          minifyCss: {},
+        }).then(r => r.html)
 
         if (!isCompleteHTML) {
           html = html.replace('<html><head></head><body>', '')
@@ -114,14 +114,14 @@ export const RenderPlugin = () => {
         for (const [_, expression] of html.matchAll(/\{{2,3}([^{}]+)\}{2,3}/g)) {
           if (expression) {
             hasExpression = true
-            templateString += ` + escapeHtml(${expression.trim()}) + ${chunks.shift()}`
+            templateString += ` + escapeHtml(String(${expression.trim()})) + ${chunks.shift()}`
           }
         }
         if (chunks.length > 0) {
           templateString += ' + ' + chunks.join(' + ')
         }
         const functionalCode = [
-          hasExpression ? 'import { escapeHtml } from \'@vue/shared\'\n' : '',
+          hasExpression ? 'import { escapeHtml } from \'unhead/server\'\n' : '',
           hasMessages ? `export type DefaultMessages = Record<${Object.keys({ ...genericMessages, ...messages }).map(a => `"${a}"`).join(' | ') || 'string'}, string | boolean | number >` : '',
           hasMessages ? `const _messages = ${JSON.stringify({ ...genericMessages, ...messages })}` : '',
           `export const template = (${hasMessages ? 'messages: Partial<DefaultMessages>' : ''}): string => {`,
@@ -191,20 +191,6 @@ export const RenderPlugin = () => {
           '</style>',
         ].filter(Boolean).join('\n').trim()
 
-        // Generate types
-        const types = [
-          `export type DefaultMessages = Record<${Object.keys(messages).map(a => `"${a}"`).join(' | ') || 'string'}, string | boolean | number >`,
-          'declare const template: (data: Partial<DefaultMessages>) => string',
-          'export { template }',
-        ].join('\n')
-
-        // Register exports
-        templateExports.push({
-          exportName: camelCase(templateName),
-          templateName,
-          types,
-        })
-
         // Write new template
         writeFileSync(fileName.replace('/index.html', '.ts'), GENERATED_TS_HEADER + functionalCode)
         writeFileSync(fileName.replace('/index.html', '.vue'), GENERATED_VUE_HEADER + vueCode)
@@ -215,18 +201,16 @@ export const RenderPlugin = () => {
       }
 
       // we manually copy files across rather than using symbolic links for better windows support
-      const nuxtRoot = r('../nuxt')
-      const nitroRoot = r('../nitro-server')
-      const schemaRoot = r('../schema')
-      for (const file of ['error-404.vue', 'error-500.vue', 'welcome.vue']) {
-        await copyFile(r(`dist/templates/${file}`), join(nuxtRoot, 'src/app/components', file))
+      for (const [target, source] of Object.entries(generatedTemplateCopies)) {
+        const destination = r(join('../..', target))
+        const contents = await readFile(join(outputDir, source))
+        const existing = await readFile(destination).catch(() => undefined)
+        if (existing?.equals(contents)) {
+          continue
+        }
+        await mkdir(dirname(destination), { recursive: true })
+        await writeFile(destination, contents)
       }
-      await mkdir(join(nitroRoot, 'src/runtime/templates'), { recursive: true })
-      await copyFile(r(`dist/templates/error-500.ts`), join(nitroRoot, 'src/runtime/templates/error-500.ts'))
-      await mkdir(join(nitroRoot, 'src/templates'), { recursive: true })
-      await copyFile(r(`dist/templates/spa-loading-icon.ts`), join(nitroRoot, 'src/templates/spa-loading-icon.ts'))
-      await mkdir(join(schemaRoot, 'src/templates'), { recursive: true })
-      await copyFile(r(`dist/templates/loading.ts`), join(schemaRoot, 'src/templates/loading.ts'))
     },
   }
 }

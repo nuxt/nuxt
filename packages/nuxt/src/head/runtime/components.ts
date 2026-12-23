@@ -18,7 +18,9 @@ import type {
   Target,
 } from './types'
 import { useHead } from '#app/composables/head'
+import { isVaporSlot } from '#app/components/utils'
 import { unheadDiagnostics } from '../../app/diagnostics/head'
+import { vapor } from '#build/nuxt.config.mjs'
 
 interface HeadComponents {
   base?: UnheadBase | null
@@ -34,23 +36,13 @@ type HeadComponentCtx = { input: HeadComponents, entry: ReturnType<typeof useHea
 const HeadComponentCtxSymbol = Symbol('head-component')
 
 const TagPositionProps = {
-  /**
-   * @deprecated Use tagPosition
-   */
-  body: { type: Boolean, default: undefined },
   tagPosition: { type: String as PropType<UnheadStyle['tagPosition']> },
 }
 
 function normalizeProps<T extends Record<string, any>> (_props: T, key?: string): Partial<T> {
   const props = Object.fromEntries(
     Object.entries(_props).filter(([_, value]) => value !== undefined),
-  ) as Partial<T> & { tagPosition?: UnheadStyle['tagPosition'], tagPriority: UnheadStyle['tagPriority'] }
-  if (typeof props.body !== 'undefined') {
-    props.tagPosition = props.body ? 'bodyClose' : 'head'
-  }
-  if (typeof props.renderPriority !== 'undefined') {
-    props.tagPriority = props.renderPriority
-  }
+  ) as Partial<T>
   return {
     ...props,
     key,
@@ -124,10 +116,6 @@ const globalProps = {
   title: String,
   translate: String,
   /**
-   * @deprecated Use tagPriority
-   */
-  renderPriority: [String, Number],
-  /**
    * Unhead prop to modify the priority of the tag.
    */
   tagPriority: { type: [String, Number] as PropType<UnheadStyle['tagPriority']> },
@@ -163,20 +151,12 @@ interface GlobalProps {
   title?: string
   translate?: string
   /**
-   * @deprecated Use tagPriority
-   */
-  renderPriority?: string | number
-  /**
    * Unhead prop to modify the priority of the tag.
    */
   tagPriority?: UnheadStyle['tagPriority']
 }
 
 interface TagPositionPropsType {
-  /**
-   * @deprecated Use tagPosition
-   */
-  body?: boolean
   tagPosition?: UnheadStyle['tagPosition']
 }
 
@@ -202,6 +182,9 @@ export const NoScript: DefineSetupFnComponent<GlobalProps & TagPositionPropsType
     const key = useVNodeStringKey()
     return () => {
       const noscript = normalizeProps(props, key) as Noscript
+      if (import.meta.dev && vapor && isVaporSlot(slots.default)) {
+        unheadDiagnostics.NUXT_E6004({ component: 'Noscript' })
+      }
       const slotVnodes = slots.default?.()
       const textContent: VNodeNormalizedChildren[] = []
       if (slotVnodes) {
@@ -238,10 +221,6 @@ interface LinkComponentProps extends GlobalProps, TagPositionPropsType {
   sizes?: string
   title?: string
   type?: string
-  /** @deprecated **/
-  methods?: string
-  /** @deprecated **/
-  target?: Target
 }
 
 // <link>
@@ -270,10 +249,6 @@ export const Link: DefineSetupFnComponent<LinkComponentProps> = defineComponent(
     sizes: String,
     title: String,
     type: String,
-    /** @deprecated **/
-    methods: String,
-    /** @deprecated **/
-    target: String as PropType<Target>,
   },
   setup (props) {
     const { input, update } = useHeadComponentCtx()
@@ -337,7 +312,9 @@ export const Title: DefineSetupFnComponent<{}, {}, SlotWithDefault> = defineComp
       const defaultSlot = slots.default?.()
       input.title = defaultSlot?.[0]?.children ? String(defaultSlot?.[0]?.children) : undefined
       if (import.meta.dev) {
-        if (defaultSlot && (defaultSlot.length > 1 || (defaultSlot[0] && typeof defaultSlot[0].children !== 'string'))) {
+        if (vapor && isVaporSlot(slots.default)) {
+          unheadDiagnostics.NUXT_E6004({ component: 'Title' })
+        } else if (defaultSlot && (defaultSlot.length > 1 || (defaultSlot[0] && typeof defaultSlot[0].children !== 'string'))) {
           unheadDiagnostics.NUXT_E6002()
         }
       }
@@ -394,8 +371,6 @@ interface StyleComponentProps extends GlobalProps, TagPositionPropsType {
   media?: string
   nonce?: string
   title?: string
-  /** @deprecated **/
-  scoped?: boolean
 }
 
 // <style>
@@ -409,11 +384,6 @@ export const Style: DefineSetupFnComponent<StyleComponentProps, {}, SlotWithDefa
     media: String,
     nonce: String,
     title: String,
-    /** @deprecated **/
-    scoped: {
-      type: Boolean,
-      default: undefined,
-    },
   },
   setup (props, { slots }) {
     const { input, update } = useHeadComponentCtx()
@@ -426,6 +396,9 @@ export const Style: DefineSetupFnComponent<StyleComponentProps, {}, SlotWithDefa
     })
     return () => {
       const style = normalizeProps(props, key) as UnheadStyle
+      if (import.meta.dev && vapor && isVaporSlot(slots.default)) {
+        unheadDiagnostics.NUXT_E6004({ component: 'Style' })
+      }
       const textContent = slots.default?.()?.[0]?.children
       if (textContent) {
         if (import.meta.dev && typeof textContent !== 'string') {

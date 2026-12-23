@@ -4,7 +4,6 @@ on:
   pull_request:
     paths:
       - "docs/**"
-      - ".github/workflows/docs.yml"
       - "*.md"
 
 permissions:
@@ -12,24 +11,24 @@ permissions:
 
 jobs:
   docs:
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
         with:
-          node-version: lts
+          runtime: node@lts
           cache: true
 
       - name: Prepare
-        run: vp run dev:prepare
+        run: pnpm run dev:prepare
 
       - name: Lint (docs)
-        run: vp run lint:docs:fix
+        run: pnpm run lint:docs:fix
 
       - name: Typecheck (docs)
-        run: vp run typecheck:docs
+        run: pnpm run typecheck:docs
 
       - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4

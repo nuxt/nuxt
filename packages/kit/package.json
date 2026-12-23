@@ -1,72 +1,124 @@
 {
   "name": "@nuxt/kit",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
     "directory": "packages/kit"
   },
-  "homepage": "https://nuxt.com/docs/4.x/api/kit",
+  "homepage": "https://nuxt.com/docs/5.x/api/kit",
   "description": "Toolkit for authoring modules and interacting with Nuxt",
   "license": "MIT",
   "type": "module",
   "types": "./src/index.ts",
+  "typesVersions": {
+    "*": {
+      "internal": [
+        "./dist/internal/index.d.mts"
+      ]
+    }
+  },
   "exports": {
     ".": "./src/index.ts",
+    "./internal": "./src/internal/index.ts",
     "./package.json": "./package.json"
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "prepack": "tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown"
   },
   "dependencies": {
-    "c12": "catalog:build",
     "consola": "catalog:build",
     "defu": "catalog:build",
     "destr": "catalog:build",
     "errx": "catalog:build",
     "exsolve": "catalog:build",
     "ignore": "catalog:build",
-    "jiti": "catalog:build",
     "klona": "catalog:build",
-    "mlly": "catalog:build",
+    "microdiff": "catalog:build",
     "nostics": "catalog:build",
-    "nypm": "catalog:build",
-    "ohash": "catalog:build",
+    "package-manager-detector": "catalog:build",
     "pathe": "catalog:build",
-    "pkg-types": "catalog:build",
     "rc9": "catalog:build",
+    "rou3": "catalog:build",
     "scule": "catalog:build",
     "std-env": "catalog:build",
+    "tinyexec": "catalog:build",
     "tinyglobby": "catalog:build",
-    "ufo": "catalog:build",
     "unctx": "catalog:build",
-    "untyped": "catalog:build",
+    "unrouting": "catalog:build",
     "verkit": "catalog:build"
+  },
+  "peerDependencies": {
+    "@nuxt/schema": "^3.0.0 || ^4.0.0 || ^5.0.0-0",
+    "confbox": ">=0.1.0",
+    "dotenv": "*",
+    "giget": ">=3.1.0",
+    "jiti": "^2.0.0",
+    "mlly": "^1.2.0",
+    "oxc-parser": ">=0.56.0",
+    "rolldown": ">=1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nuxt/schema": {
+      "optional": true
+    },
+    "confbox": {
+      "optional": true
+    },
+    "dotenv": {
+      "optional": true
+    },
+    "giget": {
+      "optional": true
+    },
+    "jiti": {
+      "optional": true
+    },
+    "mlly": {
+      "optional": true
+    },
+    "oxc-parser": {
+      "optional": true
+    },
+    "rolldown": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",
+    "c12": "catalog:build",
+    "chokidar": "catalog:build",
+    "confbox": "catalog:build",
+    "dotenv": "catalog:build",
+    "giget": "catalog:build",
     "hookable": "catalog:app-runtime",
-    "nitro": "catalog:nitro-runtime",
-    "nitropack": "catalog:dev",
+    "jiti": "catalog:build",
+    "mlly": "catalog:build",
+    "oxc-parser": "catalog:build",
+    "pkg-types": "catalog:build",
+    "radix3": "1.1.2",
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
-    "unimport": "catalog:build",
     "vite": "catalog:vite",
-    "vitest": "catalog:dev",
-    "webpack": "catalog:webpack"
+    "vitest": "catalog:dev"
   },
   "engines": {
-    "node": ">=18.12.0"
+    "node": "^20.19.0 || >=22.12.0"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
+      "./internal": "./dist/internal/index.mjs",
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.mts"
+  },
+  "inlinedDependencies": {
+    "c12": "4.0.0-rc.4",
+    "pkg-types": "2.4.0"
   }
 }

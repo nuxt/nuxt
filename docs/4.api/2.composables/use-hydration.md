@@ -15,7 +15,7 @@ This is an advanced composable, primarily designed for use within plugins, mostl
 ::
 
 ::note
-`useHydration` is designed to **ensure state synchronization and restoration during SSR**. If you need to create a globally reactive state that is SSR-friendly in Nuxt, [`useState`](/docs/4.x/api/composables/use-state) is the recommended choice.
+`useHydration` is designed to **ensure state synchronization and restoration during SSR**. If you need to create a globally reactive state that is SSR-friendly in Nuxt, [`useState`](/docs/api/composables/use-state) is the recommended choice.
 ::
 
 ## Usage
@@ -67,7 +67,7 @@ export function useHydration<T> (key: string, get: () => T, set: (value: T) => v
 | --- | --- | --- |
 | `key` | `string` | A unique key that identifies the data in your Nuxt application. |
 | `get` | `() => T` | A function executed **only on the server** (called when SSR rendering is done) to set the initial value. |
-| `set` | `(value: T) => void` | A function executed **only on the client** (called when initial Vue instance is created) to receive the data. |
+| `set` | `(value: T) => void` | A function executed **only on the client** (called when the app is created, or immediately when registered later during hydration) to receive the data. |
 
 ## Return Values
 

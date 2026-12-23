@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import type { NuxtConfig } from '@nuxt/schema'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { findWorkspaceDir } from 'pkg-types'
 
@@ -15,15 +16,19 @@ describe('loadNuxt', () => {
       [
         "<rootDir>/shared/utils",
         "<rootDir>/shared/types",
+        "<rootDir>/server/utils",
         "<rootDir>/server/types",
         "<rootDir>/extends/bar/shared/utils",
         "<rootDir>/extends/bar/shared/types",
+        "<rootDir>/extends/bar/server/utils",
         "<rootDir>/extends/bar/server/types",
         "<rootDir>/layers/bar/shared/utils",
         "<rootDir>/layers/bar/shared/types",
+        "<rootDir>/layers/bar/server/utils",
         "<rootDir>/layers/bar/server/types",
         "<rootDir>/extends/node_modules/foo/shared/utils",
         "<rootDir>/extends/node_modules/foo/shared/types",
+        "<rootDir>/extends/node_modules/foo/server/utils",
         "<rootDir>/extends/node_modules/foo/server/types",
       ]
     `)
@@ -40,11 +45,17 @@ describe('loadNuxt', () => {
     expect(normalized).not.toContain('<rootDir>/server/types')
   })
 
-  it('does not register server type directories when nitro auto-imports are opted out', async () => {
-    const importDirs = await getNitroImportDirs({ experimental: { nitroAutoImports: false } })
-    // `nitro.imports` is disabled entirely, so no directories (incl. `server/types`) are scanned
-    expect(normalizePaths(importDirs)).not.toContain('<rootDir>/server/types')
-    expect(importDirs).toHaveLength(0)
+  it('scans subdirectories of server utils with `nitroLegacy.imports`', async () => {
+    const dirs = normalizePaths(await getNitroImportDirs({ nitroLegacy: { imports: true } }))
+    expect(dirs).toContain('<rootDir>/server/utils/**/*')
+    expect(dirs).toContain('<rootDir>/layers/bar/server/utils/**/*')
+    expect(dirs).not.toContain('<rootDir>/server/utils')
+  })
+
+  it('still registers server type directories when nitro compat auto-imports are opted out', async () => {
+    const { dirs, presets } = await getNitroImports({ experimental: { nitroAutoImports: false } })
+    expect(normalizePaths(dirs)).toContain('<rootDir>/server/types')
+    expect(presets).toHaveLength(0)
   })
 })
 
@@ -57,39 +68,60 @@ function normalizePaths (arr: unknown[]) {
 }
 
 async function getNitroImportDirs (overrides?: NuxtConfig) {
-  const importDirs: unknown[] = []
-  const nuxt = await loadNuxt({
-    cwd: fixtureDir,
-    ready: true,
-    overrides: {
-      ...overrides,
-      hooks: {
-        'nitro:config' (config) {
-          if (config.imports) {
-            importDirs.push(...config.imports.dirs || [])
-          }
+  const { dirs } = await getNitroImports(overrides)
+  return dirs
+}
+
+async function getNitroImports (overrides?: NuxtConfig) {
+  const dirs: unknown[] = []
+  const presets: unknown[] = []
+  const logs = captureConsole()
+  try {
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        ...overrides,
+        experimental: { ...overrides?.experimental, clientFallback: false },
+        hooks: {
+          'nitro:config' (config) {
+            if (config.imports) {
+              dirs.push(...config.imports.dirs || [])
+              presets.push(...config.imports.presets || [])
+            }
+          },
         },
       },
-    },
-  })
-  await nuxt.close()
-  return importDirs
+    })
+    await nuxt.close()
+  } finally {
+    logs.restore()
+  }
+  logs.expectNoLogs()
+  return { dirs, presets }
 }
 
 async function getAppImportDirs (overrides?: NuxtConfig) {
   let composablesDirs: unknown[] = []
-  const nuxt = await loadNuxt({
-    cwd: fixtureDir,
-    ready: true,
-    overrides: {
-      ...overrides,
-      hooks: {
-        'imports:dirs' (dirs) {
-          composablesDirs = [...dirs]
+  const logs = captureConsole()
+  try {
+    const nuxt = await loadNuxt({
+      cwd: fixtureDir,
+      ready: true,
+      overrides: {
+        ...overrides,
+        experimental: { ...overrides?.experimental, clientFallback: false },
+        hooks: {
+          'imports:dirs' (dirs) {
+            composablesDirs = [...dirs]
+          },
         },
       },
-    },
-  })
-  await nuxt.close()
+    })
+    await nuxt.close()
+  } finally {
+    logs.restore()
+  }
+  logs.expectNoLogs()
   return composablesDirs
 }

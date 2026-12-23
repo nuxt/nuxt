@@ -1,28 +1,28 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { joinURL } from 'ufo'
-import type { NitroRouteRules } from 'nitro/types'
 
 import { defineNuxtPlugin } from '#app/nuxt'
 import type { ObjectPlugin, Plugin } from '#app/nuxt'
 import { prerenderRoutes } from '#app/composables/ssr'
+import { getRouteRules } from '#app/composables/manifest'
 import _routes from '#build/routes'
 import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { crawlLinks } from '#build/nuxt.config.mjs'
-import _routeRulesMatcher from '#build/route-rules.mjs'
-
-const routeRulesMatcher = _routeRulesMatcher as (path: string) => NitroRouteRules
 
 let routes: string[]
 
-const plugin: Plugin & ObjectPlugin = defineNuxtPlugin(async () => {
-  if (!import.meta.server || !import.meta.prerender || hashMode) {
-    return
-  }
-  if (routes && !routes.length) { return }
+const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
+  name: 'nuxt:prerender',
+  async setup () {
+    if (!import.meta.server || !import.meta.prerender || hashMode) {
+      return
+    }
+    if (routes && !routes.length) { return }
 
-  routes ||= Array.from(processRoutes(await routerOptions.routes?.(_routes) ?? _routes))
-  const batch = routes.splice(0, 10)
-  prerenderRoutes(batch)
+    routes ||= Array.from(processRoutes(await routerOptions.routes?.(_routes) ?? _routes))
+    const batch = routes.splice(0, 10)
+    prerenderRoutes(batch)
+  },
 })
 
 export default plugin
@@ -32,7 +32,7 @@ export default plugin
 const OPTIONAL_PARAM_RE = /^\/?:.*(?:\?|\(\.\*\)\*)$/
 
 function shouldPrerender (path: string) {
-  return crawlLinks || !!routeRulesMatcher(path).prerender
+  return crawlLinks || !!getRouteRules({ path }).prerender
 }
 
 function processRoutes (routes: readonly RouteRecordRaw[], currentPath = '/', routesToPrerender = new Set<string>()) {

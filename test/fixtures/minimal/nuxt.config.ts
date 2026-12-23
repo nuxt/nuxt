@@ -1,4 +1,11 @@
 export default defineNuxtConfig({
+  $env: {
+    'vite-server': {
+      buildDir: '.nuxt-vite-server',
+      server: { builder: 'vite' },
+      nitro: { output: { dir: '.output-vite-server' } },
+    },
+  },
   $production: {
     vite: {
       $client: {
@@ -19,9 +26,6 @@ export default defineNuxtConfig({
   compatibilityDate: 'latest',
   nitro: {
     minify: true,
-  },
-  typescript: {
-    typeCheck: 'build',
   },
   // The bundle-size test runs under vitest, so `nuxt build` would otherwise
   // inherit `test: true` and skip production-only stripping (e.g. diagnostics

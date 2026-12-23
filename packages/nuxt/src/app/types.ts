@@ -1,16 +1,31 @@
 /**
- * Minimal server-compatible types for the parts of `nuxt/app` types that are needed in
- * `@nuxt/nitro-server` and `@nuxt/schema`.
+ * Minimal server-compatible types for the parts of `nuxt/app` types that a server builder
+ * needs.
  */
 import type { SerializableHead } from '@unhead/vue'
 import type { UseHeadInput, VueHeadClient } from '@unhead/vue/types'
 import type { SSRHeadPayload } from '@unhead/vue/server'
 import type { SSRContext, createRenderer } from 'vue-bundle-renderer/runtime'
-import type { H3Event, HTTPError } from '@nuxt/nitro-server/h3'
-import type { Hookable } from 'hookable'
-import type { RuntimeConfig } from 'nuxt/schema'
+import type { NuxtHookRegistry, NuxtRequestEvent, RuntimeConfig } from '@nuxt/schema'
+import type { VNode } from 'vue'
+
+export type { NuxtLinkOptions } from '@nuxt/schema'
+export type { Serialize } from './types/serialize.js'
+export type { AnyFetchPath, AnyHTTPMethod, DynamicParam, Endpoint, HTTPMethod, TypedFetchErrorBody, TypedFetchMethods, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResponseBody, TypedFetchResponseHeaders, ValidFetchInput, WildcardParam } from 'fetchdts'
 
 type HookResult = Promise<void> | void
+
+/** A log recorded during server rendering and replayed in the browser by `dev:ssr-logs`. */
+export interface DevServerLog {
+  level: number
+  type: string
+  tag: string
+  args: any[]
+  date: Date
+  message?: string
+  additional?: string | string[]
+  [key: string]: unknown
+}
 
 export interface NuxtAppLiterals {
   [key: string]: string
@@ -30,48 +45,6 @@ export interface PluginMeta {
   order?: number
 }
 
-/**
- * Create a NuxtLink component with given options as defaults.
- *
- * Declared without reference to `vue-router` types so this leaf does not
- * force a (possibly duplicated) `vue-router` instance into consuming
- * programs; the fields mirror `RouterLinkProps['activeClass' |
- * 'exactActiveClass']` and `NuxtLinkProps['prefetch' | 'prefetchedClass' |
- * 'prefetchOn']` in `../components/nuxt-link.ts`.
- * @see https://nuxt.com/docs/4.x/api/components/nuxt-link
- */
-export interface NuxtLinkOptions {
-  /**
-   * The name of the component.
-   * @default "NuxtLink"
-   */
-  componentName?: string
-  /**
-   * A default `rel` attribute value applied on external links. Defaults to `"noopener noreferrer"`. Set it to `""` to disable.
-   */
-  externalRelAttribute?: string | null
-  /**
-   * An option to either add or remove trailing slashes in the `href`.
-   * If unset or not matching the valid values `append` or `remove`, it will be ignored.
-   */
-  trailingSlash?: 'append' | 'remove'
-  /** A class to apply to active links. */
-  activeClass?: string
-  /** A class to apply to exact active links. */
-  exactActiveClass?: string
-  /** A class to apply to links that have been prefetched. */
-  prefetchedClass?: string
-  /** When enabled will prefetch middleware, layouts and payloads of links in the viewport. */
-  prefetch?: boolean
-  /**
-   * Allows controlling default setting for when to prefetch links. By default, prefetch is triggered only on visibility.
-   */
-  prefetchOn?: Partial<{
-    visibility: boolean
-    interaction: boolean
-  }>
-}
-
 type AppRenderedContext = { ssrContext: NuxtSSRContext | undefined, renderResult: null | Awaited<ReturnType<ReturnType<typeof createRenderer>['renderToString']>> }
 
 /**
@@ -88,25 +61,58 @@ export interface NuxtServerRuntimeHooks {
  * The part of the runtime Nuxt app addressable from the server runtime
  * (`ssrContext.nuxt`). The full `NuxtApp` in `./nuxt.ts` is assignable to
  * this shape; `hooks` is deliberately narrowed to the members the server
- * runtime calls, as `Hookable` instantiations over different hook maps are
+ * runtime calls, as hook registries over different hook maps are
  * not mutually assignable.
  */
 export interface NuxtServerApp {
-  hooks: Pick<Hookable<NuxtServerRuntimeHooks>, 'hook' | 'callHook'>
+  hooks: Pick<NuxtHookRegistry<NuxtServerRuntimeHooks>, 'hook' | 'callHook'>
   payload: NuxtPayload
   ssrContext?: NuxtSSRContext
   [key: string]: unknown
+  /** @internal */
+  _cookieWriters?: Set<() => void>
 }
 
 /**
- * Type-only declaration of the `NuxtError` class in
- * `./composables/error.ts`, which remains the canonical exported value (and
- * the `NuxtError` type exported from `nuxt/app` / `#app`).
+ * Type-only declaration of the `NuxtError` class in `./error.ts`, which
+ * remains the canonical exported value (and the `NuxtError` type exported
+ * from `nuxt/app` / `#app` and from `nuxt/server`).
+ *
+ * The members are declared here rather than inherited from h3's `HTTPError`,
+ * but must stay structurally compatible with it: that is what h3 and Nitro read
+ * off errors thrown during SSR.
  */
-export interface NuxtError<DataT = unknown> extends HTTPError<DataT> {
+export interface NuxtError<DataT = unknown> extends Error {
   readonly __nuxt_error: true
   readonly fatal: boolean
+  /** HTTP status code in range [100...599] */
+  readonly status: number
+  /** HTTP status text (reason phrase) */
+  readonly statusText: string | undefined
+  /** Additional HTTP headers to be sent with the error response. */
+  readonly headers: Headers | undefined
+  /** Additional data attached to the error JSON body under `data`. */
+  readonly data: DataT | undefined
+  /** Additional top-level properties to attach to the error JSON body. */
+  readonly body: Record<string, unknown> | undefined
+  /** Whether the error was not handled by the application. */
+  readonly unhandled: boolean | undefined
+  readonly cause: unknown
+  /** @deprecated use `status` */
+  readonly statusCode: number
+  /** @deprecated use `statusText` */
+  readonly statusMessage: string | undefined
+  toJSON (): NuxtErrorJSON
 }
+
+/** JSON body serialized from a {@link NuxtError} when it is sent as an HTTP response. */
+export type NuxtErrorJSON = {
+  status: number
+  statusText?: string
+  message: string
+  unhandled?: boolean
+  data?: unknown
+} & Record<string, unknown>
 
 /**
  * Serialized form of an error's `cause` chain, attached to the error page
@@ -136,12 +142,26 @@ export interface NuxtPayload {
    * @internal
    */
   prefetchLinks?: Array<Record<string, string | boolean>>
+  /**
+   * The build that rendered an extracted `_payload.json`.
+   * @internal
+   */
+  buildId?: string
+  /**
+   * Marker nonces of each islands v2 island in the HTML, by island key.
+   * Hydration trusts no other nonces.
+   * This stays in the inline payload, the only part always from the render of the HTML.
+   *
+   * @remarks `0` marks an island whose HTML holds no marker
+   * @internal
+   */
+  islandNonces?: Record<string, { nonce: string, nonces?: string[] } | 0>
   [key: string]: unknown
 }
 
 export interface NuxtSSRContext extends SSRContext {
   url: string
-  event: H3Event
+  event: NuxtRequestEvent
   runtimeConfig: RuntimeConfig
   noSSR: boolean
   /** whether we are rendering an SSR error */
@@ -156,7 +176,15 @@ export interface NuxtSSRContext extends SSRContext {
   /** @internal */
   ['~renderResponse']?: Response
   /** @internal */
+  ['~headersSent']?: boolean
+  /** The pending async setup of the pages and layouts a streamed response holds its head for. @internal */
+  ['~renderCheckpoints']?: Set<Promise<void>>
+  /** The app markup as rendered chunks, wrapped in the app root tags. @internal */
+  ['~htmlChunks']?: string[]
+  /** @internal */
   ['~payloadReducers']: Record<string, (data: any) => any>
+  /** Report an error that is kept out of the response to the server runtime. @internal */
+  ['~captureError']?: (error: unknown) => void
   /** @internal */
   ['~sharedPrerenderCache']?: {
     get<T = unknown> (key: string): Promise<T> | undefined
@@ -168,10 +196,55 @@ export interface NuxtSSRContext extends SSRContext {
   ['~lazyHydratedModules']?: Set<string>
   /** @internal */
   ['~neverHydratedModules']?: Set<string>
+  /** Per-request CSP nonce generated for an uncached SSR render. @internal */
+  ['~cspNonce']?: string
+  /** @internal */
+  ['~islandClientRuntime']?: boolean
+  /** @internal */
+  ['~renderIsland']?: (input: NuxtIslandRequestInput) => Promise<NuxtIslandResponse | { raw: Response }>
+  /**
+   * State of the islands v2 render in progress, set by the island handler.
+   *
+   * @internal
+   */
+  islands?: IslandRenderState
+}
+
+/**
+ * Marker prefixes of one render, such as `i:c:NONCE`. Each render creates a random nonce.
+ * A comment only counts as a marker when its prefix holds a nonce the client accepts.
+ */
+export interface MarkerSet {
+  nonce: string
+  component: string
+  componentEnd: string
+  teleport: string
+  slot: string
+  slotEnd: string
+  slotCall: string
+  slotCallEnd: string
+}
+
+export interface IslandRenderState {
+  markers: MarkerSet
+  /**
+   * Nonces of the nested islands this render includes.
+   */
+  nested: Set<string>
+  /**
+   * Client path of each chunk the `v-load-client` components of this render load, by chunk ref.
+   * A remote host imports them from there.
+   */
+  chunks: Record<string, string>
+  /**
+   * VNode of the island component itself.
+   */
+  root?: VNode
 }
 
 export interface NuxtIslandSlotResponse {
   props: Array<unknown>
+  scopeId?: string
   fallback?: string
 }
 
@@ -192,9 +265,31 @@ export interface NuxtIslandContext {
   components: Record<string, Omit<NuxtIslandClientResponse, 'html'>>
 }
 
+/** @internal */
+export interface NuxtIslandRequestInput {
+  name: string
+  id?: string
+  /** Props serialized exactly as `serializeIslandProps` outputs them. */
+  serializedProps?: string
+  context?: Record<string, any>
+}
+
 export interface NuxtIslandResponse {
   id?: string
   html: string
+  /**
+   * Nonce of the islands v2 markers in `html`.
+   */
+  nonce?: string
+  /**
+   * Nonces of nested islands whose markers `html` includes, besides `nonce`.
+   */
+  nonces?: string[]
+  /**
+   * Client path of each chunk the islands v2 `v-load-client` components load, by chunk ref.
+   * Paths are relative to the app base URL. Only an app with `remoteIsland` enabled sends it.
+   */
+  chunks?: Record<string, string>
   head: SerializableHead
   props?: Record<string, Record<string, any>>
   components?: Record<string, NuxtIslandClientResponse>
@@ -208,6 +303,14 @@ export interface NuxtRenderHTMLContext {
   bodyPrepend: string[]
   body: string[]
   bodyAppend: string[]
+}
+
+/**
+ * Context passed to the `render:document` hook, fired once the `render:html` hooks have run
+ * for a document that is not streamed. Replace `html` to change the document.
+ */
+export interface NuxtRenderDocumentContext {
+  html: string
 }
 
 /**

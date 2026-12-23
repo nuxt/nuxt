@@ -1,11 +1,12 @@
 import { cloneVNode, createCommentVNode, createElementBlock, defineComponent, getCurrentInstance, h, onMounted, provide, shallowRef } from 'vue'
-import type { Component, ComponentInternalInstance, ComponentOptions, DefineSetupFnComponent, InjectionKey, RendererNode, SlotsType, VNode } from 'vue'
+import type { Component, ComponentInternalInstance, ComponentOptions, DefineSetupFnComponent, FunctionalComponent, InjectionKey, RendererNode, Slot, SlotsType, VNode } from 'vue'
 import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '../nuxt'
+import { renderDiagnostics } from '../diagnostics/render'
 import ServerPlaceholder from './server-placeholder'
-import { elToStaticVNode, sanitizeTag } from './utils'
+import { elToStaticVNode, isVaporSlot, sanitizeTag } from './utils'
 
-import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
+import { clientNodePlaceholder, vapor } from '#build/nuxt.config.mjs'
 
 export const clientOnlySymbol: InjectionKey<boolean> = Symbol.for('nuxt:client-only')
 
@@ -21,6 +22,14 @@ function createPlaceholder (el?: RendererNode | null) {
   }
   return clientNodePlaceholder ? createCommentVNode('placeholder') : h('div')
 }
+
+// Reuse the placeholder already rendered: a new static vnode would not carry the element in production.
+function renderPlaceholder (instance: ComponentInternalInstance) {
+  return instance.isMounted ? instance.subTree : createPlaceholder(instance.vnode.el)
+}
+
+const SlotRenderer: FunctionalComponent<{ slot: Slot }> = props => props.slot({})
+SlotRenderer.props = ['slot']
 
 interface ClientOnlyProps {
   fallback?: string
@@ -62,13 +71,16 @@ const ClientOnly = defineComponent({
     return () => {
       if (mounted.value) {
         const vnodes = slots.default?.()
-        if (vnodes && vnodes.length === 1) {
+        if (vnodes && vnodes.length === 1 && !(vapor && isVaporSlot(slots.default))) {
           return [cloneVNode(vnodes[0]!, attrs)]
+        }
+        if (import.meta.dev && vapor && isVaporSlot(slots.default) && attrs && Object.keys(attrs).length > 0) {
+          renderDiagnostics.NUXT_E4021()
         }
         return vnodes
       }
       const slot = slots.fallback || slots.placeholder
-      if (slot) { return h(slot) }
+      if (slot) { return h(SlotRenderer, { slot }) }
       const fallbackStr = props.fallback || props.placeholder || ''
       const fallbackTag = sanitizeTag(props.fallbackTag || props.placeholderTag, 'span')
       return createElementBlock(fallbackTag, attrs, fallbackStr)
@@ -100,7 +112,7 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
           ? cloneVNode(res)
           : h(res)
       }
-      return createPlaceholder(ctx._.vnode.el)
+      return renderPlaceholder(ctx._)
     }
   } else {
     // handle runtime-compiler template
@@ -115,6 +127,8 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     const nuxtApp = useNuxtApp()
     const mounted$ = shallowRef(nuxtApp.isHydrating === false)
     const instance = getCurrentInstance()!
+    instance._nuxtClientOnly = true
+    provide(clientOnlySymbol, true)
 
     if (nuxtApp.isHydrating) {
       const attrs = { ...instance.attrs }
@@ -150,7 +164,7 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
               ? cloneVNode(res)
               : h(res)
           }
-          return createPlaceholder(instance?.vnode.el)
+          return renderPlaceholder(instance)
         }
       })
     } else {
@@ -164,7 +178,7 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
               ? cloneVNode(res, attrs)
               : h(res, attrs)
           }
-          return createPlaceholder(instance?.vnode.el)
+          return renderPlaceholder(instance)
         }
       }
       return Object.assign(setupState, { mounted$ })

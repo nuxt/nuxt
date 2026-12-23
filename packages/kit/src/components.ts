@@ -1,10 +1,10 @@
 import { kebabCase, pascalCase } from 'scule'
 import type { Component, ComponentsDir } from '@nuxt/schema'
-import { resolveModuleExportNames } from 'mlly'
 
 import { useNuxt } from './context.ts'
 import { componentDiagnostics } from './diagnostics/components.ts'
 import { resolvePath } from './resolve.ts'
+import { resolveModuleExportNames } from './internal/exports.ts'
 import { MODE_RE } from './utils.ts'
 
 /**
@@ -12,7 +12,6 @@ import { MODE_RE } from './utils.ts'
  */
 export function addComponentsDir (dir: ComponentsDir, opts: { prepend?: boolean } = {}): void {
   const nuxt = useNuxt()
-  nuxt.options.components ||= []
   dir.priority ||= 0
   nuxt.hook('components:dirs', (dirs) => { dirs[opts.prepend ? 'unshift' : 'push'](dir) })
 }
@@ -49,7 +48,6 @@ export function addComponent (opts: AddComponentOptions): void {
 
 function addComponents (addedComponents: Component[]) {
   const nuxt = useNuxt()
-  nuxt.options.components ||= []
 
   nuxt.hook('components:extend', (components: Component[]) => {
     for (const component of addedComponents) {
@@ -81,7 +79,6 @@ function normalizeComponent (opts: AddComponentOptions) {
     opts.mode = mode as 'all' | 'client' | 'server'
   }
 
-  // Apply defaults
   const component: Component = {
     export: opts.export || 'default',
     chunkName: 'components/' + kebabCase(opts.name),

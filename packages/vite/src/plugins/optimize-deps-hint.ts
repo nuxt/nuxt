@@ -1,8 +1,10 @@
 import { relative } from 'pathe'
 import type { Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
-import { bundlerDiagnostics, logger } from '@nuxt/kit'
+import { logger } from '@nuxt/kit'
+import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import { colorize } from 'consola/utils'
+import { link } from 'clickable-path'
 
 export function formatIncludeSnippet (deps: string[], cjsDeps?: Set<string>): string {
   if (!deps.length) { return '[]' }
@@ -50,7 +52,7 @@ export function formatDepLines (deps: string[], importers?: Map<string, string>,
   return lines.join('\n')
 }
 
-export function formatStaleDepsHint (userStale: string[], moduleStale: string[]): string {
+function formatStaleDepsHint (userStale: string[], moduleStale: string[]): string {
   const lines: string[] = []
   for (const d of userStale) { lines.push(`  ${colorize('cyan', d)}`) }
   for (const d of moduleStale) { lines.push(`  ${colorize('cyan', d)} ${colorize('gray', '(from a Nuxt module)')}`) }
@@ -97,7 +99,7 @@ export function OptimizeDepsHintPlugin (nuxt: Nuxt): Plugin {
         const relativeImporters = new Map<string, string>()
         for (const dep of newDeps) {
           const imp = importerOf.get(dep)
-          if (imp) { relativeImporters.set(dep, './' + relative(rootDir, imp)) }
+          if (imp) { relativeImporters.set(dep, link(imp, { cwd: rootDir, formatter: absolute => './' + relative(rootDir, absolute) })) }
           importerOf.delete(dep)
         }
 

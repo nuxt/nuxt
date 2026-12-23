@@ -3,7 +3,7 @@
  * https://github.com/vuejs/vue/blob/dev/src/server/webpack-plugin/util.js
  */
 
-import { bundlerDiagnostics, configDiagnostics } from '@nuxt/kit'
+import { bundlerDiagnostics, configDiagnostics } from '@nuxt/kit/internal'
 import type { Compiler } from 'webpack'
 
 export const validate = (compiler: Compiler) => {
@@ -16,11 +16,9 @@ export const validate = (compiler: Compiler) => {
   }
 }
 
-const isJSRegExp = /\.[cm]?js(\?[^.]+)?$/
+const isJSRegExp = /\.[cm]?js(?:\?[^.]+)?$/
 
 export const isJS = (file: string) => isJSRegExp.test(file)
-
-export const extractQueryPartJS = (file: string) => isJSRegExp.exec(file)?.[1]
 
 const isCSSRegExp = /\.css(?:\?[^.]+)?$/
 

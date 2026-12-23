@@ -1,12 +1,16 @@
+import { existsSync } from 'node:fs'
 import { readdir } from 'node:fs/promises'
 import { basename, dirname, extname, join, relative } from 'pathe'
 import { glob } from 'tinyglobby'
 import { kebabCase, pascalCase, splitByCase } from 'scule'
-import { componentDiagnostics, isIgnored, useNuxt } from '@nuxt/kit'
+import { isIgnored, useNuxt } from '@nuxt/kit'
+import { componentDiagnostics } from '@nuxt/kit/internal'
 import { withTrailingSlash } from 'ufo'
 
 import { QUOTE_RE, resolveComponentNameSegments } from '../core/utils/index.ts'
-import { resolveToAlias } from '../utils.ts'
+import { linkToAlias, resolveToAlias } from '../utils.ts'
+import { reportScanProblem } from '../core/scan-problems.ts'
+import type { ScanReporter } from '../core/scan-problems.ts'
 import type { Component, ComponentsDir } from 'nuxt/schema'
 
 const ISLAND_RE = /\.island(?:\.global)?$/
@@ -18,9 +22,10 @@ const MODE_REPLACEMENT_RE = /(?:\.(?:client|server))?(?:\.global|\.island)*$/
  * and return a unique list of components
  * @param dirs all folders where components are defined
  * @param srcDir src path of your app
+ * @param report records the problems found while scanning
  * @returns {Promise} Component found promise
  */
-export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Promise<Component[]> {
+export async function scanComponents (dirs: ComponentsDir[], srcDir: string, report: ScanReporter = reportScanProblem): Promise<Component[]> {
   // All scanned components
   const components: Component[] = []
 
@@ -33,15 +38,31 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
   // All scanned paths
   const scannedPaths: string[] = []
 
-  for (const dir of dirs) {
+  const dirFilesList = await Promise.all(dirs.map(dir =>
+    existsSync(dir.path)
+      ? glob(dir.pattern!, { cwd: dir.path, ignore: dir.ignore }).then(files => files.sort())
+      : Promise.resolve([] as string[]),
+  ))
+  const siblingsCache = new Map<string, Promise<Set<string>>>()
+  const getSiblings = (parentDir: string) => {
+    let cached = siblingsCache.get(parentDir)
+    if (!cached) {
+      cached = readdir(parentDir).then(entries => new Set(entries), () => new Set<string>())
+      siblingsCache.set(parentDir, cached)
+    }
+    return cached
+  }
+
+  for (let i = 0; i < dirs.length; i++) {
+    const dir = dirs[i]!
     // A map from resolved path to component name (used for making duplicate warning message)
     const resolvedNames = new Map<string, string>()
 
-    const files = (await glob(dir.pattern!, { cwd: dir.path, ignore: dir.ignore })).sort()
+    const files = dirFilesList[i]!
 
     // Check if the directory exists (globby will otherwise read it case insensitively on MacOS)
     if (files.length) {
-      const siblings = new Set(await readdir(dirname(dir.path)).catch(() => [] as string[]))
+      const siblings = await getSiblings(dirname(dir.path))
       const directory = basename(dir.path)
       if (!siblings.has(directory)) {
         const directoryLowerCase = directory.toLowerCase()
@@ -50,7 +71,7 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
             const nuxt = useNuxt()
             const original = resolveToAlias(dir.path, nuxt)
             const corrected = resolveToAlias(join(dirname(dir.path), sibling), nuxt)
-            componentDiagnostics.NUXT_B3008({ scannedPath: corrected, expectedPath: original })
+            report(`NUXT_B3008\0${dir.path}\0${sibling}`, [], () => componentDiagnostics.NUXT_B3008({ scannedPath: corrected, expectedPath: original }))
             break
           }
         }
@@ -102,11 +123,11 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
       const pascalName = pascalCase(componentNameSegments)
 
       if (LAZY_COMPONENT_NAME_REGEX.test(pascalName)) {
-        componentDiagnostics.NUXT_B3009({ component: pascalName, filePath })
+        report(`NUXT_B3009\0${filePath}`, [filePath], () => componentDiagnostics.NUXT_B3009({ component: pascalName, filePath: linkToAlias(filePath) }))
       }
 
       if (resolvedNames.has(pascalName + suffix) || resolvedNames.has(pascalName)) {
-        warnAboutDuplicateComponent(pascalName, filePath, resolvedNames.get(pascalName) || resolvedNames.get(pascalName + suffix)!)
+        warnAboutDuplicateComponent(report, pascalName, filePath, resolvedNames.get(pascalName) || resolvedNames.get(pascalName + suffix)!)
         continue
       }
       resolvedNames.set(pascalName + suffix, filePath)
@@ -142,7 +163,7 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
 
       // Ignore files like `~/components/index.vue` which end up not having a name at all
       if (!pascalName) {
-        componentDiagnostics.NUXT_B3010({ filePath: resolveToAlias(filePath) })
+        report(`NUXT_B3010\0${filePath}`, [filePath], () => componentDiagnostics.NUXT_B3010({ filePath: linkToAlias(filePath) }))
         continue
       }
 
@@ -161,7 +182,7 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
         }
         // Warn if a user-defined (or prioritized) component conflicts with a previously scanned component
         if (newPriority > 0 && newPriority === existingPriority) {
-          warnAboutDuplicateComponent(pascalName, filePath, existingComponent.filePath)
+          warnAboutDuplicateComponent(report, pascalName, filePath, existingComponent.filePath)
         }
 
         continue
@@ -181,8 +202,8 @@ export async function scanComponents (dirs: ComponentsDir[], srcDir: string): Pr
   return components
 }
 
-function warnAboutDuplicateComponent (componentName: string, filePath: string, duplicatePath: string) {
-  componentDiagnostics.NUXT_B3011({ component: componentName, filePath, duplicatePath })
+function warnAboutDuplicateComponent (report: ScanReporter, componentName: string, filePath: string, duplicatePath: string) {
+  report(`NUXT_B3011\0${componentName}\0${filePath}\0${duplicatePath}`, [filePath, duplicatePath], () => componentDiagnostics.NUXT_B3011({ component: componentName, filePath: linkToAlias(filePath), duplicatePath: linkToAlias(duplicatePath) }))
 }
 
 const LAZY_COMPONENT_NAME_REGEX = /^Lazy(?=[A-Z])/
