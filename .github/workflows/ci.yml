@@ -928,7 +928,7 @@ jobs:
           npm-tag: ${{ github.ref == 'refs/heads/main' && '5x' || (github.ref == 'refs/heads/4.x' && '4x' || 'latest') }}
 
   release-pkg-pr-new:
-    if: github.repository_owner == 'nuxt'
+    if: github.repository_owner == 'nuxt' && github.event_name != 'merge_group'
     needs: changes
     runs-on: ubuntu-26.04-arm
     timeout-minutes: 20

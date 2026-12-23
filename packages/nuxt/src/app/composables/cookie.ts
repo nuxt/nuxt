@@ -10,16 +10,16 @@ import { stateDiagnostics } from '../diagnostics/state'
 
 import { cookieStore } from '#build/nuxt.config.mjs'
 
-export interface CookieSerializer<T = any> {
-  decode: (value: string | null | undefined) => T
-  /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
-  encode: (value: T) => string
-}
-
 type _CookieOptions = Omit<CookieSerializeOptions, 'encode'>
 
 export interface CookieOptions<T = any> extends _CookieOptions {
-  serializer?: 'string' | 'json' | CookieSerializer<T>
+  /**
+   * How values are stored: `'string'` as URI-encoded strings, `'json'` as URI-encoded JSON.
+   * `encode` and `decode` each replace their half of it.
+   *
+   * @default 'string'
+   */
+  serializer?: 'string' | 'json'
   decode?: (value: string | null | undefined) => T
   /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
   encode?: (value: T) => string
@@ -77,12 +77,17 @@ function decodeURIComponentSafe (value: string) {
   }
 }
 
-const stringCookieSerializer: CookieSerializer<any> = {
+interface CookieCodec {
+  decode: CookieDecoder<any>
+  encode: CookieEncoder<any>
+}
+
+const stringCodec: CookieCodec = {
   decode: val => val ? decodeURIComponentSafe(val) : val,
   encode: val => encodeURIComponent(val),
 }
 
-const jsonCookieSerializer: CookieSerializer<any> = {
+const jsonCodec: CookieCodec = {
   decode: (val) => {
     if (!val) { return undefined }
     try {
@@ -94,33 +99,28 @@ const jsonCookieSerializer: CookieSerializer<any> = {
   encode: val => encodeURIComponent(JSON.stringify(val)),
 }
 
-function resolveSerializer (serializer?: 'string' | 'json' | CookieSerializer<any>): CookieSerializer<any> {
-  if (!serializer || serializer === 'string') { return stringCookieSerializer }
-  if (serializer === 'json') { return jsonCookieSerializer }
-  return serializer
-}
-
-function resolveCodec (defaults?: CookieMethodOptions, opts?: CookieMethodOptions): CookieSerializer<any> {
-  const base = resolveSerializer(opts?.serializer ?? defaults?.serializer)
-  const fallbackDecode = opts?.serializer !== undefined ? base.decode : (defaults?.decode ?? base.decode)
-  const fallbackEncode = opts?.serializer !== undefined ? base.encode : (defaults?.encode ?? base.encode)
+function resolveCodec (opts: CookieMethodOptions): CookieCodec {
+  const codec = opts.serializer === 'json' ? jsonCodec : stringCodec
   return {
-    decode: opts?.decode ?? fallbackDecode,
-    encode: opts?.encode ?? fallbackEncode,
+    decode: opts.decode ?? codec.decode,
+    encode: opts.encode ?? codec.encode,
   }
 }
 
 function mergeCookieOptions<T extends CookieMethodOptions> (defaults: T, opts?: T): T {
-  if (opts?.serializer !== undefined) {
-    const { decode: _decode, encode: _encode, ...restDefaults } = defaults
-    return { ...restDefaults, ...opts } as T
-  }
-  return { ...defaults, ...opts }
+  const codecDefaults = opts?.serializer ? undefined : defaults
+  return {
+    ...defaults,
+    ...opts,
+    serializer: opts?.serializer ?? defaults.serializer,
+    decode: opts?.decode ?? codecDefaults?.decode,
+    encode: opts?.encode ?? codecDefaults?.encode,
+  } as T
 }
 
 const baseCookieOptions = {
   path: '/',
-  ...stringCookieSerializer,
+  ...stringCodec,
 } satisfies CookieOptions<any>
 
 // we use globalThis to avoid crashes in web workers
@@ -147,6 +147,9 @@ type CookieMethodOptions<T = any> = Omit<CookieOptions<T>, 'expires'> & {
 type CookieInstance = {
   readonly options: Omit<CookieSerializeOptions, 'encode' | 'expires'> & { expires?: Date | (() => Date | undefined) }
   has (name: string): boolean
+  get (name: string, opts?: CookieMethodOptions): any
+  set (name: string, value: any, opts?: CookieMethodOptions): void
+  onChange (name: string, callback: (value: any) => void, opts?: CookieMethodOptions & { signal?: AbortSignal }): () => void
 }
 
 type CookieInstanceFor<T> = CookieInstance & {
@@ -171,35 +174,34 @@ type UseCookieOptionsWithoutInstance<T> = Omit<UseCookieOptions<T>, 'serializer'
 
 type CookieOptionsWithoutSerializer<T> = Omit<CookieMethodOptions<T>, 'serializer'>
 
+type SerializerFor<D> = 'json' | (unknown extends D ? never : [D] extends [CookieString] ? 'string' : never)
+
 type CookieOptionsWithoutCustomDecode<T, D> = Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & {
   decode?: CookieDecoder<NoInfer<D>>
-  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : (([D] extends [CookieString] ? 'string' : never) | 'json' | { decode: CookieDecoder<NoInfer<D>>, encode: CookieEncoder<NoInfer<T>> })
+  serializer?: SerializerFor<D>
 }
 
 type UseCookieOptionsWithoutCustomDecode<T, D> = Omit<UseCookieOptions<T>, 'serializer' | 'decode' | '$cookie'> & {
   decode?: CookieDecoder<NoInfer<D>>
-  serializer?: unknown extends D ? ('json' | CookieSerializer<any>) : (([D] extends [CookieString] ? 'string' : never) | 'json' | { decode: CookieDecoder<NoInfer<D>>, encode: CookieEncoder<NoInfer<T>> })
+  serializer?: SerializerFor<D>
 }
 
-type WithCustomSerializerWithDefault<T> =
-  | { decode: CookieDecoder<NoInfer<T>>, serializer?: 'string' | 'json' | CookieSerializer<any> }
-  | { serializer: 'json' | CookieSerializer<NoInfer<T>> }
+type WithDecode<T> =
+  | { decode: CookieDecoder<T>, serializer?: 'string' | 'json' }
+  | { serializer: 'json' }
 
-type WithCustomSerializer<T> =
-  | { decode: CookieDecoder<T>, serializer?: 'string' | 'json' | CookieSerializer<any> }
-  | { serializer: CookieSerializer<T> }
+type WithEncode<T> =
+  | { encode: CookieEncoder<T>, serializer?: 'string' | 'json' }
+  | { serializer: 'json' }
 
 /** A `useCookie` composable whose value type defaults to `D`, as returned by `createUseCookie`. */
 export interface UseCookie<D = CookieString, DefaultReadonly extends boolean = false, HasDefault extends boolean = false> {
-  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithCustomSerializerWithDefault<T> & { $cookie?: CookieInstance, readonly: true }): Readonly<CookieRef<T>>
-  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithCustomSerializerWithDefault<T> & { $cookie?: CookieInstance, readonly: false }): CookieRef<T>
-  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithCustomSerializerWithDefault<T> & { $cookie?: CookieInstance }): CookieRefResult<T, DefaultReadonly>
-  <T> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithCustomSerializer<T> & { default?: never, readonly: true }): Readonly<CookieRef<CookieReadValue<T, HasDefault>>>
-  <T> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithCustomSerializer<T> & { default?: never, readonly: false }): CookieRef<CookieReadValue<T, HasDefault>>
-  <T> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithCustomSerializer<T> & { default?: never }): CookieRefResult<CookieReadValue<T, HasDefault>, DefaultReadonly>
-  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & { serializer: 'json', default?: never, readonly: true }): Readonly<CookieRef<CookieReadValue<T, HasDefault>>>
-  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & { serializer: 'json', default?: never, readonly: false }): CookieRef<CookieReadValue<T, HasDefault>>
-  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & { serializer: 'json', default?: never }): CookieRefResult<CookieReadValue<T, HasDefault>, DefaultReadonly>
+  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithDecode<NoInfer<T>> & { $cookie?: CookieInstance, readonly: true }): Readonly<CookieRef<T>>
+  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithDecode<NoInfer<T>> & { $cookie?: CookieInstance, readonly: false }): CookieRef<T>
+  <T> (name: string, opts: UseCookieOptionsWithDefault<T> & WithDecode<NoInfer<T>> & { $cookie?: CookieInstance }): CookieRefResult<T, DefaultReadonly>
+  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithDecode<T> & { default?: never, readonly: true }): Readonly<CookieRef<CookieReadValue<T, HasDefault>>>
+  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithDecode<T> & { default?: never, readonly: false }): CookieRef<CookieReadValue<T, HasDefault>>
+  <T = any> (name: string, opts: Omit<UseCookieOptions<T>, 'serializer'> & WithDecode<T> & { default?: never }): CookieRefResult<CookieReadValue<T, HasDefault>, DefaultReadonly>
 
   <T extends DecodedAs<T, CookieString> = CookieString> (name: string, opts: UseCookieOptionsWithDefault<T> & { serializer: 'string', $cookie?: CookieInstance, readonly: true }): Readonly<CookieRef<T>>
   <T extends DecodedAs<T, CookieString> = CookieString> (name: string, opts: UseCookieOptionsWithDefault<T> & { serializer: 'string', $cookie?: CookieInstance, readonly: false }): CookieRef<T>
@@ -260,23 +262,47 @@ function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptio
 }
 
 let nextCookieInstanceId = 1
-const cookieInstanceIds = /* @__PURE__ */ new WeakMap<$Cookie<any>, number>()
+const cookieInstanceIds = /* @__PURE__ */ new WeakMap<CookieInstance, number>()
 function getCookieInstanceId (instance: CookieInstance | undefined) {
-  if (!instance || instance === $cookie) { return 0 }
-  let id = cookieInstanceIds.get(instance as $Cookie<any>)
-  if (!id) {
+  if (!instance) { return 0 }
+  let id = cookieInstanceIds.get(instance)
+  if (id === undefined) {
     id = nextCookieInstanceId++
-    cookieInstanceIds.set(instance as $Cookie<any>, id)
+    cookieInstanceIds.set(instance, id)
   }
   return id
 }
 
 const serverImperativeWrites = /* @__PURE__ */ new WeakMap<NuxtApp, Record<string, number>>()
-let internalServerWrite = false
-let activeServerNuxtApp: NuxtApp | undefined
 const broadcastTabId = import.meta.client ? /* @__PURE__ */ Math.random().toString(36).slice(2) : ''
 let nextBroadcastSourceId = 0
-let activeBroadcastSource: string | undefined
+
+interface CookieRefContext {
+  source?: string
+  nuxtApp?: NuxtApp
+}
+
+/** Set while a `useCookie` ref calls its `$cookie` instance, which may call another instance in turn. */
+let activeRef: CookieRefContext | undefined
+
+function callForRef<T> (ref: CookieRefContext, fn: () => T): T {
+  const previous = activeRef
+  activeRef = ref
+  try {
+    return fn()
+  } finally {
+    activeRef = previous
+  }
+}
+
+function writeRefValue (name: string, value: unknown, opts: UseCookieOptions<any> & CookieCodec, ref: CookieRefContext) {
+  const { $cookie: instance } = opts
+  if (instance) {
+    callForRef(ref, () => instance.set(name, value, opts))
+  } else {
+    writeCookie(name, value, opts, ref)
+  }
+}
 
 function recordImperativeServerWrite (nuxtApp: NuxtApp, key: string) {
   let seqs = serverImperativeWrites.get(nuxtApp)
@@ -315,9 +341,8 @@ interface CreatedCookie<T> {
 }
 
 function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
-  const instance: $Cookie<any> = (_opts?.$cookie as $Cookie<any>) ?? $cookie
-  const codec = resolveCodec(instance.options, _opts)
-  const opts = { watch: true, refresh: false, ...baseCookieOptions, ...instance.options, ..._opts, ...codec }
+  const merged = mergeCookieOptions<UseCookieOptions<any>>(_opts?.$cookie?.options ?? baseCookieOptions, _opts)
+  const opts = { watch: true, refresh: false, ...baseCookieOptions, ...merged, ...resolveCodec(merged) }
   opts.filter ??= key => key === name
   return opts
 }
@@ -386,7 +411,6 @@ function isSnapshotEqual (snapshot: EncodedSnapshot, current: unknown, encode: C
 
 function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
   let opts = resolveCookieOptions(name, _opts)
-  let instance: $Cookie<any> = (opts.$cookie as $Cookie<any>) ?? $cookie
 
   const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
@@ -398,9 +422,12 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   }
 
   const readInitialValue = () => {
-    const hasCookie = opts.filter!(name) && instance.has(name)
+    const { $cookie: instance } = opts
+    const hasCookie = opts.filter!(name) && (instance ? instance.has(name) : readCookieJar()[name] !== undefined)
     const raw = hasCookie ? readCookieJar()[name] : undefined
-    const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined } as any) : undefined
+    const decoded = hasCookie
+      ? instance ? instance.get(name, { ...opts, default: undefined }) : opts.decode(raw)
+      : undefined
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
     const value = hasExpired ? undefined : decoded ?? unref(opts.default?.())
@@ -467,8 +494,8 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     let lastSnapshot = initialSnapshot
     let lastRaw = raw
     let lastRawValue: unknown = cookie.value
-    const broadcastSource = `${broadcastTabId}:${++nextBroadcastSourceId}`
-    const isDecodeOnly = () => opts.readonly || (opts.encode === stringCookieSerializer.encode && opts.decode !== stringCookieSerializer.decode)
+    const refContext: CookieRefContext = { source: `${broadcastTabId}:${++nextBroadcastSourceId}` }
+    const isDecodeOnly = () => opts.readonly || (opts.encode === stringCodec.encode && opts.decode !== stringCodec.decode)
 
     const isValueUnchanged = (nextValue: unknown, nextRaw: string | undefined, sameDecode = true) => {
       if (Object.is(nextValue, cookie.value)) { return true }
@@ -485,13 +512,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (!force) {
         if (opts.readonly || isSnapshotEqual(lastSnapshot!, cookie.value, opts.encode)) { return }
       }
-      const previousSource = activeBroadcastSource
-      activeBroadcastSource = broadcastSource
-      try {
-        instance.set(name, cookie.value, opts as any)
-      } finally {
-        activeBroadcastSource = previousSource
-      }
+      writeRefValue(name, cookie.value, opts, refContext)
       lastSnapshot = createSnapshot(cookie.value, opts.encode)
       if (isDecodeOnly()) {
         lastRaw = isExpiredWrite(opts) ? undefined : encodeValue(opts.encode, cookie.value)
@@ -519,18 +540,17 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       }
     }
 
-    const previousListenerSource = activeBroadcastSource
-    activeBroadcastSource = broadcastSource
-    try {
-      instance.onChange(name, handleChange, {
-        decode: (raw) => {
-          const decoded = opts.decode(raw)
-          incomingRaw = raw ?? undefined
-          return decoded
-        },
-      })
-    } finally {
-      activeBroadcastSource = previousListenerSource
+    const decode: CookieDecoder<any> = (raw) => {
+      const decoded = opts.decode(raw)
+      incomingRaw = raw ?? undefined
+      return decoded
+    }
+    const { $cookie: instance } = opts
+    let unlisten: (() => void) | undefined
+    if (instance) {
+      unlisten = callForRef(refContext, () => instance.onChange(name, handleChange, { decode }))
+    } else {
+      unlisten = listen(name, handleChange, decode, refContext.source)
     }
     const hasScope = !!getCurrentScope()
 
@@ -540,6 +560,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const write = () => callback()
       writers?.add(write)
       onScopeDispose(() => {
+        unlisten?.()
         writers?.delete(write)
         cookieWatcher?.pause()
         callback()
@@ -568,7 +589,6 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const prevDecode = opts.decode
       const prevEncode = opts.encode
       opts = resolveCookieOptions(name, nextOpts)
-      instance = (opts.$cookie as $Cookie<any>) ?? $cookie
       if (lastSnapshot && opts.encode !== prevEncode) {
         resolveSnapshotEncoded(lastSnapshot, prevEncode)
       }
@@ -618,15 +638,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
           stateDiagnostics.NUXT_E7006({ name, previous: String(previous), next: String(encoded) })
         }
       }
-      const previousNuxtApp = activeServerNuxtApp
-      activeServerNuxtApp = nuxtApp
-      internalServerWrite = true
-      try {
-        instance.set(name, cookie.value, opts as any)
-      } finally {
-        internalServerWrite = false
-        activeServerNuxtApp = previousNuxtApp
-      }
+      writeRefValue(name, cookie.value, opts, { nuxtApp })
       nuxtApp._cookies[serverKey] = encoded
     }
 
@@ -659,12 +671,10 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
  *
  * @since 5.0.0
  */
-export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & WithCustomSerializerWithDefault<D> & { $cookie?: CookieInstance, readonly: true }): UseCookie<D, true, true>
-export function createUseCookie<D> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & WithCustomSerializer<D> & { default?: never, readonly: true }): UseCookie<D, true, false>
-export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & WithCustomSerializerWithDefault<D> & { $cookie?: CookieInstance }): UseCookie<D, false, true>
-export function createUseCookie<D> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & WithCustomSerializer<D> & { default?: never }): UseCookie<D, false, false>
-export function createUseCookie<D = any> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & { serializer: 'json', default?: never, readonly: true }): UseCookie<D, true, false>
-export function createUseCookie<D = any> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & { serializer: 'json', default?: never }): UseCookie<D, false, false>
+export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & WithDecode<NoInfer<D>> & { $cookie?: CookieInstance, readonly: true }): UseCookie<D, true, true>
+export function createUseCookie<D = any> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & WithDecode<D> & { default?: never, readonly: true }): UseCookie<D, true, false>
+export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & WithDecode<NoInfer<D>> & { $cookie?: CookieInstance }): UseCookie<D, false, true>
+export function createUseCookie<D = any> (defaults: Omit<UseCookieOptions<D>, 'serializer'> & WithDecode<D> & { default?: never }): UseCookie<D, false, false>
 export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & { $cookie: CookieInstanceFor<D>, serializer?: never, readonly: true }): UseCookie<D, true, true>
 export function createUseCookie<D> (defaults: UseCookieOptionsWithoutInstance<D> & { $cookie: $Cookie<D>, serializer?: never, default?: never, readonly: true }): UseCookie<D, true, false>
 export function createUseCookie<D> (defaults: UseCookieOptionsWithDefault<D> & { $cookie: CookieInstanceFor<D>, serializer?: never }): UseCookie<D, false, true>
@@ -997,22 +1007,19 @@ function cookieServerRef<T> (name: string, value: T | undefined, opts: UseCookie
 export interface $Cookie<D = CookieString> {
   /** The defaults this instance was created with. */
   readonly options: CookieMethodOptions<D>
-  get<T> (name: string, opts: CookieOptionsWithDefault<T> & WithCustomSerializerWithDefault<T>): T
-  get<T> (name: string, opts: CookieOptionsWithoutSerializer<T> & WithCustomSerializer<T> & { default?: never }): T | undefined
-  get<T = any> (name: string, opts: CookieOptionsWithoutSerializer<T> & { serializer: 'json', default?: never }): T | undefined
+  get<T> (name: string, opts: CookieOptionsWithDefault<T> & WithDecode<NoInfer<T>>): T
+  get<T = any> (name: string, opts: CookieOptionsWithoutSerializer<T> & WithDecode<T> & { default?: never }): T | undefined
   get<T extends DecodedAs<T, CookieString> = CookieString> (name: string, opts: CookieOptionsWithDefault<T> & { serializer: 'string' }): T
   get<T extends DecodedAs<T, CookieString> = CookieString> (name: string, opts: Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & { serializer: 'string', default?: never }): T | undefined
   get<T extends DecodedAs<T, D> = D> (name: string, opts: CookieOptionsWithDefault<T> & { serializer?: never }): T
   get<T extends DecodedAs<T, D> = D> (name: string, opts?: CookieOptionsWithoutCustomDecode<T, D>): T | undefined
   /** Read and decode all cookies visible to the current request (server) or document (client). */
-  getAll<T> (opts: CookieOptionsWithoutSerializer<T> & WithCustomSerializer<T>): Record<string, T | undefined>
-  getAll<T = any> (opts: CookieOptionsWithoutSerializer<T> & { serializer: 'json' }): Record<string, T | undefined>
+  getAll<T = any> (opts: CookieOptionsWithoutSerializer<T> & WithDecode<T>): Record<string, T | undefined>
   getAll<T extends DecodedAs<T, CookieString> = CookieString> (opts: Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & { serializer: 'string' }): Record<string, T | undefined>
   getAll<T extends DecodedAs<T, D> = D> (opts?: CookieOptionsWithoutCustomDecode<T, D>): Record<string, T | undefined>
   has (name: string): boolean
   /** Encode and write a cookie. Setting `null` or `undefined` removes it. */
-  set<T> (name: string, value: NoInfer<T> | null | undefined, opts: CookieOptionsWithoutSerializer<T> & ({ encode: CookieEncoder<T>, serializer?: 'string' | 'json' | CookieSerializer<any> } | { serializer: CookieSerializer<T> })): void
-  set<T = any> (name: string, value: NoInfer<T> | null | undefined, opts: CookieOptionsWithoutSerializer<T> & { serializer: 'json' }): void
+  set<T = any> (name: string, value: NoInfer<T> | null | undefined, opts: CookieOptionsWithoutSerializer<T> & WithEncode<T>): void
   set<T extends EncodedAs<T, CookieString> = CookieString> (name: string, value: NoInfer<T> | null | undefined, opts: Omit<CookieMethodOptions<T>, 'serializer' | 'encode'> & { serializer: 'string' }): void
   set<T extends EncodedAs<T, D> = D> (name: string, value: NoInfer<T> | null | undefined, opts?: CookieOptionsWithoutCustomDecode<T, D>): void
   /** Remove a cookie. Pass the same `path`/`domain` the cookie was set with. */
@@ -1022,20 +1029,51 @@ export interface $Cookie<D = CookieString> {
    * Returns a function that stops listening, which is also called when the current effect scope
    * is disposed or `signal` is aborted. Does nothing on the server.
    */
-  onChange<T> (name: string, callback: (value: T | undefined) => void, opts: CookieOptionsWithoutSerializer<T> & WithCustomSerializer<T> & { signal?: AbortSignal }): () => void
-  onChange<T = any> (name: string, callback: (value: T | undefined) => void, opts: CookieOptionsWithoutSerializer<T> & { serializer: 'json', signal?: AbortSignal }): () => void
+  onChange<T = any> (name: string, callback: (value: T | undefined) => void, opts: CookieOptionsWithoutSerializer<T> & WithDecode<T> & { signal?: AbortSignal }): () => void
   onChange<T extends DecodedAs<T, CookieString> = CookieString> (name: string, callback: (value: T | undefined) => void, opts: Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & { serializer: 'string', signal?: AbortSignal }): () => void
   onChange<T extends DecodedAs<T, D> = D> (name: string, callback: (value: T | undefined) => void, opts?: CookieOptionsWithoutCustomDecode<T, D> & { signal?: AbortSignal }): () => void
-  create<T> (defaults: CookieOptionsWithDefault<T> & WithCustomSerializerWithDefault<T>): $Cookie<T>
-  create<T> (defaults: CookieOptionsWithoutSerializer<T> & WithCustomSerializer<T> & { default?: never }): $Cookie<T>
-  create<T = any> (defaults: CookieOptionsWithoutSerializer<T> & { serializer: 'json', default?: never }): $Cookie<T>
+  create<T> (defaults: CookieOptionsWithDefault<T> & WithDecode<NoInfer<T>>): $Cookie<T>
+  create<T = any> (defaults: CookieOptionsWithoutSerializer<T> & WithDecode<T> & { default?: never }): $Cookie<T>
   create<T extends DecodedAs<T, CookieString> = CookieString> (defaults: CookieOptionsWithDefault<T> & { serializer: 'string' }): $Cookie<T>
   create<T extends DecodedAs<T, CookieString> = CookieString> (defaults: Omit<CookieMethodOptions<T>, 'serializer' | 'decode'> & { serializer: 'string', default?: never }): $Cookie<T>
   create<T extends DecodedAs<T, D> = D> (defaults?: CookieOptionsWithoutCustomDecode<T, D>): $Cookie<T>
 }
 
 function readCookieJar (): Record<string, string | undefined> {
-  return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeServerNuxtApp ?? useNuxtApp())
+  return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeRef?.nuxtApp ?? useNuxtApp())
+}
+
+function writeCookie (name: string, value: unknown, opts: CookieMethodOptions & CookieCodec, ref?: CookieRefContext) {
+  const encoded = encodeValue(opts.encode, value)
+  const writeOpts = { ...opts, expires: resolveExpires(opts.expires) }
+  const expired = isExpiredWrite(writeOpts)
+
+  if (import.meta.dev && encoded !== undefined && expired) {
+    reportExpiredCookie(name)
+  }
+
+  if (import.meta.client) {
+    writeClientCookie(name, encoded, writeOpts)
+    broadcastCookie(name, { value: expired ? undefined : encoded, source: ref?.source })
+  } else {
+    const nuxtApp = ref?.nuxtApp ?? useNuxtApp()
+    if (nuxtApp.ssrContext?.['~headersSent']) {
+      if (import.meta.dev) {
+        stateDiagnostics.NUXT_E7012({ name })
+      }
+      return
+    }
+    readServerCookieJar(nuxtApp)
+    writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
+    if (!ref) {
+      const key = cookieKey(name, writeOpts)
+      recordImperativeServerWrite(nuxtApp, key)
+      if (nuxtApp._cookies) {
+        delete nuxtApp._cookies[key]
+      }
+    }
+    updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)
+  }
 }
 
 function listen (name: string, callback: (value: any) => void, decode: CookieDecoder<any>, source?: string) {
@@ -1080,49 +1118,18 @@ function listen (name: string, callback: (value: any) => void, decode: CookieDec
 
 function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
   const read = (raw: string | undefined, opts?: CookieMethodOptions) => {
-    const { decode } = resolveCodec(defaults, opts)
+    const { decode } = resolveCodec(mergeCookieOptions(defaults, opts))
     const getDefault = opts && 'default' in opts ? opts.default : defaults.default
     const value = raw === undefined ? undefined : decode(raw)
     return value ?? (getDefault ? unref(getDefault()) : value)
   }
 
   const write = (name: string, value: unknown, opts?: CookieMethodOptions) => {
-    const { encode } = resolveCodec(defaults, opts)
-    const { serializer: _serializer, encode: _encode, decode: _decode, default: _default, ...options } = { ...defaults, ...opts }
-    const encoded = encodeValue(encode, value)
-    const expires = resolveExpires(options.expires)
-    const writeOpts = { path: baseCookieOptions.path, ...options, expires }
-    const expired = isExpiredWrite(writeOpts)
-
-    if (import.meta.dev && encoded !== undefined && expired) {
-      reportExpiredCookie(name)
-    }
-
-    if (import.meta.client) {
-      writeClientCookie(name, encoded, writeOpts)
-      broadcastCookie(name, { value: expired ? undefined : encoded, source: activeBroadcastSource })
-    } else {
-      const nuxtApp = activeServerNuxtApp ?? useNuxtApp()
-      if (nuxtApp.ssrContext?.['~headersSent']) {
-        if (import.meta.dev) {
-          stateDiagnostics.NUXT_E7012({ name })
-        }
-        return
-      }
-      readServerCookieJar(nuxtApp)
-      writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
-      if (!internalServerWrite) {
-        const key = cookieKey(name, writeOpts)
-        recordImperativeServerWrite(nuxtApp, key)
-        if (nuxtApp._cookies) {
-          delete nuxtApp._cookies[key]
-        }
-      }
-      updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)
-    }
+    const merged = mergeCookieOptions(defaults, opts)
+    writeCookie(name, value, { ...merged, ...resolveCodec(merged) }, activeRef)
   }
 
-  return {
+  const instance: $Cookie<any> = {
     options: defaults,
     get: (name: string, opts?: CookieMethodOptions) => read(readCookieJar()[name], opts),
     getAll (opts?: CookieMethodOptions) {
@@ -1139,8 +1146,8 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
     onChange (name: string, callback: (value: any) => void, opts?: CookieMethodOptions & { signal?: AbortSignal }) {
       if (!import.meta.client || opts?.signal?.aborted) { return () => {} }
       const { signal, ...options } = opts ?? {}
-      const { decode } = resolveCodec(defaults, options)
-      const unlisten = listen(name, callback, decode, activeBroadcastSource)
+      const { decode } = resolveCodec(mergeCookieOptions(defaults, options))
+      const unlisten = listen(name, callback, decode, activeRef?.source)
       const stop = () => {
         unlisten()
         signal?.removeEventListener('abort', stop)
@@ -1151,6 +1158,9 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
     },
     create: (opts?: CookieMethodOptions) => createCookieUtil(mergeCookieOptions(defaults, opts)),
   }
+  // a ref created with the global `$cookie` is shared with one created without an instance
+  if (defaults === baseCookieOptions) { cookieInstanceIds.set(instance, 0) }
+  return instance
 }
 
 /**

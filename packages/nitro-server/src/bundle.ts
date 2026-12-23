@@ -314,7 +314,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
     buildDir: nuxt.options.buildDir,
     experimental: {
-      asyncContext: nuxt.options.experimental.asyncContext,
+      asyncContext: !!(nuxt4Host
+        ? (nuxt.options.experimental as { asyncContext?: boolean }).asyncContext
+        : (nuxt.options.features as { asyncContext?: boolean }).asyncContext),
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       typescriptBundlerResolution: nuxt.options.future.typescriptBundlerResolution || nuxt.options.typescript?.tsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler' || nuxt.options.typescript.serverTsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler',
     },
@@ -374,7 +376,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       '#internal/nuxt/nitro-config.mjs': () => [
         `export const NUXT_ERROR_CHANNEL = ${JSON.stringify(nuxt.options.devServer.errorChannel)}`,
         `export const NUXT_DEV_LOGS = ${!!nuxt.options.features.devLogs}`,
-        `export const NUXT_ASYNC_CONTEXT = ${!!nuxt.options.experimental.asyncContext}`,
+        `export const NUXT_ASYNC_CONTEXT = ${!!(nuxt4Host ? (nuxt.options.experimental as { asyncContext?: boolean }).asyncContext : (nuxt.options.features as { asyncContext?: boolean }).asyncContext)}`,
         `export const NUXT_SHARED_DATA = ${!!nuxt.options.experimental.sharedPrerenderData}`,
       ].join('\n'),
     },
@@ -516,8 +518,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt.options.experimental.appManifest) {
     setupAppManifest(nuxt, nitroConfig, { baseURL: nitroBaseURL, typesDir })
   } else {
-    // stub alias to allow vite to resolve import
+    // stub alias to allow the app and server builders to resolve import
     nuxt.options.alias['#app-manifest'] = mockProxy
+    nitroConfig.alias!['#app-manifest'] = mockProxy
   }
 
   // With the Nitro Vite environment, modules backed by a build output are resolved by
@@ -733,6 +736,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   const autoImports = createServerAutoImports(nuxt, nitroConfig.imports || { autoImport: false }, typesDir, {
     nestedUtilsDirs: nuxt.options.nitro.imports !== false && !legacy.imports ? resolveNestedServerUtilsDirs(nuxt) : [],
     disabledPresets: nuxt.options.nitro.imports !== false && autoImportPresets.length === 0 ? () => compat.serverImportsPresets() : undefined,
+    legacyOnlyPresets: nuxt.options.nitro.imports !== false ? compat.legacyOnlyImportsPresets() : [],
     nitroV2CompatActive: compat.isActive,
   })
   // only for the server bundle: `nuxt.options.alias['#imports']` belongs to the app context

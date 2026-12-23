@@ -67,6 +67,35 @@ exports[`options resolution > resolves analyze enabled 1`] = `
 }
 `;
 
+exports[`options resolution > resolves async context enabled 1`] = `
+{
+  "changes": {
+    "features.asyncContext": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves async context enabled in experimental 1`] = `
+{
+  "changes": {
+    "features.asyncContext": true,
+  },
+  "diagnostics": [
+    "NUXT_B5051",
+  ],
+}
+`;
+
+exports[`options resolution > resolves async context in features overrides experimental 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5051",
+  ],
+}
+`;
+
 exports[`options resolution > resolves base URL and assets dir 1`] = `
 {
   "changes": {
@@ -399,19 +428,14 @@ exports[`options resolution > resolves defaults 1`] = `
       "options": {},
     },
     "experimental": {
-      "alwaysRunFetchOnKeyChange": false,
       "appManifest": true,
-      "asyncCallHook": false,
-      "asyncContext": false,
       "asyncEntry": false,
       "browserDevtoolsTiming": false,
       "buildCache": false,
       "checkOutdatedBuildInterval": 3600000,
       "chromeDevtoolsProjectSettings": true,
       "clearBuildHooks": true,
-      "clientFallback": false,
       "clientNodeCompat": false,
-      "clientNodePlaceholder": true,
       "compileHints": true,
       "compilerComponentResolution": true,
       "componentIslands": "auto",
@@ -458,9 +482,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "noVueServer": false,
       "normalizePageNames": true,
       "parallelBuild": true,
-      "parseErrorData": true,
       "payloadExtraction": "client",
-      "pendingWhenIdle": false,
       "prefetchPreloadTags": false,
       "prerenderErrorPages": false,
       "purgeCachedData": true,
@@ -501,6 +523,7 @@ exports[`options resolution > resolves defaults 1`] = `
       ".vue",
     ],
     "features": {
+      "asyncContext": false,
       "devLogs": false,
       "inlineStyles": "[Function anonymous]",
       "noScripts": false,
@@ -1212,15 +1235,6 @@ exports[`options resolution > resolves pages pattern as string 1`] = `
 }
 `;
 
-exports[`options resolution > resolves parse error data disabled 1`] = `
-{
-  "changes": {},
-  "diagnostics": [
-    "NUXT_B5016",
-  ],
-}
-`;
-
 exports[`options resolution > resolves payload extraction enabled 1`] = `
 {
   "changes": {
@@ -1576,15 +1590,6 @@ exports[`options resolution > resolves typescript hoist disabled 1`] = `
     "typescript.hoist": [],
   },
   "diagnostics": [],
-}
-`;
-
-exports[`options resolution > resolves unhead legacy 1`] = `
-{
-  "changes": {},
-  "diagnostics": [
-    "NUXT_B5013",
-  ],
 }
 `;
 

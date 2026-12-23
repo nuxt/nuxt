@@ -430,15 +430,15 @@ describe('useCookie', () => {
     }
   })
 
-  it('should support custom class instances with a custom serializer', async () => {
+  it('should support custom class instances with custom encode and decode', async () => {
     const encode = vi.fn((value: Intl.Locale) => value.toString())
-    const serializer = {
+    const codec = {
       decode: (value: string | null | undefined) => new Intl.Locale(value!),
       encode,
     }
 
     const withDefault = useCookie<Intl.Locale | undefined>('class-locale-default', {
-      serializer,
+      ...codec,
       default: () => new Intl.Locale('de-DE'),
     })
     expect(withDefault.value).toBeInstanceOf(Intl.Locale)

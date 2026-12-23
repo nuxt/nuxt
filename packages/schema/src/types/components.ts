@@ -40,7 +40,7 @@ export interface Component {
   declarationPath?: string
   /**
    * Allow bypassing client/server transforms for internal Nuxt components like
-   * ServerPlaceholder and NuxtClientFallback.
+   * ServerPlaceholder and NuxtErrorBoundary.
    *
    * @internal
    */

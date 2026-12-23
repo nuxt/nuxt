@@ -62,7 +62,6 @@ describe('future.compatibilityVersion', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
     expect(result.router.options.sensitive).toBe(true)
     expect(result.experimental.typedPages).toBe(true)
-    expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })
 })
@@ -110,13 +109,33 @@ describe('experimental', () => {
   })
 
   it.each([
-    [undefined, false],
-    [false, true],
-  ])('forces `parseErrorData` on when set to %j, warning: %j', (parseErrorData, warns) => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ experimental: { parseErrorData } }))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    expect(result.experimental.parseErrorData).toBe(true)
-    expect(warnings.includes('NUXT_B5016')).toBe(warns)
+    [{}, false, false],
+    [{ experimental: { asyncContext: true } }, true, true],
+    [{ experimental: { asyncContext: false } }, false, true],
+    [{ features: { asyncContext: true } }, true, false],
+    [{ features: { asyncContext: false }, experimental: { asyncContext: true } }, false, true],
+  ])('resolves `features.asyncContext` from %j to %j, warning: %j', (config, asyncContext, warns) => {
+    const { result, warnings } = withWarnings(() => resolveConfig(config as NuxtConfig))
+    expect(result.features.asyncContext).toBe(asyncContext)
+    expect('asyncContext' in result.experimental).toBe(false)
+    expect(warnings.includes('NUXT_B5051')).toBe(warns)
+  })
+
+  it('validates `experimental.asyncContext` only when `features.asyncContext` is not a boolean', () => {
+    const overridden = withWarnings(() => resolveConfig({
+      features: { asyncContext: true },
+      experimental: { asyncContext: 'yes' as never },
+    }))
+    expect(overridden.result.features.asyncContext).toBe(true)
+    expect(overridden.warnings).toContain('NUXT_B5051')
+    expect(overridden.warnings).not.toContain('NUXT_B5041')
+
+    const fallback = withWarnings(() => resolveConfig({
+      experimental: { asyncContext: 'yes' as never },
+    }))
+    expect(fallback.result.features.asyncContext).toBe(false)
+    expect(fallback.warnings).toContain('NUXT_B5051')
+    expect(fallback.warnings).toContain('NUXT_B5041')
   })
 
   it.each([

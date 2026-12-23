@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
 import { $cookie } from '#app/composables/cookie'
-import type { CookieSerializer } from '#app/composables/cookie'
+import type { CookieOptions, UseCookieOptions } from '#app/composables/cookie'
 
 function clearCookies () {
   for (const name of Object.keys($cookie.getAll())) {
@@ -79,20 +79,76 @@ describe('$cookie', () => {
     expect(useJsonCookie('util-json-obj', { decode: v => v }).value).toBe('%7B%22a%22%3A1%2C%22nested%22%3A%5Btrue%2C0%5D%7D')
   })
 
-  it('should support custom CookieSerializer objects and override defaults', () => {
-    const csvSerializer: CookieSerializer<string[]> = {
-      encode: v => v.map(encodeURIComponent).join(','),
-      decode: v => v ? v.split(',').map(decodeURIComponent) : [],
+  it('should support custom encode and decode and override defaults', () => {
+    const csvOptions = {
+      encode: (v: string[]) => v.map(encodeURIComponent).join(','),
+      decode: (v: string | null | undefined) => v ? v.split(',').map(decodeURIComponent) : [],
     }
-    const csv = $cookie.create({ serializer: csvSerializer })
+    const csv = $cookie.create(csvOptions)
     csv.set('util-csv', ['a', 'b c'])
     expect($cookie.get('util-csv')).toBe('a,b c')
     expect(csv.get('util-csv')).toEqual(['a', 'b c'])
-    expect(useCookie('util-csv', { serializer: csvSerializer }).value).toEqual(['a', 'b c'])
+    expect(useCookie('util-csv', csvOptions).value).toEqual(['a', 'b c'])
 
     const custom = $cookie.create({ encode: v => `x-${v}`, decode: v => v?.slice(2) })
     custom.set('util-override', { ok: true }, { serializer: 'json' })
     expect(custom.get('util-override', { serializer: 'json' })).toEqual({ ok: true })
+  })
+
+  describe('serializer combined with encode or decode', () => {
+    const encode = (value: unknown) => `x-${value}`
+    const decode = (value: string | null | undefined) => `decoded ${value}`
+
+    const variants = {
+      '$cookie': (name: string, defaults: CookieOptions, opts: CookieOptions) => {
+        const instance = $cookie.create(defaults)
+        const value = instance.get(name, opts)
+        instance.set(name, [1], opts)
+        return value
+      },
+      '$cookie.create': (name: string, defaults: CookieOptions, opts: CookieOptions) => {
+        const instance = $cookie.create(defaults).create(opts)
+        const value = instance.get(name)
+        instance.set(name, [1])
+        return value
+      },
+      'createUseCookie': async (name: string, defaults: CookieOptions, opts: CookieOptions) => {
+        const cookie = createUseCookie(defaults as UseCookieOptions)(name, opts as UseCookieOptions)
+        const value = cookie.value
+        cookie.value = [1]
+        await nextTick()
+        return value
+      },
+      'useCookie with $cookie': async (name: string, defaults: CookieOptions, opts: CookieOptions) => {
+        const cookie = useCookie(name, { ...opts, $cookie: $cookie.create(defaults) } as UseCookieOptions)
+        const value = cookie.value
+        cookie.value = [1]
+        await nextTick()
+        return value
+      },
+    }
+
+    const json = { read: { a: 1 }, written: '%5B1%5D' }
+    const cases: [title: string, defaults: CookieOptions, opts: CookieOptions, expected: { read: unknown, written: string }][] = [
+      ['json with encode in the defaults', { serializer: 'json', encode }, {}, { ...json, written: 'x-1' }],
+      ['json with decode in the defaults', { serializer: 'json', decode }, {}, { ...json, read: 'decoded %7B%22a%22%3A1%7D' }],
+      ['json with encode in the call', {}, { serializer: 'json', encode }, { ...json, written: 'x-1' }],
+      ['json with decode in the call', {}, { serializer: 'json', decode }, { ...json, read: 'decoded %7B%22a%22%3A1%7D' }],
+      ['json in the defaults and encode in the call', { serializer: 'json' }, { encode }, { ...json, written: 'x-1' }],
+      ['json in the defaults and decode in the call', { serializer: 'json' }, { decode }, { ...json, read: 'decoded %7B%22a%22%3A1%7D' }],
+      ['encode in the defaults and json in the call', { encode }, { serializer: 'json' }, json],
+      ['decode in the defaults and json in the call', { decode }, { serializer: 'json' }, json],
+      ['undefined options in the call', { serializer: 'json', decode }, { serializer: undefined, encode: undefined, decode: undefined }, { ...json, read: 'decoded %7B%22a%22%3A1%7D' }],
+    ]
+
+    describe.each(Object.entries(variants))('%s', (variant, run) => {
+      it.each(cases)('%s', async (title, defaults, opts, expected) => {
+        const name = `util-codec-${variant}-${title}`.replace(/[^a-z]+/gi, '-')
+        document.cookie = `${name}=%7B%22a%22%3A1%7D`
+        expect(await run(name, defaults, opts)).toEqual(expected.read)
+        expect(document.cookie).toContain(`${name}=${expected.written}`)
+      })
+    })
   })
 
   it('should support default and custom encode/decode', () => {
@@ -198,6 +254,52 @@ describe('$cookie', () => {
     expect(useCookie('util-ref', { $cookie: prefixed }).value).toBe('hi')
 
     expect(useCookie('util-ref', { $cookie: prefixed, decode: v => v }).value).toBe('x-hi')
+  })
+
+  it('should call the methods of a hand-written $cookie instance passed to useCookie', async () => {
+    const jar: Record<string, string | null | undefined> = { 'util-custom-instance': 'stored' }
+    let notify: ((value: string | undefined) => void) | undefined
+    const stop = vi.fn()
+    const instance = {
+      options: { maxAge: 60 },
+      has: vi.fn((name: string) => name in jar),
+      get: vi.fn((name: string) => jar[name]),
+      set: vi.fn((name: string, value: string | null | undefined) => { jar[name] = value }),
+      onChange: vi.fn((_name: string, callback: (value: string | undefined) => void) => {
+        notify = callback
+        return stop
+      }),
+    }
+
+    const scope = effectScope()
+    const cookie = scope.run(() => useCookie<string>('util-custom-instance', { $cookie: instance }))!
+    expect(cookie.value).toBe('stored')
+    expect(instance.has).toHaveBeenCalledWith('util-custom-instance')
+    expect(instance.get).toHaveBeenCalledWith('util-custom-instance', expect.objectContaining({ maxAge: 60 }))
+    expect(instance.onChange).toHaveBeenCalledExactlyOnceWith('util-custom-instance', expect.any(Function), expect.anything())
+
+    cookie.value = 'updated'
+    await nextTick()
+    expect(instance.set).toHaveBeenCalledExactlyOnceWith('util-custom-instance', 'updated', expect.objectContaining({ maxAge: 60 }))
+    expect(jar['util-custom-instance']).toBe('updated')
+    expect(document.cookie).not.toContain('util-custom-instance')
+
+    notify!('external')
+    expect(cookie.value).toBe('external')
+
+    scope.stop()
+    expect(stop).toHaveBeenCalledOnce()
+  })
+
+  it('should share refs between the global $cookie and no instance', () => {
+    const nuxtApp = useNuxtApp()
+    const [implicit, explicit, wrapped] = nuxtApp._scope.run(() => [
+      useCookie('util-global-instance'),
+      useCookie('util-global-instance', { $cookie }),
+      useCookie('util-global-instance', { $cookie: { ...$cookie } }),
+    ])!
+    expect(explicit).toBe(implicit)
+    expect(wrapped).not.toBe(implicit)
   })
 
   it('should support dynamic expires getters on $cookie and omit expires on remove', () => {

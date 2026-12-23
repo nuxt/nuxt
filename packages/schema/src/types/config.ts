@@ -96,7 +96,7 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'csp' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'csp' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'csp' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | 'experimental' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'csp' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
   runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   /**
@@ -109,6 +109,13 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
+  }
+  experimental?: DeepPartial<ConfigSchema['experimental']> & {
+    /**
+     * @deprecated Use `features.asyncContext` instead. It is still read when `features.asyncContext` is not set.
+     */
+    // TODO: remove in Nuxt 6, with the fallback in `nuxt/config`
+    asyncContext?: boolean
   }
 }
 
@@ -253,12 +260,10 @@ interface ResolvedConfigSchema {
     payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
     componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
-    parseErrorData: true
   }
   imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }
   compiler: Required<NuxtCompilerOptions>
-  unhead: { legacy: never }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
   csp: false | ResolvedCSPOptions

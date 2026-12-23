@@ -137,6 +137,9 @@ const cases: Record<string, NuxtConfig> = {
   'component islands local': { experimental: { componentIslands: 'local' } },
   'component islands local and remote': { experimental: { componentIslands: 'local+remote' } },
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
+  'async context enabled': { features: { asyncContext: true } },
+  'async context enabled in experimental': { experimental: { asyncContext: true } },
+  'async context in features overrides experimental': { features: { asyncContext: false }, experimental: { asyncContext: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
   'nitro vite environment disabled': { experimental: { nitroViteEnvironment: false } },
@@ -166,8 +169,6 @@ const cases: Record<string, NuxtConfig> = {
   'invalid booleans': { ssr: 'yes' as never, dev: 'true' as never, experimental: { typedPages: 'on' as never } },
   'invalid css entries': { css: ['~/a.css', 1 as never, { src: 'b.css' } as never] },
   'invalid vite publicDir': { vite: { publicDir: 'static' } as never },
-  'unhead legacy': { unhead: { legacy: true } as never },
-  'parse error data disabled': { experimental: { parseErrorData: false } },
   'unknown keys': { myModule: { option: true } } as NuxtConfig,
 }
 

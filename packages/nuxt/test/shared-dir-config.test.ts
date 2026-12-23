@@ -82,7 +82,6 @@ async function getNitroImports (overrides?: NuxtConfig) {
       ready: true,
       overrides: {
         ...overrides,
-        experimental: { ...overrides?.experimental, clientFallback: false },
         hooks: {
           'nitro:config' (config) {
             if (config.imports) {
@@ -110,7 +109,6 @@ async function getAppImportDirs (overrides?: NuxtConfig) {
       ready: true,
       overrides: {
         ...overrides,
-        experimental: { ...overrides?.experimental, clientFallback: false },
         hooks: {
           'imports:dirs' (dirs) {
             composablesDirs = [...dirs]

@@ -6,11 +6,9 @@ import { renderDiagnostics } from '../diagnostics/render'
 import ServerPlaceholder from './server-placeholder'
 import { elToStaticVNode, isVaporSlot, sanitizeTag } from './utils'
 
-import { clientNodePlaceholder, vapor } from '#build/nuxt.config.mjs'
+import { vapor } from '#build/nuxt.config.mjs'
 
 export const clientOnlySymbol: InjectionKey<boolean> = Symbol.for('nuxt:client-only')
-
-const STATIC_DIV = '<div></div>'
 
 function isPlaceholderComment (el: RendererNode) {
   return el.nodeName === '#comment' && el.nodeValue === 'placeholder'
@@ -18,9 +16,9 @@ function isPlaceholderComment (el: RendererNode) {
 
 function createPlaceholder (el?: RendererNode | null) {
   if (el && !isPlaceholderComment(el)) {
-    return elToStaticVNode(el, STATIC_DIV)
+    return elToStaticVNode(el)
   }
-  return clientNodePlaceholder ? createCommentVNode('placeholder') : h('div')
+  return createCommentVNode('placeholder')
 }
 
 // Reuse the placeholder already rendered: a new static vnode would not carry the element in production.
@@ -116,10 +114,9 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     }
   } else {
     // handle runtime-compiler template
-    const placeholderTemplate = clientNodePlaceholder ? '<!--placeholder-->' : '<div></div>'
     clone.template &&= `
       <template v-if="mounted$">${component.template}</template>
-      <template v-else>${placeholderTemplate}</template>
+      <template v-else><!--placeholder--></template>
     `
   }
 
