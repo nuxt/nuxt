@@ -123,7 +123,7 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { module: string, error: string }) => `The module \`${p.module}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
       fix: (p: { hint: string, installCommand?: string, local: boolean }) => {
         const hint = p.local ? p.hint : `Report it to the module author: ${p.hint}`
-        return p.installCommand ? `${hint} Your project does not list jiti in its dependencies, so the copy it was loaded from may not be installed next time. Run \`${p.installCommand}\` if you want to keep loading it through jiti.` : hint
+        return p.installCommand ? `${hint} Your project does not list \`jiti\` in \`package.json\`, so the copy that loaded it may not stay installed. Run \`${p.installCommand}\` if you want to keep loading it through jiti.` : hint
       },
       docs: false,
     },
@@ -149,7 +149,7 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B8028: {
       why: (p: { specifier: string }) => `The Nitro virtual template \`${p.specifier}\` needs the Nuxt instance while Nitro renders it.`,
-      fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt falls back to rendering the template in the Nuxt context, which will be removed before the stable release of Nuxt 5. Report it to the module author if the module is not your own.',
+      fix: 'Pass the `nuxt` instance from `setup()` to the template instead of calling `useNuxt()` from it. Nuxt currently falls back to rendering the template in the Nuxt context, but this fallback will be removed before the stable release of Nuxt 5. Report it to the module author if the module is not your own.',
       docs: false,
     },
   },
