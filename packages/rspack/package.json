@@ -54,7 +54,6 @@
     "rolldown-string": "catalog:vite",
     "rspack-vue-loader": "catalog:vue",
     "time-fix-plugin": "catalog:webpack",
-    "tinyglobby": "catalog:build",
     "ts-checker-rspack-plugin": "catalog:webpack",
     "ufo": "catalog:build",
     "unenv": "catalog:build",
