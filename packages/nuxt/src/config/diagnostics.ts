@@ -91,5 +91,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove it from your `nuxt.config`, or replace `\'v2\'` with `true` to keep component islands enabled. See `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',
       docs: false,
     },
+    NUXT_B5054: {
+      why: (p: { option: string, replacement: string }) => `\`${p.option}\` is deprecated.`,
+      fix: (p: { option: string, replacement: string }) => `Use \`${p.replacement}\` instead. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#renamed-keyed-function-options\`.`,
+      docs: false,
+    },
   },
 })
