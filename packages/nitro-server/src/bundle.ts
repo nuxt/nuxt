@@ -516,8 +516,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt.options.experimental.appManifest) {
     setupAppManifest(nuxt, nitroConfig, { baseURL: nitroBaseURL, typesDir })
   } else {
-    // stub alias to allow vite to resolve import
+    // stub alias to allow the app and server builders to resolve import
     nuxt.options.alias['#app-manifest'] = mockProxy
+    nitroConfig.alias!['#app-manifest'] = mockProxy
   }
 
   // With the Nitro Vite environment, modules backed by a build output are resolved by
