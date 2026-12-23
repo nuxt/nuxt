@@ -108,7 +108,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B4020: {
       why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` may modify \`routes\`, which cannot be reflected in the build-time route patterns, so \`experimental.early404\` has been disabled.`,
-      fix: 'Avoid modifying `routes` in `router.options`, or disable `experimental.early404`.',
+      fix: 'Add or change routes with the `pages:extend` hook instead of `routes` in `router.options`, or disable `experimental.early404`.',
       docs: false,
     },
     NUXT_B4021: {
@@ -188,6 +188,11 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4036: {
       why: (p: { route: string }) => `The route rule \`${p.route}\` in \`routeRules\` has a parameter with the constraint \`(.*)\`. With Nitro v3, \`(.*)\` matches any number of segments, the same paths as \`**\`, and route rule patterns support only the \`**\` form.`,
       fix: 'Write `**` instead, such as `/docs/**` instead of `/docs/:path(.*)`, which matches the same paths, including `/docs`. A `**:path` does not match `/docs`. To match one segment, use a named parameter such as `/docs/:path`. If the rule is not in your configuration, a module or a `nitro:config` hook added it.',
+      docs: false,
+    },
+    NUXT_B4037: {
+      why: (p: { file: string }) => `The \`router.options\` file at \`${p.file}\` sets \`strict\`, which is only read from \`router.options.strict\` in \`nuxt.config\`.`,
+      fix: 'Move `strict` to `router.options` in your `nuxt.config`.',
       docs: false,
     },
   },

@@ -505,7 +505,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       // lookups ignore trailing slashes, which `strict` routing does not
       const { hashMode, sensitive, strict } = nuxt.options.router.options
       if (nuxt.options.dev || hashMode || strict || !nuxt.apps.default?.pages?.length) { return }
-      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history', 'strict'])) { return }
+      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
       const pageSources = collectRou3PageSources(nuxt.apps.default.pages, nuxt.options.srcDir)
       if (!pageSources) { return }

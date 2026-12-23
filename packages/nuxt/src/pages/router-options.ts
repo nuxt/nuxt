@@ -15,13 +15,17 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
   for (const file of routerOptionsFiles) {
     if (file.path === builtInRouterOptions) { continue }
     const code = await readFile(file.path, 'utf-8').catch(() => undefined)
-    if (code !== undefined && getRouterOptionsKeys(code, file.path)?.has('sensitive')) {
+    const keys = code === undefined ? undefined : getRouterOptionsKeys(code, file.path)
+    if (keys?.has('sensitive')) {
       throw pageDiagnostics.NUXT_B4023({ file: linkToAlias(file.path, nuxt) }, { method: 'error' })
+    }
+    if (keys?.has('strict')) {
+      throw pageDiagnostics.NUXT_B4037({ file: linkToAlias(file.path, nuxt) }, { method: 'error' })
     }
   }
 
   const configRouterOptions = genObjectFromRawEntries(Object.entries(nuxt.options.router.options)
-    .filter(([key]) => key !== 'sensitive')
+    .filter(([key]) => key !== 'sensitive' && key !== 'strict')
     .map(([key, value]) => [key, genString(value as string)]))
 
   const hashModes: string[] = []
@@ -38,6 +42,7 @@ export async function genRouterOptions (nuxt: Nuxt, builtInRouterOptions: string
     'export default {',
     '...configRouterOptions,',
     ...routerOptionsFiles.map((_, index) => `...routerOptions${index},`),
+    `strict: ${!!nuxt.options.router.options.strict},`,
     `sensitive: ${!!nuxt.options.router.options.sensitive},`,
     '}',
   ].join('\n')
