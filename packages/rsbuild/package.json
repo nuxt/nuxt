@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/rsbuild-builder",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -27,13 +27,13 @@
     "@rsbuild/core": "catalog:webpack",
     "@rsbuild/plugin-vue": "catalog:vue",
     "@vue/compiler-sfc": "catalog:vue",
+    "devalue": "catalog:app-runtime",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
     "knitwork": "catalog:build",
     "ohash": "catalog:build",
     "pathe": "catalog:build",
     "rolldown-string": "catalog:vite",
-    "seroval": "catalog:build",
     "ufo": "catalog:build",
     "unenv": "catalog:build",
     "vue-bundle-renderer": "catalog:build"

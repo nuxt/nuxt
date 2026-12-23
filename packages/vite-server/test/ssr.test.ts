@@ -177,6 +177,20 @@ describe('the server environment', () => {
     }
   })
 
+  it('drops the report of an ineffective dynamic import for the handler only', async () => {
+    const { nuxt } = setup()
+
+    const { dst } = nuxt.options.build.templates.find(template => template.filename === 'vite-server/server-handler.mjs')!
+    const plugin = (nuxt.options.vite.plugins as Plugin[]).find(p => p.name === 'nuxt:vite-server:handler-import-log')!
+    const context = { resolve: (id: string) => Promise.resolve({ id: `virtual:${id}` }) }
+    await (plugin.buildStart as (this: typeof context) => Promise<void>).call(context)
+
+    const onLog = (id: string, code = 'INEFFECTIVE_DYNAMIC_IMPORT') => (plugin.onLog as (level: string, log: object) => boolean | void)('warn', { code, id, message: '' })
+    expect(onLog(`virtual:${dst}`)).toBe(false)
+    expect(onLog('/app/app/utils/shared.ts')).toBeUndefined()
+    expect(onLog(`virtual:${dst}`, 'CIRCULAR_DEPENDENCY')).toBeUndefined()
+  })
+
   it.each([false, true])('leaves `navigator` to the runtime of a target (dev: %s)', (dev) => {
     const { configureEnvironment } = setup({ dev })
     const define = { window: 'undefined', document: 'undefined', navigator: 'undefined', location: 'undefined', XMLHttpRequest: 'undefined' }

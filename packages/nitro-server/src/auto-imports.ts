@@ -1,10 +1,11 @@
+import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
 import { ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
-import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
-import type { Import, InjectImportsOptions, InlinePreset, Unimport } from 'unimport'
+import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
+import type { Import, InjectImportsOptions, InlinePreset, ScanDirExportsOptions, Unimport } from 'unimport'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, ServerImportsOptions } from '@nuxt/schema'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
@@ -49,7 +50,9 @@ export interface ServerAutoImportsContext {
   /** Directories whose exports are not auto-imported, but are reported when used without an import. */
   nestedUtilsDirs?: string[]
   /** Presets that are not auto-imported, but are reported when used without an import. */
-  disabledPresets?: InlinePreset[]
+  disabledPresets?: InlinePreset[] | (() => Promise<InlinePreset[]>)
+  /** Whether the server build installs the Nitro v2 compat layer, which provides a global `$fetch`. */
+  nitroV2CompatActive?: () => boolean
 }
 
 const MAX_REPORTED_FILES = 10
@@ -83,16 +86,28 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     ? createUnimport({ parser: 'oxc', presets: [], imports: [], addons: { addons: [] } })
     : undefined
   const reportedNestedUtils = new Set<string>()
-  const disabledPresets = enabled ? context.disabledPresets ?? [] : []
-  const disabledPresetsCtx = disabledPresets.length > 0
-    ? createUnimport({ parser: 'oxc', presets: disabledPresets, imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
-    : undefined
+  const disabledPresetsInput = enabled ? context.disabledPresets : undefined
+  const hasDisabledPresets = typeof disabledPresetsInput === 'function' || (Array.isArray(disabledPresetsInput) && disabledPresetsInput.length > 0)
+  let disabledPresetsCtxPromise: Promise<Unimport | undefined> | undefined
+  let globalFetchCtx = hasDisabledPresets
+    ? undefined
+    : createUnimport({ parser: 'oxc', presets: [], imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
+  const getDisabledPresetsCtx = () => {
+    if (!hasDisabledPresets) {
+      return undefined
+    }
+    return disabledPresetsCtxPromise ??= Promise.resolve(typeof disabledPresetsInput === 'function' ? disabledPresetsInput() : disabledPresetsInput)
+      .then((presets) => {
+        if (presets && presets.length > 0) {
+          return createUnimport({ parser: 'oxc', presets, imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
+        }
+        globalFetchCtx ??= createUnimport({ parser: 'oxc', presets: [], imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
+        return undefined
+      })
+  }
   const reportedPresetFiles = new Set<string>()
   const pendingPresetReports = new Map<string, Import[]>()
   let presetReportTimer: ReturnType<typeof setTimeout> | undefined
-  const globalFetchCtx = disabledPresetsCtx
-    ? undefined
-    : createUnimport({ parser: 'oxc', presets: [], imports: [GLOBAL_FETCH_IMPORT], addons: { addons: [] } })
   const reportedGlobalFetch = new Set<string>()
   const pendingGlobalFetch = new Set<string>()
   let globalFetchTimer: ReturnType<typeof setTimeout> | undefined
@@ -135,21 +150,26 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   async function scan () {
-    if (nestedUtilsCtx) {
-      const scanned = await scanDirExports(nestedUtilsDirs, { fileFilter: file => !isIgnored(file) })
-      await nestedUtilsCtx.modifyDynamicImports(() => scanned.filter(i => !i.type))
+    const fileFilter = (file: string) => !isIgnored(file)
+    const [nestedScanned, mainScanned] = await Promise.all([
+      nestedUtilsCtx
+        ? scanExistingDirExports(nestedUtilsDirs, nuxt.options.rootDir, { fileFilter })
+        : undefined,
+      scanDirs.length > 0
+        ? scanExistingDirExports(scanDirs, nuxt.options.rootDir, { fileFilter })
+        : undefined,
+    ])
+    if (nestedUtilsCtx && nestedScanned) {
+      await nestedUtilsCtx.modifyDynamicImports(() => nestedScanned.filter(i => !i.type))
     }
-    if (scanDirs.length === 0) {
+    if (!mainScanned) {
       await ctx.modifyDynamicImports(() => [])
       return
     }
-    const scanned = await scanDirExports(scanDirs, {
-      fileFilter: file => !isIgnored(file),
-    })
-    for (const i of scanned) {
+    for (const i of mainScanned) {
       i.priority ??= layerPriorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
     }
-    await ctx.modifyDynamicImports(() => scanned)
+    await ctx.modifyDynamicImports(() => mainScanned)
   }
 
   async function reportNestedUtils (code: string, id: string) {
@@ -164,6 +184,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   async function reportDisabledPresets (code: string, id: string) {
+    const disabledPresetsCtx = await getDisabledPresetsCtx()
     if (!disabledPresetsCtx) { return }
     const { imports: detected } = await disabledPresetsCtx.injectImports(code, id, { autoImport: true, id } as InjectImportsOptions)
     const imports = detected.filter(i => i.name !== GLOBAL_FETCH_IMPORT.name || i.from !== GLOBAL_FETCH_IMPORT.from)
@@ -212,7 +233,8 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   function queueGlobalFetchReport (id: string) {
-    if (reportedGlobalFetch.has(id)) { return }
+    // the compat layer seeds `globalThis.$fetch` before the server handles a request
+    if (reportedGlobalFetch.has(id) || context.nitroV2CompatActive?.()) { return }
     reportedGlobalFetch.add(id)
     pendingGlobalFetch.add(id)
     clearTimeout(globalFetchTimer)
@@ -538,4 +560,55 @@ function renderTypeReExports (imports: Import[], resolveFrom: (i: Import) => str
     }
   }
   return lines.join('\n')
+}
+
+const GLOB_META_RE = /[*?[\]{}()]/
+
+function getStaticGlobBase (pattern: string): string {
+  const normalized = pattern.replace(/\\/g, '/')
+  const match = GLOB_META_RE.exec(normalized)
+  if (!match) {
+    return normalized
+  }
+  const prefix = normalized.slice(0, match.index)
+  const lastSlash = prefix.lastIndexOf('/')
+  return lastSlash === -1 ? '' : prefix.slice(0, lastSlash)
+}
+
+async function scanExistingDirExports (dirs: string[], rootDir: string, options: ScanDirExportsOptions): Promise<Import[]> {
+  if (dirs.length === 0) {
+    return []
+  }
+  if (dirs.some(dir => dir.startsWith('!'))) {
+    return scanDirExports(dirs, { cwd: rootDir, ...options })
+  }
+  const existing = dirs.filter((dir) => {
+    const base = getStaticGlobBase(dir)
+    if (!base) { return true }
+    return existsSync(isAbsolute(base) ? base : resolve(rootDir, base))
+  })
+  if (existing.length === 0) {
+    return []
+  }
+  const scanOne = (dir: string) => {
+    const base = getStaticGlobBase(dir)
+    const cwd = isAbsolute(dir) && base ? dirname(base) : rootDir
+    return scanDirExports([dir], { cwd, ...options })
+  }
+  if (existing.length === 1) {
+    return scanOne(existing[0]!)
+  }
+  const results = await Promise.all(existing.map(scanOne))
+  const seen = new Set<string>()
+  const merged: Import[] = []
+  for (const list of results) {
+    for (const item of list) {
+      const key = `${item.from}\0${item.name}\0${item.as ?? ''}\0${item.type ? 1 : 0}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(item)
+      }
+    }
+  }
+  return dedupeDtsExports(merged)
 }

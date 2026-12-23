@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/vite-builder",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -28,6 +28,7 @@
     "clickable-path": "catalog:build",
     "consola": "catalog:build",
     "defu": "catalog:build",
+    "devalue": "catalog:app-runtime",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
     "generic-names": "catalog:build",
@@ -39,7 +40,6 @@
     "pathe": "catalog:build",
     "pkg-types": "catalog:build",
     "rolldown-string": "catalog:vite",
-    "seroval": "catalog:build",
     "std-env": "catalog:build",
     "tinyglobby": "catalog:build",
     "ufo": "catalog:build",
@@ -72,7 +72,7 @@
     "nuxt": "workspace:*",
     "rolldown": "^1.1.5",
     "rollup-plugin-visualizer": "^6.0.0 || ^7.0.1",
-    "vue": "^3.3.4"
+    "vue": "^3.5.0"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {

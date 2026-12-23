@@ -1,4 +1,5 @@
-import { rm } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 import { defineConfig } from 'tsdown'
 import { vueSfcPlugin } from 'vue-sfc-transformer/rolldown'
@@ -13,8 +14,10 @@ function cleanDist (outDir: string) {
 
 const RUNTIME_TREES = [
   'src/app',
+  'src/csp/runtime',
   'src/head/runtime',
   'src/components/runtime',
+  'src/islands-v2/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
   'src/webmcp/runtime',
@@ -31,6 +34,7 @@ const RUNTIME_NEVER_BUNDLE = [
   /^#build(\/|$)/,
   /^#internal(\/|$)/,
   /^#imports$/,
+  /^#islands-v2-manifest$/,
   /^#pages(\/|$)/,
   /^#unhead(\/|$)/,
   /^nuxt(\/|$)/,
@@ -44,6 +48,9 @@ const RUNTIME_NEVER_BUNDLE = [
   'vue-bundle-renderer',
   /^vue-bundle-renderer(\/|$)/,
 ]
+
+// TODO: remove in the next alpha, once nuxt-og-image stops hardcoding `appDir` + `/island-hash.js`
+const ISLAND_HASH_STUB = 'export * from \'./island-hash.mjs\'\n'
 
 export default defineConfig([
   {
@@ -97,6 +104,14 @@ export default defineConfig([
     plugins: [
       failOnInvalidAnnotation(),
       checkImportTargets(import.meta.dirname),
+      {
+        name: 'nuxt:island-hash-stub',
+        async writeBundle (outputOptions) {
+          const file = join(resolve(import.meta.dirname, outputOptions.dir ?? 'dist'), 'app/island-hash.js')
+          await mkdir(dirname(file), { recursive: true })
+          await writeFile(file, ISLAND_HASH_STUB, 'utf-8')
+        },
+      },
       vueSfcPlugin({
         srcDir: 'src',
         cwd: import.meta.dirname,

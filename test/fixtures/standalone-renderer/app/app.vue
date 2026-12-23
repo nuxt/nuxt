@@ -101,6 +101,9 @@ if (path.includes('clear-error')) {
     <p id="greeting">
       {{ config.public.greeting }}
     </p>
+    <Suspense v-if="path.startsWith('/late-throws')">
+      <LateThrow />
+    </Suspense>
     <DeferredPanel v-if="path.startsWith('/deferred-panel')" />
     <Suspense v-if="lateFailure">
       <LateFailure :shape="lateFailure" />

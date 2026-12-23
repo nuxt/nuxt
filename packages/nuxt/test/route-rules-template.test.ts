@@ -6,6 +6,7 @@ import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Nuxt } from '@nuxt/schema'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { routeRulesTemplate } from '../src/core/templates.ts'
 import type { NuxtPage } from '../schema.ts'
@@ -167,21 +168,33 @@ describe('route rules template', () => {
   })
 
   it('rejects regex constraints that depend on letter case when case-insensitive', async () => {
-    await expect(getRouteRulesTemplate(false, undefined, { '/upper/:id([A-Z]+)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on letter case (`[A-Z]`)')
-    await expect(getRouteRulesTemplate(false, undefined, { '/upper/:id([A-Z]+)': { headers: { 'x-test': '1' } } })).resolves.toBeTypeOf('string')
-    const matcher = await evaluateMatcher(await getRouteRulesTemplate(true, undefined, { '/upper/:id([A-Z]+)': { appMiddleware: 'auth' } }))
-    expect(matcher('/upper/ABC').appMiddleware).toEqual({ auth: true })
-    expect(matcher('/upper/abc').appMiddleware).toBeUndefined()
+    const logs = captureConsole()
+    try {
+      await expect(getRouteRulesTemplate(false, undefined, { '/upper/:id([A-Z]+)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on letter case (`[A-Z]`)')
+      await expect(getRouteRulesTemplate(false, undefined, { '/upper/:id([A-Z]+)': { headers: { 'x-test': '1' } } })).resolves.toBeTypeOf('string')
+      const matcher = await evaluateMatcher(await getRouteRulesTemplate(true, undefined, { '/upper/:id([A-Z]+)': { appMiddleware: 'auth' } }))
+      expect(matcher('/upper/ABC').appMiddleware).toEqual({ auth: true })
+      expect(matcher('/upper/abc').appMiddleware).toBeUndefined()
+    } finally {
+      logs.restore()
+    }
+    logs.expectDiagnostics('NUXT_B4022')
   })
 
   it('rejects regex constraints that depend on percent-encoding', async () => {
-    for (const sensitive of [true, false]) {
-      await expect(getRouteRulesTemplate(sensitive, undefined, { '/accent/:id([é])': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`[é]`)')
-      await expect(getRouteRulesTemplate(sensitive, undefined, { '/sigma/:id([a-zς]+)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`[a-zς]`)')
-      await expect(getRouteRulesTemplate(sensitive, undefined, { '/any/:id(.)': { headers: { 'x-test': '1' } } })).rejects.toThrow('depends on percent-encoding (`.`)')
-      await expect(getRouteRulesTemplate(sensitive, undefined, { '/é:slug(\\bfoo)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`\\b`)')
-      await expect(getRouteRulesTemplate(sensitive, undefined, { '/é-:slug(foo\\B)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`\\B`)')
+    const logs = captureConsole()
+    try {
+      for (const sensitive of [true, false]) {
+        await expect(getRouteRulesTemplate(sensitive, undefined, { '/accent/:id([é])': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`[é]`)')
+        await expect(getRouteRulesTemplate(sensitive, undefined, { '/sigma/:id([a-zς]+)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`[a-zς]`)')
+        await expect(getRouteRulesTemplate(sensitive, undefined, { '/any/:id(.)': { headers: { 'x-test': '1' } } })).rejects.toThrow('depends on percent-encoding (`.`)')
+        await expect(getRouteRulesTemplate(sensitive, undefined, { '/é:slug(\\bfoo)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`\\b`)')
+        await expect(getRouteRulesTemplate(sensitive, undefined, { '/é-:slug(foo\\B)': { appMiddleware: 'auth' } })).rejects.toThrow('depends on percent-encoding (`\\B`)')
+      }
+    } finally {
+      logs.restore()
     }
+    logs.expectDiagnostics(Array(10).fill('NUXT_B4026'))
   })
 
   it('applies `appMiddleware` from rules with regex constraints read from the config', async () => {
@@ -354,11 +367,22 @@ describe('router options template', () => {
   }
 
   it('rejects router options files that set `sensitive`', async () => {
-    await expect(getRouterOptionsTemplate('export default { sensitive: false }')).rejects.toThrow('sets `sensitive`')
+    const logs = captureConsole()
+    try {
+      await expect(getRouterOptionsTemplate('export default { sensitive: false }')).rejects.toThrow('sets `sensitive`')
+    } finally {
+      logs.restore()
+    }
+    logs.expectDiagnostics('NUXT_B4023')
   })
 
   it('uses `sensitive` from the config', async () => {
     const contents = await getRouterOptionsTemplate('const options = { sensitive: false }\nexport default options')
     expect(contents.trim().split('\n').slice(-2)).toEqual(['sensitive: true,', '}'])
+  })
+
+  it('sets `sensitive` only once', async () => {
+    const contents = await getRouterOptionsTemplate('export default {}')
+    expect(contents.match(/\bsensitive\b/g)).toHaveLength(1)
   })
 })

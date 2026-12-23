@@ -1,8 +1,7 @@
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { existsSync, promises as fsp, mkdirSync, writeFileSync } from 'node:fs'
 import { cpus } from 'node:os'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { randomBytes, randomUUID } from 'node:crypto'
+import { randomBytes } from 'node:crypto'
 import process from 'node:process'
 import type { Nuxt, NuxtOptions, NuxtPage, NuxtServerBuilderMeta, ServerRouteSegment } from '@nuxt/schema'
 import { addRoute, createRouter as createRou3Router, routeNodeKeys } from 'rou3'
@@ -13,11 +12,11 @@ import type { Plugin } from 'rollup'
 import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
-import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, logger, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, toDevAllowedHosts, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, ignoreAmbientTypeReExportImports, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
-import { defineEventHandler, dynamicEventHandler, handleCors, setHeader, setResponseStatus } from 'h3'
+import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
 import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
 import { ImpoundPlugin } from 'impound'
@@ -28,13 +27,13 @@ import nitroBuilder from '../package.json' with { type: 'json' }
 import { distDir, getLayerNodeModulesExcludePattern, isNuxtDistId, linkStaticDist, relativeWithDot, resolveNitroCommand, timePluginHooks, toArray, toFsDriverIgnorePatterns, toTranspileNoExternal } from './utils.ts'
 import { setupAppManifest, setupPayloadRouteRules } from './app-manifest.ts'
 import { failOnPrerenderErrors } from './prerender.ts'
-import { isLocalDevRequest, isLoopbackPeer, vouchForLoopbackPeer } from './dev-request.ts'
+import { vouchForLoopbackPeer } from './dev-request.ts'
 import { DEV_PEER_TOKEN_ENV } from 'nuxt/internal/dev/peer'
 // TODO: figure out a good way to share this
 import { createImportProtectionPatterns } from '../../nuxt/src/core/plugins/import-protection.ts'
 import { unifyDynamicRouteRuleSegments } from './route-rules.ts'
 import { ROUTE_RULES_ID, getRouteRulesModule, routeRulesMatching } from './route-rules-matching.ts'
-import { createNormalizedRouteRulesRouter, resolveRouteRules } from './route-rules-utils.ts'
+import { createNormalizedRouteRulesRouter, normalizeRouteRulePath, resolveRouteRules } from './route-rules-utils.ts'
 import { nitroBuildDiagnostics } from './diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { addDevServerHandlers, collectServerRegistrations, toPortableDevHandlers } from './registrations.ts'
@@ -206,23 +205,22 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   const builtInRouteRuleKeys = new Set<string>()
 
+  const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
+  const h3Path = JSON.stringify(resolve(distDir, 'h3'))
+  const hasServerPage = (pages?: NuxtPage[]): boolean => {
+    return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
+  }
+  // The page renderer resolves this specifier whether or not islands are enabled.
+  nuxt.options.nitro.virtual ||= {}
+  nuxt.options.nitro.virtual['#internal/nuxt/island-renderer.mjs'] = () => {
+    // sync conditions with /packages/nuxt/src/core/templates.ts#L539
+    if (nuxt.options.experimental.componentIslands && (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')))) {
+      return `export { default, renderIslandInProcess } from ${islandHandlerPath}`
+    }
+    return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {}); export const renderIslandInProcess = undefined`
+  }
+
   if (nuxt.options.experimental.componentIslands) {
-    const islandHandlerPath = JSON.stringify(resolve(distDir, 'runtime/handlers/island'))
-    const h3Path = JSON.stringify(resolve(distDir, 'h3'))
-    const ISLAND_RENDERER_KEY = '#internal/nuxt/island-renderer.mjs'
-
-    const hasServerPage = (pages?: NuxtPage[]): boolean => {
-      return Boolean(pages?.some(p => p.mode === 'server' || hasServerPage(p.children)))
-    }
-
-    nuxt.options.nitro.virtual ||= {}
-    nuxt.options.nitro.virtual[ISLAND_RENDERER_KEY] = () => {
-      // sync conditions with /packages/nuxt/src/core/templates.ts#L539
-      if (nuxt.options.dev || nuxt.options.experimental.componentIslands !== 'auto' || hasServerPage(nuxt.apps.default?.pages) || nuxt.apps.default?.components?.some(c => c.mode === 'server' && !nuxt.apps.default?.components.some(other => other.pascalName === c.pascalName && other.mode === 'client'))) {
-        return `export { default } from ${islandHandlerPath}`
-      }
-      return `import { defineEventHandler } from ${h3Path}; export default defineEventHandler(() => {});`
-    }
     nuxt.options.serverHandlers.push({
       route: '/__nuxt_island/**',
       handler: resolve(distDir, 'runtime/handlers/island-renderer'),
@@ -267,11 +265,27 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // TODO: remove the Nitro virtual template context fallback before Nuxt 5 is released
   wrapNitroVirtualTemplates(nuxt, nuxt.options.nitro.virtual)
 
+  const builtInRuntimeDir = withTrailingSlash(resolve(distDir, 'runtime'))
+  const PAGE_ONLY_ROUTE_RULES = new Set(['ssr', 'streaming', 'appLayout', 'appMiddleware', 'noScripts', 'prerender'])
+  const isBuiltInServerPath = (path: string | undefined) => !!path && isWithinDir(path, builtInRuntimeDir)
+  const routeCouldMatchIsland = (route: string | undefined, baseURL: string, fold: boolean) => {
+    if (!route || route === '/' || route === '/**' || route === '/*') { return true }
+    const folded = normalizeRouteRulePath(route, fold)
+    const base = baseURL && baseURL !== '/' ? withoutTrailingSlash(normalizeRouteRulePath(baseURL, fold)) : ''
+    const stripped = base && (folded === base || folded.startsWith(base + '/')) ? (folded.slice(base.length) || '/') : folded
+    // A key that starts with the base may also name an island path whose first segment is the base.
+    return pathCouldMatchIsland(stripped) || pathCouldMatchIsland(folded)
+  }
+  const pathCouldMatchIsland = (path: string) => {
+    if (path === '/' || path === '/**' || path === '/*' || path.startsWith('/__nuxt_island')) { return true }
+    const firstSegment = path.slice(1).split('/', 1)[0] ?? ''
+    return firstSegment.includes('*') || firstSegment.includes(':')
+  }
   const serverRuntime = getServerRuntime({
     unheadOptions: '#internal/unhead-options.mjs',
     headConfig: '#internal/unhead.config.mjs',
     // islands depend on the resolved app, which only the app build knows
-    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive } from '#internal/nuxt.config.mjs'`,
+    prelude: `import { componentIslands as _componentIslands, componentIslandsActive as _componentIslandsActive, islandTeleports as _islandTeleports } from '#internal/nuxt.config.mjs'`,
     overrides: async () => {
       const runtimePayloadExtraction = !!nuxt.options.experimental.payloadExtraction && Object.values(nitro.options.routeRules).some(r => r.isr || r.cache)
       // `href_matches` patterns (URLPattern syntax) for routes served under a
@@ -296,6 +310,19 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       const spaPageSources = !nuxt.options.ssr || Object.values(nitro.options.routeRules).some(r => r.ssr === false)
         ? (nitro.options as { _spaPageSources?: Record<string, string[]> })._spaPageSources ?? {}
         : {}
+      const hasServerIslandRules = (rules: Record<string, unknown>) =>
+        Object.entries(rules).some(([key, value]) => !key.startsWith('_') && !PAGE_ONLY_ROUTE_RULES.has(key) && value !== undefined && value !== false)
+      const fold = !nuxt.options.router.options.sensitive
+      const baseURL = nuxt.options.app.baseURL || '/'
+      const islandRuleRoutes = Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, method: '', data }))
+      const islandRules = resolveRouteRules<NitroRouteRules>(createNormalizedRouteRulesRouter(islandRuleRoutes, '', fold), '/__nuxt_island/_.json', fold) as Record<string, unknown>
+      const hasIslandRouteRules = hasServerIslandRules(islandRules)
+        || islandRuleRoutes.some(r => routeCouldMatchIsland(r.route, baseURL, fold) && hasServerIslandRules(r.data as Record<string, unknown>))
+      const hasIslandHandlerOrMiddleware = [...nitro.options.handlers, ...nitro.scannedHandlers].some(h =>
+        !isBuiltInServerPath(h.handler)
+        && routeCouldMatchIsland(h.route, baseURL, fold),
+      ) || nuxt.options.devServerHandlers.some(h => routeCouldMatchIsland(h.route, baseURL, fold))
+      const hasUserNitroPlugins = nitro.options.plugins.some(p => !isBuiltInServerPath(p))
       return {
         NUXT_PRERENDER_ERROR_PAGES: JSON.stringify(errorPages),
         NUXT_PRERENDER_NO_SSR_ROUTES: JSON.stringify(noSSRRoutes),
@@ -309,6 +336,8 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
         spaTemplate: JSON.stringify(await resolveSpaLoadingTemplate(nuxt)),
         componentIslands: '_componentIslands',
         componentIslandsActive: '_componentIslandsActive',
+        islandTeleports: '_islandTeleports',
+        islandInProcess: String(!hasIslandRouteRules && !hasIslandHandlerOrMiddleware && !hasUserNitroPlugins),
       }
     },
   }, nuxt)
@@ -338,6 +367,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     buildDir: nuxt.options.buildDir,
     experimental: {
       asyncContext: nuxt.options.experimental.asyncContext,
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       typescriptBundlerResolution: nuxt.options.future.typescriptBundlerResolution || nuxt.options.typescript?.tsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler' || nuxt.options.typescript.serverTsConfig?.compilerOptions?.moduleResolution?.toLowerCase() === 'bundler',
     },
     framework: {
@@ -1037,40 +1067,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     handler: resolve(distDir, 'runtime/handlers/renderer'),
   })
 
-  // TODO: refactor into a module when this is more full-featured
-  // add Chrome devtools integration
-  if (nuxt.options.experimental.chromeDevtoolsProjectSettings) {
-    const cacheDir = resolve(nuxt.options.rootDir, 'node_modules/.cache/nuxt')
-    let projectConfiguration = await readFile(join(cacheDir, 'chrome-workspace.json'), 'utf-8')
-      .then(r => JSON.parse(r))
-      .catch(() => null)
-
-    if (!projectConfiguration) {
-      projectConfiguration = { uuid: randomUUID() }
-      await mkdir(cacheDir, { recursive: true })
-      await writeFile(join(cacheDir, 'chrome-workspace.json'), JSON.stringify(projectConfiguration), 'utf-8')
-    }
-
-    nitro.options.devHandlers.push({
-      route: '/.well-known/appspecific/com.chrome.devtools.json',
-      handler: defineEventHandler((event) => {
-        // The response discloses the absolute project root and a stable workspace UUID, so
-        // require a genuine loopback peer: `isLocalDevRequest` alone is forgeable by a
-        // non-browser LAN client sending `Host: localhost`.
-        if (!isLoopbackPeer(event) || !isLocalDevRequest(event, getDevHandlerAllowedHosts(nuxt))) {
-          setResponseStatus(event, 403)
-          return 'Forbidden'
-        }
-        return {
-          workspace: {
-            ...projectConfiguration,
-            root: nuxt.options.rootDir,
-          },
-        }
-      }),
-    })
-  }
-
   if (!nuxt.options.dev && nuxt.options.experimental.noVueServer) {
     nitro.hooks.hook('rollup:before', (nitro) => {
       if (nitro.options.preset === 'nitro-prerender') {
@@ -1288,16 +1284,11 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       await prerender(nitro)
 
-      logger.restoreAll()
-      try {
-        const report = nitro.options.static
-          ? undefined
-          : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: 'rollup' }, nuxt)
-        await build(nitro)
-        await report?.done(nitro.options.output.serverDir)
-      } finally {
-        logger.wrapAll()
-      }
+      const report = nitro.options.static
+        ? undefined
+        : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: 'rollup' }, nuxt)
+      await build(nitro)
+      await report?.done(nitro.options.output.serverDir)
 
       await symlinkDist()
     } finally {
@@ -1319,10 +1310,6 @@ function unifyRuntimeRouteRules (nitro: Nitro) {
       },
     })
   })
-}
-
-function getDevHandlerAllowedHosts (nuxt: Nuxt): ReadonlySet<string> | true {
-  return toDevAllowedHosts(resolveAllowedHosts(nuxt.options))
 }
 
 /**

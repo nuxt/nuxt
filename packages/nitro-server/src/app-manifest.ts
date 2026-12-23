@@ -6,7 +6,7 @@ import type { Nitro, NitroConfig } from 'nitro/types'
 import { addTemplate } from '@nuxt/kit'
 import { defu } from 'defu'
 
-import { createNormalizedRouteRulesRouter, isDynamicRouteRuleKey, mergeMethodRouteRulesRoutes, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { createNormalizedRouteRulesRouter, isDynamicRouteRuleKey, mergeMethodRouteRulesRoutes, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, resolveBuildId, resolveBuildTimestamp, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
 
 /**
@@ -14,12 +14,11 @@ import { relativeWithDot, usesNitroViteEnvironment } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
-  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
-  const buildTimestamp = Date.now()
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: resolveBuildId(nuxt) }
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
   const tempDir = join(nuxt.options.buildDir, 'manifest')
+  const bundledManifest = join(nuxt.options.buildDir, 'app-manifest.json')
 
   nitroConfig.prerender ||= {}
   nitroConfig.prerender.ignore ||= []
@@ -40,7 +39,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     },
   )
 
-  nuxt.options.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+  nuxt.options.alias['#app-manifest'] = bundledManifest
 
   // keeps the generated tsconfigs independent of the build id
   addTemplate({
@@ -57,18 +56,20 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   // write stub manifest before build so external import of #app-manifest can be resolved
   if (!nuxt.options._prepare && (!nuxt.options.dev || usesNitroViteEnvironment(nuxt))) {
     nuxt.hook('build:before', async () => {
-      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
+      const manifest = JSON.stringify({
+        id: resolveBuildId(nuxt),
+        timestamp: resolveBuildTimestamp(nuxt),
         prerendered: [],
-      }))
+      })
+      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
+      await fsp.writeFile(join(tempDir, `meta/${resolveBuildId(nuxt)}.json`), manifest)
+      await fsp.writeFile(bundledManifest, manifest)
     })
   }
 
   nuxt.hook('nitro:config', (config) => {
     config.alias ||= {}
-    config.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+    config.alias['#app-manifest'] = bundledManifest
   })
 
   nuxt.hook('nitro:init', (nitro) => {
@@ -90,9 +91,12 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
         }
       }
 
+      // read here, as they change when the build cache cannot be used
+      const id = resolveBuildId(nuxt)
+      const timestamp = resolveBuildTimestamp(nuxt)
       const manifest = {
-        id: buildId,
-        timestamp: buildTimestamp,
+        id,
+        timestamp,
         prerendered: nuxt.options.dev ? [] : [...prerenderedRoutes].sort(),
       }
 
@@ -100,11 +104,11 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
         ? join(nitro.options.output.publicDir, manifestPrefix)
         : tempDir
       await fsp.mkdir(join(dir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(dir, 'latest.json'), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
-      }))
-      await fsp.writeFile(join(dir, `meta/${buildId}.json`), JSON.stringify(manifest))
+      await fsp.writeFile(join(dir, 'latest.json'), JSON.stringify({ id, timestamp }))
+      await fsp.writeFile(join(dir, `meta/${id}.json`), JSON.stringify(manifest))
+      if (!target) {
+        await fsp.writeFile(bundledManifest, JSON.stringify(manifest))
+      }
     }
     // seed the manifest so `#app-manifest` resolves during bundling,
     // and refresh it after prerendering with the actual prerendered routes.
@@ -112,6 +116,13 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     // starts, so the final copy is emitted once public assets have been copied.
     nitro.hooks.hook('build:config', () => writeAppManifest())
     if (usesNitroViteEnvironment(nuxt)) {
+      // nitro calls `build:config` while the Vite config is resolved, before the build cache is compared
+      nuxt.options.vite.plugins.push({
+        name: 'nuxt:app-manifest',
+        apply: 'build',
+        sharedDuringBuild: true,
+        buildApp: { order: 'pre', handler: () => writeAppManifest() },
+      })
       nitro.hooks.hook('compiled', () => writeAppManifest('public'))
     }
     nitro.hooks.hook('prerender:done', () => writeAppManifest('public'))
@@ -146,7 +157,7 @@ export function setupPayloadRouteRules (nuxt: Nuxt, options: { nuxt4Host?: boole
       const generatedKeys: string[] = []
       const contributions: Array<[payloadKey: string, dynamic: boolean, defaults: Record<string, any>]> = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
-      const payloadSuffixes = (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
+      const payloadSuffixes = options.nuxt4Host && (nuxt.options.experimental as { renderJsonPayloads?: boolean }).renderJsonPayloads === false ? ['/_payload.json', '/_payload.js'] : ['/_payload.json']
       const fold = !nuxt.options.router.options.sensitive
       const routes = mergeMethodRouteRulesRoutes(nitro.routing.routeRules.routes)
       const matcher = createNormalizedRouteRulesRouter(routes, '', fold)

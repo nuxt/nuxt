@@ -3,13 +3,15 @@ import process from 'node:process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { getRandomPort } from 'get-port-please'
 import type { Plugin } from 'vite'
 import type { NuxtConfig } from 'nuxt/schema'
 import { join } from 'pathe'
 
-import { buildFixture } from './utils.ts'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
+import { SSRStylesPlugin } from '../src/plugins/ssr-styles.ts'
+import { buildFixture, writeFiles } from './utils.ts'
 
 const tmpDir = fileURLToPath(new URL('./.tmp/ssr-styles', import.meta.url))
 
@@ -163,14 +165,14 @@ describe('ssr styles', () => {
     await rm(tmpDir, { recursive: true, force: true })
     await writeApp()
 
-    await expect(build({}, [{
+    await withDiagnosticsAsync(() => expect(build({}, [{
       name: 'test:client-waits-for-client-build',
       transform (code, id) {
         if (this.environment.name === 'client' && id.endsWith('app.vue')) {
           return `${code}\nimport ${JSON.stringify('\0nuxt:ssr-styles:client-build')}`
         }
       },
-    }])).rejects.toThrow('NUXT_B7038')
+    }])).rejects.toThrow('NUXT_B7038'), 'NUXT_B7038')
   }, 240 * 1000)
 
   it('fails when the server entry is not transformed while the client is building', async () => {
@@ -178,12 +180,12 @@ describe('ssr styles', () => {
     await writeApp()
     await writeFile(join(tmpDir, 'server-entry.mjs'), 'export default {}')
 
-    await expect(build({}, [{
+    await withDiagnosticsAsync(() => expect(build({}, [{
       name: 'test:replace-server-entry',
       configResolved (config) {
         config.environments.ssr!.build.rolldownOptions.input = join(tmpDir, 'server-entry.mjs')
       },
-    }])).rejects.toThrow('NUXT_B7039')
+    }])).rejects.toThrow('NUXT_B7039'), 'NUXT_B7039')
   }, 240 * 1000)
 
   it.each([false, true])('inlines global CSS when a module rewires the client entry (asyncEntry: %s)', async (asyncEntry) => {
@@ -203,4 +205,122 @@ describe('ssr styles', () => {
     const inlined = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
     expect(inlined).toContain('.rewired{color:#abcdef}')
   }, 240 * 1000)
+
+  it('skips bare SSR CSS compilation while retaining CSS modules, inline imports, and aliased CSS modules', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await writeFiles(tmpDir, {
+      'app/global.css': '.global-marker{color:#abcdef}',
+      'app/assets/aliased.css': '.aliased-marker{padding:17px}',
+      'app/named.module.css': '.namedMarker{padding:11px}',
+      'app/raw.css': '.raw-marker{margin:13px}',
+      'app/pages/index.vue': [
+        '<script setup>import "~/assets/aliased.css"</script>',
+        '<template><span class="aliased-marker">index</span></template>',
+      ].join('\n'),
+      'app/pages/other.vue': [
+        '<script setup>import "~/assets/aliased.css"</script>',
+        '<template><span class="aliased-marker">other</span></template>',
+      ].join('\n'),
+      'node_modules/theme/package.json': JSON.stringify({ name: 'theme', version: '1.0.0', exports: { './theme.css': './theme.module.css' } }),
+      'node_modules/theme/theme.module.css': '.exported{color:#112233}',
+    })
+    await writeApp()
+    await writeFile(join(tmpDir, 'app/app.vue'), [
+      '<script setup>',
+      'import Styled from "./components/Styled.vue"',
+      'import "./global.css"',
+      'import classes from "./named.module.css"',
+      'import raw from "./raw.css?inline"',
+      'import theme from "theme/theme.css"',
+      '</script>',
+      '<template><div class="global-marker" :class="[classes.namedMarker, theme.exported]"><Styled /><NuxtPage /><pre>{{ raw }}</pre></div></template>',
+    ].join('\n'))
+
+    const transforms = await build()
+    expect(transforms.filter(id => /\/(?:global|imported|aliased)\.css$/.test(id))).toEqual([])
+    expect(transforms.some(id => id.includes('named.module.css'))).toBe(true)
+    expect(transforms.some(id => id.includes('raw.css?inline'))).toBe(true)
+    expect(transforms.some(id => id.includes('theme.module.css'))).toBe(true)
+
+    const html = await render()
+    const styles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]).join('\n')
+    expect(styles).toContain('.global-marker{color:#abcdef}')
+    expect(styles).toContain('.aliased-marker{padding:17px}')
+    expect(styles).toContain('border-width:7px')
+    expect(html).toContain('<pre>.raw-marker{margin:13px}</pre>')
+  }, 240 * 1000)
+})
+
+describe('SSRStylesPlugin SSR resolution and extraction', () => {
+  function createSSRPlugin (components: Array<{ island?: boolean, filePath: string }> = [], ssrEmitAssets = false) {
+    const plugin = SSRStylesPlugin({
+      options: {
+        dev: false,
+        srcDir: '/project',
+        buildDir: '/project/.nuxt',
+        features: { inlineStyles: true },
+        css: [],
+        _noScriptsPageSources: [],
+      },
+      apps: { default: { components, pages: [] } },
+      hook: vi.fn(),
+    } as any) as any
+    return plugin.applyToEnvironment({ name: 'ssr', config: { build: { ssrEmitAssets } } })
+  }
+
+  it.each([
+    '/project/theme.js',
+    '/project/styles.css.ts',
+    '/project/theme.css?raw',
+    '/project/theme.css?url',
+    '/project/theme.module.css',
+    '\0virtual:theme.css',
+    'virtual:theme.css',
+  ])('does not stub CSS-like requests that resolve to %s', async (resolvedId) => {
+    const ssr = createSSRPlugin()
+    const resolved = { id: resolvedId }
+    const result = await ssr.resolveId.handler.call(
+      { resolve: vi.fn().mockResolvedValue(resolved) },
+      'theme/theme.css',
+      '/project/app.vue',
+      {},
+    )
+    expect(result).toEqual(resolved)
+  })
+
+  it('does not stub bare SSR CSS when build.ssrEmitAssets is enabled', async () => {
+    const ssr = createSSRPlugin([], true)
+    const resolved = { id: '/project/global.css' }
+    const result = await ssr.resolveId.handler.call(
+      { resolve: vi.fn().mockResolvedValue(resolved) },
+      './global.css',
+      '/project/app.vue',
+      {},
+    )
+    expect(result).toEqual({ ...resolved, moduleSideEffects: false })
+  })
+
+  it.each([
+    'import "./island.css";',
+    String.raw`import "./island.\x63ss";`,
+    String.raw`import "./island.\u0063ss";`,
+    'import "./island.c\\\nss";',
+    'import // comment\u2028 "./island.\\x63ss";',
+    'import /* c */ "./island.\\x63ss";',
+    '`import /* `; import "./island.\\x63ss";',
+    'const a = `import /*/*//*/`; import /*//*/ "./island.\\x63ss";',
+  ])('extracts CSS from static import %s', async (code) => {
+    const ssr = createSSRPlugin([{ island: true, filePath: '/project/Island.vue' }])
+    const emitFile = vi.fn().mockReturnValue('style-ref')
+    await ssr.transform.handler.call({
+      resolve: vi.fn((source: string) => Promise.resolve({ id: source.startsWith('./') ? '/project/' + source.slice(2) : source })),
+      emitFile,
+      warn: vi.fn(),
+      parse: vi.fn(),
+    }, code, '/project/Island.vue')
+    expect(emitFile).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'chunk',
+      id: '/project/island.css?inline&used',
+    }))
+  })
 })

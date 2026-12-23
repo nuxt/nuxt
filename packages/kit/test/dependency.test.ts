@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { x } from 'tinyexec'
 import nuxt from '../../nuxt/package.json' with { type: 'json' }
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { ensureDependencyInstalled, findPackageMissingSubpath, getAddDependencyCommand, toPackageName } from '../src/dependency.ts'
 import { logger } from '../src/logger.ts'
 import { createTempDir, fakePackage, writeFiles } from './utils.ts'
@@ -107,7 +108,7 @@ describe('ensureDependencyInstalled', () => {
     const prompt = vi.spyOn(logger, 'prompt').mockResolvedValue(true)
     installCreatesPackage('@scope/missing', { './plugin': './index.js' })
 
-    await expect(ensureDependencyInstalled('@scope/missing/plugin', { rootDir, searchPaths: [] })).resolves.toBe(true)
+    await withDiagnosticsAsync(() => expect(ensureDependencyInstalled('@scope/missing/plugin', { rootDir, searchPaths: [] })).resolves.toBe(true), 'NUXT_B5010')
 
     expect(prompt).toHaveBeenCalledWith('Do you want to install `@scope/missing`?', expect.anything())
     expect(x).toHaveBeenCalledOnce()
@@ -121,7 +122,7 @@ describe('ensureDependencyInstalled', () => {
     vi.spyOn(logger, 'prompt').mockResolvedValue(true)
     installCreatesPackage('other', { '.': './index.js' })
 
-    await expect(ensureDependencyInstalled(['tailwindcss/nesting', 'other'], { rootDir, searchPaths: [] })).resolves.toEqual(['tailwindcss/nesting'])
+    await withDiagnosticsAsync(() => expect(ensureDependencyInstalled(['tailwindcss/nesting', 'other'], { rootDir, searchPaths: [] })).resolves.toEqual(['tailwindcss/nesting']), 'NUXT_B5010')
 
     const [, args] = vi.mocked(x).mock.calls[0]!
     expect(args).toContain('other')
@@ -133,8 +134,10 @@ describe('ensureDependencyInstalled', () => {
     installCreatesPackage('dev-dependency', { '.': './index.js' })
     installCreatesPackage('regular-dependency', { '.': './index.js' })
 
-    await expect(ensureDependencyInstalled('dev-dependency', { rootDir, searchPaths: [] })).resolves.toBe(true)
-    await expect(ensureDependencyInstalled('regular-dependency', { rootDir, searchPaths: [], dev: false })).resolves.toBe(true)
+    await withDiagnosticsAsync(async () => {
+      await expect(ensureDependencyInstalled('dev-dependency', { rootDir, searchPaths: [] })).resolves.toBe(true)
+      await expect(ensureDependencyInstalled('regular-dependency', { rootDir, searchPaths: [], dev: false })).resolves.toBe(true)
+    }, ['NUXT_B5010', 'NUXT_B5010'])
 
     const calls = vi.mocked(x).mock.calls
     expect(calls[0]![1]).toContain('-D')
@@ -145,7 +148,7 @@ describe('ensureDependencyInstalled', () => {
     vi.spyOn(logger, 'prompt').mockResolvedValue(true)
     installCreatesPackage('@scope/other', { '.': './index.js' })
 
-    await expect(ensureDependencyInstalled('@scope/other/plugin', { rootDir, searchPaths: [] })).resolves.toBe(false)
+    await withDiagnosticsAsync(() => expect(ensureDependencyInstalled('@scope/other/plugin', { rootDir, searchPaths: [] })).resolves.toBe(false), 'NUXT_B5010')
     expect(x).toHaveBeenCalledOnce()
   })
 })

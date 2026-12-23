@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/rspack-builder",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -34,6 +34,7 @@
     "css-minimizer-webpack-plugin": "catalog:webpack",
     "cssnano": "catalog:build",
     "defu": "catalog:build",
+    "devalue": "catalog:app-runtime",
     "esbuild-loader": "catalog:webpack",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
@@ -52,7 +53,6 @@
     "raw-loader": "catalog:webpack",
     "rolldown-string": "catalog:vite",
     "rspack-vue-loader": "catalog:vue",
-    "seroval": "catalog:build",
     "time-fix-plugin": "catalog:webpack",
     "tinyglobby": "catalog:build",
     "ts-checker-rspack-plugin": "catalog:webpack",

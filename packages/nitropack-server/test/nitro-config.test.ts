@@ -1,11 +1,11 @@
 import { execFile } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { basename, dirname, isAbsolute, join, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 import { createHooks } from 'hookable'
@@ -16,6 +16,7 @@ import { loadNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { getRollupConfig } from 'nitropack/rollup'
 import type { Nitro, NitroConfig } from 'nitropack/types'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
 import { setupVuePackage } from '../src/vue-package.ts'
@@ -505,6 +506,8 @@ describe('nitro config', () => {
   }, 60_000)
 
   it('bundles the `@vue/*` packages that vue depends on rather than hoisted copies', async () => {
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-vue-package-'))
     try {
       const vueDir = join(rootDir, 'node_modules/vue')
@@ -533,7 +536,7 @@ describe('nitro config', () => {
             resolveId (id, importer) {
               if (id === 'entry') { return id }
               if (!importer || id.startsWith('.') || id.startsWith('/')) { return }
-              const resolved = resolveModulePath(id, { from: importer, try: true })
+              const resolved = resolveModulePath(id, { from: importer === 'entry' ? join(rootDir, 'index.mjs') : importer, try: true })
               return resolved?.startsWith(rootDir) ? resolved : null
             },
             load: id => id === 'entry' ? `export { version } from 'vue'` : undefined,
@@ -549,6 +552,7 @@ describe('nitro config', () => {
         const pkg = output.find((file): file is OutputAsset => file.fileName === `node_modules/${name}/package.json`)
         expect(JSON.parse(pkg!.source as string)).toMatchObject({ version: '3.5.2' })
       }
+      logs.expectNoLogs()
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }
@@ -700,6 +704,65 @@ describe('nitro config', () => {
     }
   }, 60_000)
 
+  it('loads the bundled vue from the output `chunks` when the output has no `node_modules`', async () => {
+    const rootDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-chunks-')))
+    const outDir = join(rootDir, 'server')
+    try {
+      await writePackage(join(rootDir, 'node_modules/vue'), 'vue', '3.5.6', `export * from '@vue/runtime-dom'\nexport const version = '3.5.6'\nexport default { version }`)
+      await writePackage(join(rootDir, 'node_modules/@vue/runtime-dom'), '@vue/runtime-dom', '3.5.6', `export * from '@vue/runtime-core'`)
+      await writePackage(join(rootDir, 'node_modules/@vue/runtime-core'), '@vue/runtime-core', '3.5.6', `export * from '@vue/reactivity'`)
+      await writePackage(join(rootDir, 'node_modules/@vue/reactivity'), '@vue/reactivity', '3.5.6', `export function ref (value) { return { value } }`)
+
+      const nuxt = { options: { dev: false, rootDir, appDir: join(rootDir, 'app'), vue: {}, experimental: { externalVue: true } } } as unknown as Nuxt
+      const nitro = { options: { node: true, externals: {}, rollupConfig: {} } } as unknown as Nitro
+      setupVuePackage(nuxt, nitro)
+
+      const bundle = await rollup({
+        input: 'entry',
+        plugins: [
+          ...nitro.options.rollupConfig!.plugins as Plugin[],
+          {
+            name: 'entry',
+            resolveId (id, importer) {
+              if (id === 'entry') { return id }
+              const from = importer === 'entry' ? join(rootDir, 'entry.mjs') : importer
+              if (!from?.startsWith(rootDir)) { return }
+              return resolveModulePath(id, { from, try: true }) ?? null
+            },
+            load: id => id === 'entry' ? `export { default, version } from 'vue'` : undefined,
+          },
+        ],
+      })
+      await bundle.write({ dir: outDir, format: 'esm', entryFileNames: 'index.mjs' })
+      await bundle.close()
+
+      const modulesFacade = await readFile(join(outDir, 'node_modules/vue/index.mjs'), 'utf8')
+      await mkdir(join(outDir, 'node_modules/esm-dep'), { recursive: true })
+      await writeFile(join(outDir, 'node_modules/esm-dep/package.json'), JSON.stringify({ name: 'esm-dep', version: '1.0.0', type: 'module', main: './index.mjs' }))
+      await writeFile(join(outDir, 'node_modules/esm-dep/index.mjs'), `export { default as depDefault, version as depVersion } from 'vue'`)
+      const dep = await import(pathToFileURL(join(outDir, 'node_modules/esm-dep/index.mjs')).href)
+      expect(dep.depVersion).toBe('3.5.6')
+      expect(dep.depDefault).toEqual({ version: '3.5.6' })
+
+      await rm(join(outDir, 'node_modules'), { recursive: true, force: true })
+
+      const server = await import(pathToFileURL(join(outDir, 'index.mjs')).href)
+      expect(server.version).toBe('3.5.6')
+      expect(server.default).toEqual({ version: '3.5.6' })
+      const reactivity = await import(pathToFileURL(join(outDir, 'chunks/_/vue-packages/@vue/reactivity/index.mjs')).href)
+      expect(reactivity.ref('value')).toEqual({ value: 'value' })
+
+      expect(modulesFacade).toContain('export{default}from')
+      expect(modulesFacade).toMatch(/chunks\/_\/vue-packages\/vue\/index\.mjs/)
+      const register = await readFile(join(outDir, 'chunks/_/vue-cjs.mjs'), 'utf8')
+      expect(register).not.toContain('node_modules')
+      expect(register).toContain('from"./vue-packages/vue/index.mjs"')
+      expect(await readFile(join(outDir, 'index.mjs'), 'utf8')).not.toMatch(/from\s*"[^"]*node_modules/)
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
   it.each([
     ['`;`-terminated', `import process from 'node:process';globalThis._importMeta_={url:import.meta.url,env:process.env};`, true, ''],
     ['`;`-terminated and minified', `import o from"node:process";globalThis._importMeta_={url:import.meta.url,env:o.env};`, true, ''],
@@ -744,7 +807,7 @@ describe('nitro config', () => {
       const entryChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'entry.js')!
       expect(entryChunk.code.startsWith('#!/usr/bin/env node\nimport "./chunks/_/vue-cjs.mjs";')).toBe(true)
 
-      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'node_modules/vue/index.mjs')!
+      const vueChunk = output.find((file): file is OutputChunk => file.type === 'chunk' && file.fileName === 'chunks/_/vue-packages/vue/index.mjs')!
       expect(() => parseAst(vueChunk.code)).not.toThrow()
       if (stripped) {
         expect(vueChunk.code).not.toContain('_importMeta_')
@@ -917,7 +980,38 @@ describe('nitro config', () => {
       expect(renderVirtual()).toContain('defineEventHandler(() => {})')
 
       nuxt.apps.default.pages![0]!.children![0]!.mode = 'server'
-      expect(renderVirtual()).toContain('export { default } from ')
+      expect(renderVirtual()).toContain('export { default, renderIslandInProcess } from ')
+    })
+  })
+
+  it.each([
+    ['one island URL', '/__nuxt_island/Foo_abc.json'],
+    ['one percent-encoded island URL', '/%5F%5Fnuxt_island/Foo_abc.json'],
+  ])('renders islands over HTTP with a redirect rule on %s', async (_, route) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules: { [route]: { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('renders islands over HTTP with a rule on islands under a percent-encoded base URL', async () => {
+    await withNitro({ app: { baseURL: '/%61pp/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/%61pp/__nuxt_island/**': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('renders islands over HTTP with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  })
+
+  it('provides an island renderer stub when islands are disabled', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: false } }, (nitro) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as (() => string) | undefined
+      expect(renderVirtual?.()).toContain('export const renderIslandInProcess = undefined')
     })
   })
 })

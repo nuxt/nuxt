@@ -233,11 +233,18 @@ All options can be given a `computed` or `ref` value. These will be watched and 
 **getCachedData default:**
 
 ```ts [Default getCachedData Implementation]
-const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
-  ? nuxtApp.payload.data[key]
-  : nuxtApp.static.data[key]
+const getDefaultCachedData = (key, nuxtApp, ctx) => {
+  if (nuxtApp.isHydrating) {
+    return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
+  }
+
+  if (ctx.cause === 'initial') {
+    return Object.hasOwn(nuxtApp.static.data, key) ? nuxtApp.static.data[key] : undefined
+  }
+}
 ```
-This only caches data when `experimental.payloadExtraction` in `nuxt.config` is enabled.
+
+Nuxt only populates `nuxtApp.static.data` when `experimental.payloadExtraction` in `nuxt.config` is enabled.
 
 ::note
 Under the hood, `lazy: false` uses `<Suspense>` to block the loading of the route before the data has been fetched. Consider using `lazy: true` and implementing a loading state instead for a snappier user experience.

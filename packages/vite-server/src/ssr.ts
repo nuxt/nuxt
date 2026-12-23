@@ -59,6 +59,7 @@ export function setupSSR (nuxt: Nuxt, outputDir: string): { entry: string, handl
     ServerEnvironmentPlugin(nuxt, serverRuntime, entry, serverDir, prerender),
     ServerRuntimeModulesPlugin(nuxt, serverRuntime),
     StaticAssetsURLPlugin(nuxt),
+    HandlerImportLogPlugin(handler),
   )
 
   return { entry, handler, unsupported }
@@ -254,6 +255,27 @@ function ServerEnvironmentPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime, 
   }
 }
 
+/**
+ * Drops the report that the handler's dynamic imports leave it in the chunk of its static
+ * importer. They break the import cycle through `nuxt/server` rather than split the handler out.
+ */
+function HandlerImportLogPlugin (handler: string): Plugin {
+  let handlerId: string | undefined
+  return {
+    name: 'nuxt:vite-server:handler-import-log',
+    apply: 'build',
+    applyToEnvironment: environment => environment.config.consumer === 'server',
+    async buildStart () {
+      handlerId = (await this.resolve(handler))?.id
+    },
+    onLog (_level, log) {
+      if (log.code === 'INEFFECTIVE_DYNAMIC_IMPORT' && log.id === handlerId) {
+        return false
+      }
+    },
+  }
+}
+
 const ASSETS_URL_RE = /^(?:globalThis\.)?__(build|public)AssetsURL\(("(?:[^"\\]|\\.)*")\)$/
 
 /**
@@ -294,7 +316,8 @@ function StaticAssetsURLPlugin (nuxt: Nuxt): Plugin {
  * derives from the client build is read once the client environment has built.
  *
  * In development, a module registered with `addServerTemplate()` is reloaded when the app
- * templates are regenerated and its contents have changed.
+ * templates are regenerated and its contents have changed. So is the renderer config, which
+ * contains the CSP of route rules.
  */
 export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime): Plugin {
   const prefix = '\0nuxt-server-runtime:'
@@ -338,7 +361,7 @@ export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServe
         const module = serverRuntime.modules[specifier]
         if (!module) { return }
         const code = await module.code()
-        if (nuxt.options.dev && Object.hasOwn(nuxt.options._serverTemplates, specifier)) {
+        if (nuxt.options.dev && (specifier === 'nuxt/internal/renderer-config' || Object.hasOwn(nuxt.options._serverTemplates, specifier))) {
           const { name } = this.environment
           const templates = loadedTemplates.get(name) ?? new Map<string, string>()
           loadedTemplates.set(name, templates.set(specifier, code))

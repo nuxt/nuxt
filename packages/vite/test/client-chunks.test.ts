@@ -25,7 +25,7 @@ async function build (files: Record<string, string>, overrides: NuxtConfig = {})
     },
   }
 
-  await buildFixture(tmpDir, { ...overrides, vite: { ...overrides.vite, plugins: [capture] } })
+  await buildFixture(tmpDir, { ...overrides, vite: { ...overrides.vite, plugins: [...overrides.vite?.plugins ?? [], capture] } })
 
   return {
     chunks,
@@ -64,21 +64,31 @@ describe('client chunks', () => {
   }, 120 * 1000)
 
   it('does not merge the static graphs of several entries', async () => {
-    const { chunkOf } = await build(app, {
-      experimental: { componentIslands: { selectiveClient: true } },
-    })
+    const secondEntry: Plugin = {
+      name: 'second-client-entry',
+      applyToEnvironment: environment => environment.name === 'client',
+      buildStart () {
+        this.emitFile({ type: 'chunk', id: join(tmpDir, 'app/second-entry.ts') })
+      },
+    }
+    const { chunkOf } = await build({
+      ...app,
+      'app/second-entry.ts': 'import { h } from \'vue\'\nexport default () => h(\'div\')',
+    }, { vite: { plugins: [secondEntry] } })
 
-    expect(chunkOf('app/components/nuxt-loading-indicator')).toBeDefined()
-    expect(chunkOf('app/components/nuxt-loading-indicator')).not.toBe(chunkOf('@vue/runtime-core'))
+    expect(chunkOf('app/second-entry')).toBeDefined()
+    expect(chunkOf('app/second-entry')).not.toBe(chunkOf('@vue/runtime-core'))
   }, 120 * 1000)
 
   it('leaves chunking to `manualChunks` when it is set', async () => {
     const { chunks, chunkOf } = await build(app, {
       vite: {
-        build: {
-          rolldownOptions: {
-            output: {
-              manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
+        $client: {
+          build: {
+            rolldownOptions: {
+              output: {
+                manualChunks: id => id.includes('AppHeader') ? 'header' : undefined,
+              },
             },
           },
         },
