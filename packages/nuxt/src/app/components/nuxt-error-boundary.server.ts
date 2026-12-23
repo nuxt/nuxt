@@ -58,13 +58,24 @@ function toPublicError (err: unknown, nuxtApp: NuxtApp): NuxtError {
     return createError({ status: 500, statusText: 'Internal Server Error' })
   }
   const error = createError(err as Error)
-  const data = canSerialise(error.data, nuxtApp) ? error.data : undefined
-  const body = canSerialise(error.body, nuxtApp) ? error.body : undefined
-  if (data === error.data && body === error.body) {
+  const keepData = canSerialise(error.data, nuxtApp)
+  // the payload has the properties of `body` rather than `body` itself
+  const keepBody = canSerialise({ ...error.body }, nuxtApp)
+  if (keepData && keepBody) {
     return error
   }
-  const { status, statusText, message, fatal, unhandled, stack } = error
-  return Object.assign(createError({ status, statusText, message, fatal, unhandled, data, body }), { stack })
+  const { status, statusText, message, headers, fatal, unhandled, cause, stack } = error
+  return Object.assign(createError({
+    status,
+    statusText,
+    message,
+    headers,
+    fatal,
+    unhandled,
+    cause,
+    data: keepData ? error.data : undefined,
+    body: keepBody ? error.body : undefined,
+  }), { stack })
 }
 
 const NuxtErrorBoundaryServer = defineComponent({

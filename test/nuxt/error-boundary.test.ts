@@ -360,6 +360,29 @@ describe('NuxtErrorBoundary (server)', () => {
     expect(() => stringify(stored!.toJSON())).not.toThrow()
   })
 
+  it.each([
+    ['`NaN` data', { data: Number.NaN }],
+    ['a class instance as body', { body: new (class { hint = 'retry' })() as unknown as Record<string, unknown> }],
+  ])('keeps an error with %s unchanged', async (_, details) => {
+    const error = createError({ status: 418, ...details })
+    const Fails = defineComponent({ setup: () => { throw error } })
+
+    await renderBoundary(() => h(Fails))
+
+    expect(Object.values(useNuxtApp().payload.state)[0]).toBe(error)
+  })
+
+  it('keeps the cause of an error with data that the payload cannot serialise', async () => {
+    const cause = new Error('root cause')
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, data: { run: () => 1 }, cause }) } })
+
+    await renderBoundary(() => h(Fails))
+
+    const [stored] = Object.values(useNuxtApp().payload.state) as NuxtError[]
+    expect(stored!.data).toBeUndefined()
+    expect(stored!.cause).toBe(cause)
+  })
+
   it('keeps data that a payload reducer can serialise', async () => {
     class Point { x = 1 }
     const nuxtApp = useNuxtApp()
