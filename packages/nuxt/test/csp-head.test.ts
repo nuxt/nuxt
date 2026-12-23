@@ -34,6 +34,19 @@ describe('cspHeadPlugin', () => {
     expect(nonces).toEqual({ 'style': 'PAGE', 'script': 'PAGE', 'own-nonce': 'OWN', 'json': null, 'preload': 'PAGE', 'canonical': null })
   })
 
+  it('keeps the order of the styles in the head when an earlier one changes', async () => {
+    document.head.innerHTML = '<style>.a{color:red}</style><style>.a{color:blue}</style>'
+    const head = createHead({ document, plugins: [cspHeadPlugin(true)] })
+    const first = head.push({ style: ['.a{color:red}'] })
+    head.push({ style: ['.a{color:blue}'] })
+    await vi.runAllTimersAsync()
+    expect(document.adoptedStyleSheets).toEqual([])
+
+    first.patch({ style: ['.a{color:green}'] })
+    await vi.runAllTimersAsync()
+    expect(document.adoptedStyleSheets.map(sheet => sheet.cssRules[0]!.cssText)).toEqual([expect.stringContaining('green'), expect.stringContaining('blue')])
+  })
+
   it('leaves styles to a policy that does not list hashes', async () => {
     createHead({ document, plugins: [cspHeadPlugin(false)] }).push({ style: ['@import url("/theme.css");'] })
     await vi.runAllTimersAsync()

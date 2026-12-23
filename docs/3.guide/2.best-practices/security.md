@@ -46,7 +46,7 @@ On pages that use hashes:
 
 - `'strict-dynamic'` is replaced with `'self'`, as browsers do not extend its trust to the static imports of a module. Add the origins of third-party scripts to `script-src`. Fallbacks for older browsers that allow any script, such as `https:`, are left out.
 - Inline scripts added after navigating in the browser are blocked. Load them with `src` instead.
-- Inline styles added after navigating are applied as constructed stylesheets, which do not support `@import` and take precedence over the styles in the HTML. This does not happen if `style-src` is `'none'` or allows `'unsafe-inline'`.
+- Inline styles added after navigating are applied as constructed stylesheets, which do not support `@import` and apply after stylesheets loaded with a `<link>`. This does not happen if `style-src` is `'none'` or allows `'unsafe-inline'`.
 - `frame-ancestors`, `report-uri` and `sandbox` are left out of a `<meta>` tag, which does not support them. Set those as a header on your host.
 
 ::warning

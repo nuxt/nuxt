@@ -33,7 +33,8 @@ function adoptLateStyles (): NonNullable<HeadPlugin['hooks']>['tags:afterResolve
     const next = new Map<string, CSSStyleSheet>()
     ctx.tags = ctx.tags.filter((tag: HeadTag) => {
       const css = tag.tag === 'style' ? String(tag.innerHTML || tag.textContent || '') : ''
-      if (!css || allowed.has(css.replace(CLOSE_STYLE_RE, '<\\/style'))) { return true }
+      // adopted styles apply after the others, so those that follow one are adopted too
+      if (!css || (!next.size && allowed.has(css.replace(CLOSE_STYLE_RE, '<\\/style')))) { return true }
       const media = String(tag.props.media ?? '')
       const key = `${media}\0${css}`
       let sheet = sheets.get(key)
