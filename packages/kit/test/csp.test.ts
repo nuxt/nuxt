@@ -88,6 +88,13 @@ describe('compileCsp', () => {
     }
   })
 
+  it.each([[[]], [true]])('does not allow anything in a directive set to %j', (value) => {
+    const { nonce, hash } = compileCsp(createNuxt({ directives: { 'script-src': value, 'img-src': value } }, { app: { cdnURL: 'https://cdn.example.com' } }))!
+    for (const policy of [nonce, hash]) {
+      expect(parse(policy)).toMatchObject({ 'script-src': '\'none\'', 'img-src': '\'none\'' })
+    }
+  })
+
   it('matches keywords in any case, but not hashes', () => {
     const { nonce } = compileCsp(createNuxt({ directives: { 'script-src': ['\'NONE\''], 'style-src': ['\'self\'', '\'Unsafe-Inline\''], 'img-src': ['\'sha256-AbC=\''] } }))!
     expect(parse(nonce)).toMatchObject({ 'script-src': '\'none\'', 'style-src': '\'self\' \'unsafe-inline\'', 'img-src': '\'sha256-AbC=\'' })
