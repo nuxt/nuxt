@@ -155,6 +155,17 @@ describe('compileCsp', () => {
     expect(parse(webpack.nonce)).toMatchObject({ 'script-src': '\'strict-dynamic\' \'unsafe-eval\' \'nuxt-script\'', 'style-src': '\'self\' \'nuxt-style\'' })
   })
 
+  it.each([
+    [{ 'script-src-elem': ['\'self\''] }, '\'strict-dynamic\' \'unsafe-eval\''],
+    [{ 'script-src-elem': ['\'self\''], 'script-src': ['\'none\''] }, '\'none\''],
+    [{ 'script-src': [] }, '\'none\''],
+    [{ 'script-src': false }, undefined],
+  ])('allows `eval()` for webpack in development with %j', (directives, scriptSrc) => {
+    const policy = parse(compileCsp(createNuxt({ directives }, { dev: true, builder: '@nuxt/webpack-builder' }))!.nonce)
+    expect(policy['script-src']).toBe(scriptSrc)
+    expect(policy['script-src-elem'] ?? '').not.toContain('unsafe-eval')
+  })
+
   it('allows the inline scripts and styles of the SPA loading template', () => {
     const { nonce, hash } = compileCsp(createNuxt(true), '<style>.a{}</style><script src="/a.js"></script><script>\r\nstart()</script>')!
     for (const policy of [parse(nonce), parse(hash)]) {

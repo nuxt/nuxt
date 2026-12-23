@@ -74,7 +74,7 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
   if (dev) {
     allow('connect-src', 'ws:', 'wss:')
     // the default devtool of the other builders runs every module through `eval()`
-    if (builder !== '@nuxt/vite-builder') { allow(targets.script, '\'unsafe-eval\'') }
+    if (builder !== '@nuxt/vite-builder') { allow('script-src', '\'unsafe-eval\'') }
   }
 
   const withNonce = new Map(directives)
