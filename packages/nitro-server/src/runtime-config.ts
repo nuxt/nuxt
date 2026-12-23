@@ -1,10 +1,11 @@
 import type { Nuxt } from '@nuxt/schema'
 import { isNuxtMajorVersion } from '@nuxt/kit'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveServerRuntimeConfig } from '@nuxt/kit/internal'
 import { normalize } from 'pathe'
-import type { Nitro } from 'nitro/types'
+import type { Nitro, NitroConfig } from 'nitro/types'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { resolveNitroRuntimeConfig } from './options.ts'
 
 export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
 export const APP_CONFIG_SCHEMA_ID = '#internal/nuxt/app-config-schema'
@@ -13,16 +14,20 @@ const NITRO_RUNTIME_CONFIG_ID = '#nitro/virtual/runtime-config'
 const USE_RUNTIME_CONFIG_EXPORT_RE = /\bexport\s*\{[^}]*\buseRuntimeConfig\b[^}]*\}|\bexport\s+(?:async\s+)?(?:function\*?|const|let|var)\s+useRuntimeConfig\b/
 
 /**
- * The schema the server applies environment variables to the runtime config with. On Nuxt 4
- * before `compatibilityVersion: 5`, `strictPaths` lists the schemas declared in `nuxt.config`:
- * only their issues stop the server, while issues with schemas from modules only warn.
+ * The runtime config and schema the server applies environment variables with. On Nuxt 4 before
+ * `compatibilityVersion: 5`, `strictPaths` lists the schemas declared in `nuxt.config`: only
+ * their issues stop the server, while issues with schemas from modules only warn.
  */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
+  const runtimeConfig = resolveServerRuntimeConfig(
+    resolveNitroRuntimeConfig(nuxt.options.runtimeConfig as NitroConfig['runtimeConfig']) as Record<string, unknown> | undefined,
+    nitro.options.runtimeConfig as Record<string, unknown> | undefined,
+  )
+  const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
   const strictPaths = isNuxtMajorVersion(4, nuxt) && (nuxt.options.future?.compatibilityVersion ?? 4) < 5
     ? (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))
     : undefined
-  return `export default ${JSON.stringify(schema)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
+  return `export default ${JSON.stringify(schema)}\nexport const runtimeConfig = ${JSON.stringify(runtimeConfig)}\nexport const strictPaths = ${JSON.stringify(strictPaths) ?? 'undefined'}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 
 /**
@@ -71,19 +76,6 @@ export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false
         throw nitroBuildDiagnostics.NUXT_B9012({ id: 'useRuntimeConfig' }, { method: 'error' })
       }
     },
-    resolveId: {
-      filter: { id: /^#nitro\/virtual\/runtime-config$/ },
-      async handler (this: PluginContext, id: string, importer: string | undefined, options: Record<string, unknown>) {
-        if (!importer || !isOwnModule(importer)) {
-          return
-        }
-        const resolved = await this.resolve(id, importer, { ...options, skipSelf: true })
-        if (!resolved) {
-          throw nitroBuildDiagnostics.NUXT_B9012({ id }, { method: 'error' })
-        }
-        return resolved
-      },
-    },
     transform: {
       filter: { code: NITRO_RUNTIME_CONFIG_ID },
       handler (code: string, id: string) {
@@ -95,8 +87,4 @@ export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false
       },
     },
   }
-}
-
-interface PluginContext {
-  resolve: (id: string, importer?: string, options?: Record<string, unknown>) => Promise<{ id: string } | null>
 }

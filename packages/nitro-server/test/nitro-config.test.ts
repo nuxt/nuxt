@@ -27,7 +27,7 @@ const serverReplacements = (nuxt: Nuxt) => ({
   'import.meta.test': 'false',
 })
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, strictPaths?: string[], skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, runtimeConfig: Record<string, any>, strictPaths?: string[], skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const asNuxtMajor = (major: number) => (_options: unknown, nuxt: Nuxt) => {
@@ -826,11 +826,37 @@ describe('nitro config from nuxt options', () => {
         late: 'b',
         public: { fromNuxt: true, fromNitro: true },
         app: { baseURL: '/sub/' },
-        nitro: { envPrefix: 'NUXT_' },
       })
+      expect(nitro.options.runtimeConfig.nitro).not.toHaveProperty('envPrefix')
       expect(nuxt.options.runtimeConfig.app.baseURL).toBe('./sub/')
       expect(nuxt.options.runtimeConfig).not.toHaveProperty('nitro')
       expect((nuxt.options.nitro as NitroConfig).runtimeConfig).toBe(nuxt.options.runtimeConfig)
+    })
+  })
+
+  it('preserves `null` runtime config defaults without letting Nitro mutate `nuxt.options.runtimeConfig`', async () => {
+    await withNitro({
+      runtimeConfig: {
+        nullable: z.number().nullable().default(null),
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      } as NuxtConfig['runtimeConfig'],
+    }, async (nitro, _nitroConfig, nuxt) => {
+      expect(nuxt.options.runtimeConfig).toMatchObject({
+        nullable: null,
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      })
+
+      const { default: schema, runtimeConfig } = await loadSchemaModule(nitro)
+      expect(runtimeConfig).toMatchObject({
+        nullable: null,
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      })
+      expect(schema.p.nullable).toEqual({ o: ['n', 'z'] })
+      expect(schema.p.plainNull).toEqual({ o: ['z', 's'] })
+      expect(schema.p.nested).toEqual({ p: { value: { o: ['z', 's'] }, tags: { a: 's' } } })
     })
   })
 
@@ -853,17 +879,12 @@ describe('nitro config from nuxt options', () => {
   })
 
   it('passes on a runtime config already resolved for Nitro', () => {
-    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro: { envPrefix: 'NUXT_' } } as NitroConfig['runtimeConfig']
+    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {} } as NitroConfig['runtimeConfig']
     expect(resolveNitroRuntimeConfig(runtimeConfig)).toBe(runtimeConfig)
-    const relative = { ...runtimeConfig!, app: { ...runtimeConfig!.app, baseURL: './' }, nitro: {} } as NitroConfig['runtimeConfig']
+    const relative = { ...runtimeConfig!, app: { ...runtimeConfig!.app, baseURL: './' } } as NitroConfig['runtimeConfig']
     const resolved = resolveNitroRuntimeConfig(relative)
-    expect(resolved).toMatchObject({ app: { baseURL: '/' }, nitro: { envPrefix: 'NUXT_' } })
+    expect(resolved).toMatchObject({ app: { baseURL: '/' } })
     expect(resolveNitroRuntimeConfig(resolved)).toBe(resolved)
-  })
-
-  it.each(['NUXT_', 1, true, []])('replaces `runtimeConfig.nitro` set to %j with the default prefix', (nitro) => {
-    const runtimeConfig = { appSecret: '', app: { baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '', buildId: 'a' }, public: {}, nitro } as unknown as NitroConfig['runtimeConfig']
-    expect(resolveNitroRuntimeConfig(runtimeConfig)).toMatchObject({ nitro: { envPrefix: 'NUXT_' } })
   })
 
   it('drops ignore patterns outside `serverDir`', async () => {

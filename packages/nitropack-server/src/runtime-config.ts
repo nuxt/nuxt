@@ -1,9 +1,10 @@
 import type { Nuxt } from '@nuxt/schema'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
-import type { Nitro } from 'nitropack/types'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveServerRuntimeConfig } from '@nuxt/kit/internal'
+import type { Nitro, NitroConfig } from 'nitropack/types'
 import type { Plugin } from 'rollup'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
+import { resolveNitroRuntimeConfig } from './options.ts'
 
 export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
 
@@ -13,10 +14,14 @@ const NITRO_INTERNAL_MODULE_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]runti
 const NITRO_PRESET_RUNTIME_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]presets[\\/](?:.+[\\/])?runtime[\\/]/
 const RELATIVE_CONFIG_MODULE_RE = /^\.\.?\/config\.mjs$/
 
-/** The schema the server applies environment variables to the runtime config with. */
+/** The runtime config and schema the server applies environment variables with. */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
-  return `export default ${JSON.stringify(schema)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
+  const runtimeConfig = resolveServerRuntimeConfig(
+    resolveNitroRuntimeConfig(nuxt.options.runtimeConfig as NitroConfig['runtimeConfig']) as Record<string, unknown> | undefined,
+    nitro.options.runtimeConfig as Record<string, unknown> | undefined,
+  )
+  const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
+  return `export default ${JSON.stringify(schema)}\nexport const runtimeConfig = ${JSON.stringify(runtimeConfig)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 
 interface RuntimeConfigPluginOptions {

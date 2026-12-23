@@ -16,6 +16,7 @@ import { loadNuxt } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { getRollupConfig } from 'nitropack/rollup'
 import type { Nitro, NitroConfig } from 'nitropack/types'
+import { z } from 'zod'
 import { captureConsole } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
@@ -34,7 +35,7 @@ const entryPlugins = (config: ReturnType<typeof getRollupConfig>) => (config.plu
 
 const getSchema = (nitro: Nitro) => JSON.parse((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)().split('\n')[0]!.replace(/^export default /, ''))
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, runtimeConfig: Record<string, any>, skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const hasBundledVuePlugin = (nitroConfig: NitroConfig) => (nitroConfig.rollupConfig!.plugins as Array<{ name?: string }>).some(plugin => plugin?.name === 'nuxt:bundled-vue')
@@ -140,11 +141,34 @@ describe('nitro config', () => {
         late: 'b',
         public: { fromNuxt: true, fromNitro: true },
         app: { baseURL: '/sub/' },
-        nitro: { envPrefix: 'NUXT_' },
       })
+      expect(nitro.options.runtimeConfig.nitro).not.toHaveProperty('envPrefix')
       expect(nuxt.options.runtimeConfig.app.baseURL).toBe('./sub/')
       expect(nuxt.options.runtimeConfig).not.toHaveProperty('nitro')
       expect((nuxt.options.nitro as NitroConfig).runtimeConfig).toBe(nuxt.options.runtimeConfig)
+    })
+  }, 60_000)
+
+  it('preserves `null` runtime config defaults without letting Nitro mutate `nuxt.options.runtimeConfig`', async () => {
+    await withNitro({
+      runtimeConfig: {
+        nullable: z.number().nullable().default(null),
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      } as NuxtConfig['runtimeConfig'],
+    }, async (nitro, _nitroConfig, nuxt) => {
+      const expected = {
+        nullable: null,
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      }
+      expect(nuxt.options.runtimeConfig).toMatchObject(expected)
+
+      const { default: schema, runtimeConfig } = await loadSchemaModule(nitro)
+      expect(runtimeConfig).toMatchObject(expected)
+      expect(schema.p.nullable).toEqual({ o: ['n', 'z'] })
+      expect(schema.p.plainNull).toEqual({ o: ['z', 's'] })
+      expect(schema.p.nested).toEqual({ p: { value: { o: ['z', 's'] }, tags: { a: 's' } } })
     })
   }, 60_000)
 

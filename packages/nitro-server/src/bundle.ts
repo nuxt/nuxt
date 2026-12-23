@@ -14,6 +14,7 @@ import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, buildDiagnostics
 import { createNitroCompat } from '@nuxt/nitro-compat'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
+import { klona } from 'klona'
 import { isWindows } from 'std-env'
 import { ImpoundPlugin } from 'impound'
 import { resolveModulePath } from 'exsolve'
@@ -765,8 +766,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     nitroConfig.routeRules['/**'] = defu(nitroConfig.routeRules['/**'], { prerender: true })
   }
 
-  // after the hook, which receives `nuxt.options.runtimeConfig` itself
-  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
+  // after the hook, which receives `nuxt.options.runtimeConfig` itself, and cloned so Nitro does
+  // not mutate `nuxt.options.runtimeConfig` (for example coercing `null` to `''`)
+  nitroConfig.runtimeConfig = klona(resolveNitroRuntimeConfig(nitroConfig.runtimeConfig))
 
   // after every source of config, so no hook or `$env` override can re-enable an install that
   // would re-enter the package manager running `prepare` from `postinstall`

@@ -9,6 +9,7 @@ import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchem
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import { resolveAppBaseURL } from './base-url.ts'
+import { getNitroVersion } from '../compatibility.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
@@ -824,26 +825,72 @@ function isPlainRecord (value: unknown): value is Record<string, unknown> {
  * that do not match their schema.
  */
 export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>, issues: RuntimeConfigIssue[] } {
-  const runtimeConfig = (nuxt.options.nitro as NitroConfig).runtimeConfig as Record<string, unknown>
+  const runtimeConfig = (nuxt.options.runtimeConfig ?? (nuxt.options.nitro as NitroConfig | undefined)?.runtimeConfig) as Record<string, unknown>
   const config = klona(runtimeConfig)
-  const nitroExperimental = (nuxt.options.nitro as { experimental?: { envExpansion?: boolean } } | undefined)?.experimental
-  const options = {
-    env: process.env,
-    prefix: 'NITRO_',
-    altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
-    envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
-    skip: getBuildTimeRuntimeConfigPaths(nuxt),
-  }
+  const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
+  const legacy = !infer && getNitroVersion(nuxt) !== 3
+  const options = runtimeConfigEnvOptions(nuxt, runtimeConfig, getBuildTimeRuntimeConfigPaths(nuxt), legacy)
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
   }
-  const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
   const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas, { infer })
   const issues = applyRuntimeConfigSchema(config, schema, options)
   if (!infer) {
     applyEnv(config, options, schema)
   }
   return { config, issues }
+}
+
+function runtimeConfigEnvOptions (nuxt: Nuxt, runtimeConfig: Record<string, unknown>, skip: string[], legacy: boolean) {
+  if (!legacy) {
+    return {
+      env: process.env,
+      prefix: 'NUXT_',
+      altPrefix: 'NUXT_',
+      envExpansion: false,
+      skip,
+    }
+  }
+  const nitroExperimental = (nuxt.options.nitro as { experimental?: { envExpansion?: boolean } } | undefined)?.experimental
+  return {
+    env: process.env,
+    prefix: 'NITRO_',
+    altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
+    envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
+    skip,
+  }
+}
+
+/**
+ * Merge a server builder's runtime config with Nuxt's `runtimeConfig`: keep any keys the builder
+ * added or overrode, fill keys only present on Nuxt's config, and restore `null` defaults that
+ * the builder coerced to `''`.
+ */
+export function resolveServerRuntimeConfig (nuxtConfig: Record<string, unknown> | undefined, builderConfig: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (!builderConfig) {
+    return klona(nuxtConfig ?? {})
+  }
+  const merged = klona(builderConfig)
+  if (nuxtConfig) {
+    fillMissingAndNulls(merged, nuxtConfig)
+  }
+  return merged
+}
+
+function fillMissingAndNulls (target: Record<string, unknown>, source: Record<string, unknown>): void {
+  for (const key in source) {
+    if (!Object.hasOwn(source, key) || key === '__proto__') {
+      continue
+    }
+    const sourceValue = source[key]
+    if (!Object.hasOwn(target, key) || target[key] === undefined) {
+      target[key] = klona(sourceValue)
+    } else if (sourceValue === null && target[key] === '') {
+      target[key] = null
+    } else if (isPlainRecord(target[key]) && isPlainRecord(sourceValue)) {
+      fillMissingAndNulls(target[key], sourceValue)
+    }
+  }
 }
 
 export function supportsRuntimeConfigSchemas (nuxt: Nuxt): nuxt is Nuxt & { options: { _runtimeConfigSchemas: NonNullable<Nuxt['options']['_runtimeConfigSchemas']> } } {

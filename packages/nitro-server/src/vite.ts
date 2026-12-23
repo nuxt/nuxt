@@ -14,10 +14,11 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, resolveGlobalCss, resolveServerRuntimeConfig } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
+import { resolveNitroRuntimeConfig } from './options.ts'
 import { applyEdits } from './sourcemap.ts'
 import type { CodeEdit } from './sourcemap.ts'
 
@@ -950,7 +951,10 @@ export async function getNitroBuildCacheKey (nuxt: Nuxt, nitro: Nitro, environme
       preset: nitro.options.preset,
       compatibilityDate: nitro.options.compatibilityDate,
       routeRules: nitro.options.routeRules,
-      runtimeConfig: nitro.options.runtimeConfig,
+      runtimeConfig: resolveServerRuntimeConfig(
+        resolveNitroRuntimeConfig(nuxt.options.runtimeConfig as Nitro['options']['runtimeConfig']) as Record<string, unknown> | undefined,
+        nitro.options.runtimeConfig as Record<string, unknown> | undefined,
+      ),
       storage: (nitro.options as { storage?: unknown }).storage,
       kv: (nitro.options as { kv?: unknown }).kv,
       handlers: nitro.options.handlers,

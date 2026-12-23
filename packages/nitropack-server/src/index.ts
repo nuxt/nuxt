@@ -16,6 +16,7 @@ import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAd
 import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
+import { klona } from 'klona'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
 import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
@@ -772,7 +773,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Extend nitro config with hook
   await nuxt.callHook('nitro:config', nitroConfig)
 
-  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
+  nitroConfig.runtimeConfig = klona(resolveNitroRuntimeConfig(nitroConfig.runtimeConfig))
 
   // after the hook, so rules and registrations contributed by modules are covered too
   for (const key in nitroConfig.routeRules) {

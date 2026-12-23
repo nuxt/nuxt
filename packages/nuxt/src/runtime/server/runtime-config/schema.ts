@@ -3,8 +3,6 @@ import type { RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/s
 export interface RuntimeConfigEnvOptions {
   env: Record<string, string | undefined>
   prefix: string
-  altPrefix: string
-  envExpansion?: boolean
   /** Treat an empty string as a value for a required string, rather than as an unset placeholder. */
   emptyIsValue?: boolean
   /** Values whose environment variables are ignored at runtime because the build sets them. */
@@ -44,8 +42,6 @@ const INVALID = Symbol('invalid')
 
 const BOOLEANS: Record<string, boolean> = { true: true, false: false, 1: true, 0: false, yes: true, no: false, on: true, off: false }
 
-const ENV_EXPANSION_RE = /\{\{([^{}]*)\}\}/g
-
 /**
  * Apply environment variables to `config` in place, coercing each value to the type its
  * schema describes, and collect every value that does not match its schema.
@@ -70,11 +66,10 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     const child = node.p[key]!
     const subKey = envPath ? `${envPath}_${key}` : key
     const envKey = toEnvKey(subKey)
-    const prefixed = options.env[options.prefix + envKey]
-    const envValue = prefixed ?? options.env[options.altPrefix + envKey]
+    const envValue = options.env[options.prefix + envKey]
     const issue: RuntimeConfigIssue = {
       path: path ? `${path}.${key}` : key,
-      env: (prefixed === undefined ? options.altPrefix : options.prefix) + envKey,
+      env: options.prefix + envKey,
       expected: describe(child),
       ...(isPublic || (!path && key === 'public')) && { public: true },
     }
@@ -82,8 +77,7 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     if (fixed) {
       reportSkipped(issue.path, issue.env, envValue, target[key], options)
     }
-    const expandEnv = options.envExpansion && envValue !== undefined && (isScalar(child) || parseJSON(envValue) === INVALID)
-    const raw = fixed ? undefined : expandEnv ? expand(envValue, options.env) : envValue
+    const raw = fixed ? undefined : envValue
     const required = !!node.r?.includes(key)
 
     let value = target[key]
@@ -169,11 +163,6 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
       }
       continue
     }
-    if (options.envExpansion && (fixed || !expandEnv) && typeof value === 'string') {
-      const expanded = expand(value, options.env)
-      overridden ||= expanded !== value
-      value = expanded
-    }
     if (!check(value, child)) {
       reject(key, { ...issue, received: value })
       continue
@@ -181,10 +170,6 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     target[key] = value
   }
   return overridden
-}
-
-function expand (value: string, env: Record<string, string | undefined>): string {
-  return value.replace(ENV_EXPANSION_RE, (match, name) => env[name] || match)
 }
 
 /** Drop the values `skip` lists from an object an environment variable supplies. */
@@ -226,13 +211,6 @@ function reportSkipped (path: string, env: string, value: unknown, buildValue: u
   if (canonicalValue(path, current) !== canonicalValue(path, received)) {
     options.onSkip?.({ path, env, value: received, buildValue: current })
   }
-}
-
-function isScalar (node: RuntimeConfigSchemaNode): boolean {
-  if (typeof node === 'string') {
-    return node !== '*'
-  }
-  return 'e' in node || ('o' in node && node.o.every(isScalar))
 }
 
 /**

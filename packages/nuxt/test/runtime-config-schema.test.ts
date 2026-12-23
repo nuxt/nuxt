@@ -10,8 +10,8 @@ import { createRuntimeConfig } from '../src/runtime/server/runtime-config'
 import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics'
 import { guardMissingRuntimeConfig } from '../src/runtime/server/runtime-config/prerender'
 
-function apply (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, env: Record<string, string> = {}, envExpansion = false) {
-  const issues = applyRuntimeConfigSchema(config, schema, { env, prefix: 'NITRO_', altPrefix: 'NUXT_', envExpansion })
+function apply (config: Record<string, unknown>, schema: RuntimeConfigSchemaObject, env: Record<string, string> = {}) {
+  const issues = applyRuntimeConfigSchema(config, schema, { env, prefix: 'NUXT_' })
   return { config, issues }
 }
 
@@ -37,13 +37,13 @@ describe('applyRuntimeConfigSchema', () => {
     const { config, issues } = apply(
       { port: 3000, workers: 1, secure: true, list: ['a'] },
       { p: { port: 'n', workers: 'i', secure: 'b', list: { a: 's' } } },
-      { NUXT_PORT: 'abc', NUXT_WORKERS: '1.5', NITRO_SECURE: 'flase', NUXT_LIST: '[1]' },
+      { NUXT_PORT: 'abc', NUXT_WORKERS: '1.5', NUXT_SECURE: 'flase', NUXT_LIST: '[1]' },
     )
     expect(config).toEqual({ port: 3000, workers: 1, secure: true, list: ['a'] })
     expect(issues).toEqual([
       { path: 'port', env: 'NUXT_PORT', expected: 'number', received: 'abc' },
       { path: 'workers', env: 'NUXT_WORKERS', expected: 'integer', received: '1.5' },
-      { path: 'secure', env: 'NITRO_SECURE', expected: 'boolean', received: 'flase' },
+      { path: 'secure', env: 'NUXT_SECURE', expected: 'boolean', received: 'flase' },
       { path: 'list', env: 'NUXT_LIST', expected: 'array', received: [1] },
     ])
   })
@@ -74,8 +74,11 @@ describe('applyRuntimeConfigSchema', () => {
     expect(config).toEqual({ port: 3000, name: '' })
   })
 
-  it('should prefer the `NITRO_` prefix', () => {
-    expect(apply({ name: '' }, { p: { name: 's' } }, { NITRO_NAME: 'nitro', NUXT_NAME: 'nuxt' }).config.name).toBe('nitro')
+  it('should ignore the `NITRO_` prefix', () => {
+    const config = { name: 'default' }
+    applyRuntimeConfigSchema(config, { p: { name: 's' } }, { env: { NITRO_NAME: 'nitro' }, prefix: 'NUXT_', altPrefix: 'NITRO_' } as Parameters<typeof applyRuntimeConfigSchema>[2])
+    expect(config.name).toBe('default')
+    expect(apply({ name: 'default' }, { p: { name: 's' } }, { NITRO_NAME: 'nitro', NUXT_NAME: 'nuxt' }).config.name).toBe('nuxt')
   })
 
   it('should report a required value that is not provided', () => {
@@ -390,25 +393,6 @@ describe('applyRuntimeConfigSchema', () => {
       ],
     })
 
-    const expandable: RuntimeConfigSchemaObject = {
-      p: {
-        storage: {
-          o: [
-            { e: [{ driver: '{{DRIVER}}' }] },
-            { p: { driver: { e: ['redis'] } }, r: ['driver'] },
-          ],
-        },
-      },
-    }
-    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, { DRIVER: 'redis' }, true)).toEqual({
-      config: { storage: { driver: 'redis' } },
-      issues: [],
-    })
-    expect(apply({ storage: { driver: '{{DRIVER}}' } }, expandable, {}, true)).toEqual({
-      config: { storage: { driver: '{{DRIVER}}' } },
-      issues: [],
-    })
-
     const multiMember: RuntimeConfigSchemaObject = {
       p: {
         feature: {
@@ -470,27 +454,14 @@ describe('applyRuntimeConfigSchema', () => {
   })
 
   it('should leave keys without a schema untouched', () => {
-    const { config } = apply({ nitro: { envPrefix: 'NUXT_' }, name: '' }, { p: { name: 's' } }, { NUXT_NITRO_ENV_PREFIX: 'X_' })
-    expect(config.nitro).toEqual({ envPrefix: 'NUXT_' })
+    const { config } = apply({ nitro: { openAPI: { route: '/_openapi.json' } }, name: '' }, { p: { name: 's' } }, { NUXT_NITRO_OPEN_API_ROUTE: '/other' })
+    expect(config.nitro).toEqual({ openAPI: { route: '/_openapi.json' } })
   })
 
-  it('should expand variables in strings once', () => {
-    const { config } = apply({ url: '{{HOST}}/api', other: '' }, { p: { url: 's', other: 's' } }, { HOST: 'https://{{X}}', X: 'x', NUXT_OTHER: '{{X}}' }, true)
-    expect(config).toEqual({ url: 'https://{{X}}/api', other: 'x' })
-  })
-
-  it('should expand variables before checking them', () => {
-    const schema: RuntimeConfigSchemaObject = { p: { port: 'n', mode: { e: ['dev', 'prod'] } } }
-    expect(apply({ port: 3000, mode: '{{MODE}}' }, schema, { PORT: '8080', MODE: 'prod', NUXT_PORT: '{{PORT}}' }, true)).toEqual({
-      config: { port: 8080, mode: 'prod' },
-      issues: [],
-    })
-    const feature: RuntimeConfigSchemaObject = { p: { feature: { o: ['b', { p: { name: 's' } }] } } }
-    expect(apply({ feature: true }, feature, { FLAG: 'false', NUXT_FEATURE: '{{FLAG}}' }, true).config).toEqual({ feature: false })
-    expect(apply({ feature: true }, feature, { X: '{{Y}}', NUXT_FEATURE: '{"name":"{{X}}"}' }, true).config).toEqual({ feature: { name: '{{Y}}' } })
-    expect(apply({ port: 3000, mode: 'dev' }, schema, { MODE: 'other', NUXT_MODE: '{{MODE}}' }, true).issues).toEqual([
-      { path: 'mode', env: 'NUXT_MODE', expected: '"dev" | "prod"', received: 'other' },
-    ])
+  it('should leave `{{VAR}}` placeholders unexpanded', () => {
+    const config = { url: '{{HOST}}/api', other: '' }
+    applyRuntimeConfigSchema(config, { p: { url: 's', other: 's' } }, { env: { HOST: 'https://example.com', X: 'x', NUXT_OTHER: '{{X}}' }, prefix: 'NUXT_', envExpansion: true } as Parameters<typeof applyRuntimeConfigSchema>[2])
+    expect(config).toEqual({ url: '{{HOST}}/api', other: '{{X}}' })
   })
 })
 
@@ -631,21 +602,31 @@ describe('createRuntimeConfig', () => {
 
   it('should apply the environment to the runtime config once', () => {
     vi.stubEnv('NUXT_SECURE', 'false')
-    const config = { secure: true, nitro: { envPrefix: 'NUXT_' } }
+    const config = { secure: true }
     const useRuntimeConfig = createRuntimeConfig(config, { p: { secure: 'b' } })
 
     expect(useRuntimeConfig()).toBe(config)
-    expect(config).toEqual({ secure: false, nitro: { envPrefix: 'NUXT_' } })
+    expect(config).toEqual({ secure: false })
 
     vi.stubEnv('NUXT_SECURE', 'true')
     expect(useRuntimeConfig().secure).toBe(false)
   })
 
-  it('should use the prefix from the runtime config', () => {
+  it('should read only the `NUXT_` prefix and ignore Nitro prefix and expansion settings', () => {
     vi.stubEnv('APP_NAME', 'custom')
+    vi.stubEnv('NITRO_NAME', 'nitro')
+    vi.stubEnv('NITRO_ENV_PREFIX', 'APP_')
+    vi.stubEnv('NITRO_ENV_EXPANSION', 'true')
+    vi.stubEnv('HOST', 'example.com')
+
+    const withoutNuxt = createRuntimeConfig({ name: 'default', url: '{{HOST}}/api', nitro: { envPrefix: 'APP_', envExpansion: true } }, { p: { name: 's', url: 's' } })()
+    expect(withoutNuxt.name).toBe('default')
+    expect(withoutNuxt.url).toBe('{{HOST}}/api')
+
     vi.stubEnv('NUXT_NAME', 'nuxt')
-    expect(createRuntimeConfig({ name: '', nitro: { envPrefix: 'APP_' } }, { p: { name: 's' } })().name).toBe('custom')
-    expect(createRuntimeConfig({ name: '' }, { p: { name: 's' } })().name).toBe('nuxt')
+    const withNuxt = createRuntimeConfig({ name: 'default', url: '{{HOST}}/api', nitro: { envPrefix: 'APP_', envExpansion: true } }, { p: { name: 's', url: 's' } })()
+    expect(withNuxt.name).toBe('nuxt')
+    expect(withNuxt.url).toBe('{{HOST}}/api')
   })
 
   it('should throw on every call when the runtime config does not match its schema', () => {
@@ -758,19 +739,6 @@ describe('createRuntimeConfig', () => {
     createRuntimeConfig({ app: { buildId: './release' } }, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'], { 'app.buildId': './release' })()
 
     expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: '/release', buildValue: './release' })
-  })
-
-  it('should expand a default whose override is skipped', () => {
-    vi.stubEnv('NITRO_ENV_EXPANSION', 'true')
-    vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
-    vi.stubEnv('TOKEN', 'build-id')
-    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
-    const config = { app: { buildId: '{{TOKEN}}' } }
-
-    const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
-
-    expect(useRuntimeConfig().app.buildId).toBe('build-id')
-    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: 'other', buildValue: '{{TOKEN}}' })
   })
 
   it('should treat a relative path setting as the root it resolves to', () => {
