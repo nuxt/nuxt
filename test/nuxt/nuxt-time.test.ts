@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { injectHead } from '#unhead/composables'
+import { useNuxtApp } from '#app/nuxt'
 
 import { NuxtTime } from '#components'
 import { getFormatter } from '../../packages/nuxt/src/app/components/nuxt-time-formatter'
@@ -78,6 +79,82 @@ describe('<NuxtTime>', () => {
     expect(thing.html()).toMatchInlineSnapshot(
       `"<time datetime="${new Date(datetime).toISOString()}">5 min ago</time>"`,
     )
+  })
+
+  it('should tick relative time when `relative` is enabled after mount', async () => {
+    vi.useFakeTimers()
+    try {
+      const baseTimers = vi.getTimerCount()
+      const datetime = Date.now() - 5 * 1000
+      const relative = shallowRef(false)
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime,
+              relative: relative.value,
+              locale: 'en-GB',
+            }),
+        }),
+      )
+      expect(thing.element.textContent).not.toContain('ago')
+      expect(vi.getTimerCount()).toBe(baseTimers)
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      relative.value = true
+      await nextTick()
+      expect(thing.element.textContent).toBe('15 seconds ago')
+      expect(vi.getTimerCount()).toBe(baseTimers + 1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(thing.element.textContent).toBe('16 seconds ago')
+
+      relative.value = false
+      await nextTick()
+      expect(thing.element.textContent).not.toContain('ago')
+      expect(vi.getTimerCount()).toBe(baseTimers)
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      relative.value = true
+      await nextTick()
+      expect(thing.element.textContent).toBe('26 seconds ago')
+      expect(vi.getTimerCount()).toBe(baseTimers + 1)
+
+      thing.unmount()
+      expect(vi.getTimerCount()).toBe(baseTimers)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('should preserve `_nuxtTimeNow` during hydration when `relative` is enabled', async () => {
+    vi.useFakeTimers()
+    const nuxtApp = useNuxtApp()
+    const prevHydrating = nuxtApp.isHydrating
+    const prevNow = window._nuxtTimeNow
+    try {
+      const seededNow = Date.now() - 30 * 1000
+      const datetime = seededNow - 5 * 1000
+      nuxtApp.isHydrating = true
+      window._nuxtTimeNow = seededNow
+
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime,
+              relative: true,
+              locale: 'en-GB',
+            }),
+        }),
+      )
+      expect(thing.element.textContent).toBe('5 seconds ago')
+      thing.unmount()
+    } finally {
+      nuxtApp.isHydrating = prevHydrating
+      window._nuxtTimeNow = prevNow
+      vi.useRealTimers()
+    }
   })
 
   it('should display datetime in title', async () => {
