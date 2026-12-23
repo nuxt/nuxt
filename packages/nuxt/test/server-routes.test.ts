@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { DynamicParam, WildcardParam } from 'fetchdts'
 import { join } from 'pathe'
 import ts from 'typescript'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -475,12 +476,21 @@ describe('emitServerRoutesModule', () => {
   it('skips a catch-all route followed by another segment so the other routes still get types', () => {
     const withExtension = buildServerRoutes(collectServerRoutes([
       { route: '/api/hello', method: 'get', segments: [path('/api'), path('/hello')], handler: '/project/server/api/hello.get.ts' },
+      { route: '/files/**', method: 'get', segments: [path('/files'), wildcard], handler: '/project/server/routes/files/[...path].get.ts' },
       { route: '/feed/[...slug].xml', method: 'get', segments: [path('/feed'), wildcard, dynamic], handler: '/project/server/routes/feed/[...slug].xml.ts' },
     ]), '/project/.nuxt')
 
-    const module = emitServerRoutesModule({ routes: withExtension, strict: true })
+    const module = emitServerRoutesModule({
+      routes: [
+        ...withExtension,
+        { segments: ['/rss', WildcardParam, DynamicParam], metadata: { GET: { responseType: 'string' } } },
+      ],
+      strict: true,
+    })
 
     expect(module).toContain('"/hello"')
+    expect(module).toContain('"/files"')
     expect(module).not.toContain('"/feed"')
+    expect(module).not.toContain('"/rss"')
   })
 })
