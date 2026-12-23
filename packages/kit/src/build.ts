@@ -93,10 +93,9 @@ const extendWebpackCompatibleConfig = (builder: 'rspack' | 'webpack') => (fn: ((
 
   const allows = createEnvironmentFilter(options, nuxt)
   nuxt.hook(`${builder}:config`, async (configs) => {
-    // webpack and rspack name their server build `server`.
-    // Rsbuild names it `ssr`, and may also have an extra environment called `server`.
-    const aliasesServer = nuxt.options.builder !== '@nuxt/rsbuild-builder'
-    const environmentName = (name: string) => aliasesServer && name === 'server' ? 'ssr' : name
+    // webpack and rspack name their server build `server`, other builders record theirs
+    const serverBuildName = nuxt._appServerBuildName ?? 'server'
+    const environmentName = (name: string) => name === serverBuildName ? 'ssr' : name
     const selected = configs.filter(config => config.name && allows(environmentName(config.name), !isNodeTarget(config.target)))
     const client = selected.filter(config => config.name === 'client')
     for (const config of [...selected.filter(config => config.name !== 'client'), ...client]) {

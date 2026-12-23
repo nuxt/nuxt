@@ -10,6 +10,8 @@ import { resolveRsbuildConfig } from './config.ts'
 import { setupDevServer } from './dev-server.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
+  // Rsbuild names its server build `ssr`, so an environment called `server` is a separate one
+  nuxt._appServerBuildName = 'ssr'
   const config = await resolveRsbuildConfig(nuxt)
 
   await nuxt.callHook('rsbuild:config', config)

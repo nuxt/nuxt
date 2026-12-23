@@ -398,6 +398,13 @@ export interface Nuxt {
    */
   '_appServerEnvironmentOptions'?: Map<string, AppServerEnvironmentOptions>
   /**
+   * Name the builder gives the build that renders the app on the server.
+   * Builders other than webpack and rspack set it before calling their config hooks.
+   * @default 'server'
+   * @internal
+   */
+  '_appServerBuildName'?: string
+  /**
    * Module options functions collected from moduleDependencies.
    * @internal
    */

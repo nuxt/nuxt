@@ -179,11 +179,11 @@ export function addImportProtectionPlugins (nuxt: Nuxt) {
 
   // app server environments can opt out of import protection while still building the app
   const isProtected = (name?: string) => !name || nuxt._appServerEnvironmentOptions?.get(name)?.importProtection !== false
-  // webpack and rspack name their main server build `server`, Rsbuild names it `ssr`
-  const isMainServerBuild = (name?: string) => name === 'server' && nuxt.options.builder !== '@nuxt/rsbuild-builder'
+  // the build that renders the app on the server is always protected
+  const isAppServerBuild = (name?: string) => name === (nuxt._appServerBuildName ?? 'server')
   const skipUnprotected = (plugin: { apply: (compiler: any) => void }) => ({
     apply (compiler: { options: { name?: string } }) {
-      if (isMainServerBuild(compiler.options.name) || isProtected(compiler.options.name)) {
+      if (isAppServerBuild(compiler.options.name) || isProtected(compiler.options.name)) {
         plugin.apply(compiler)
       }
     },

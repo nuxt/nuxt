@@ -419,7 +419,7 @@ describe('rsbuild build utilities', () => {
 
   it('keeps an Rsbuild environment named `server` apart from `ssr`', async () => {
     const nuxt = createMockNuxt(false, true)
-    nuxt.options.builder = '@nuxt/rsbuild-builder'
+    nuxt._appServerBuildName = 'ssr'
     const seen: string[] = []
     runWithNuxtContext(nuxt, () => {
       extendRspackConfig((config) => { seen.push(`ssr:${config.name}`) }, { env: 'ssr' })
@@ -428,6 +428,20 @@ describe('rsbuild build utilities', () => {
 
     await nuxt.callHook('rspack:config', [{ name: 'client' }, { name: 'ssr' }, { name: 'server', target: 'node' }] as any)
     expect(seen).toEqual(['ssr:ssr', 'server:server'])
+  })
+
+  it('keeps a `server` environment apart for an object-form Rsbuild builder without SSR', async () => {
+    const nuxt = createMockNuxt(false, true)
+    nuxt.options.builder = { bundle: async () => {} }
+    nuxt._appServerBuildName = 'ssr'
+    const seen: string[] = []
+    runWithNuxtContext(nuxt, () => {
+      extendRspackConfig((config) => { seen.push(`all:${config.name}`) })
+      extendRspackConfig((config) => { seen.push(`server:${config.name}`) }, { env: 'server' })
+    })
+
+    await nuxt.callHook('rspack:config', [{ name: 'client' }, { name: 'server', target: 'node' }] as any)
+    expect(seen).toEqual(['all:client', 'server:server'])
   })
 
   it('maps `env: ssr` to the server config of the rspack builder', async () => {

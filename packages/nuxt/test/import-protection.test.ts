@@ -135,11 +135,10 @@ describe('import protection', () => {
     }
   })
 
-  function collectHooks<T> (hookName: string, builder?: string, unprotected = ['unprotected']) {
+  function collectHooks<T> (hookName: string, appServerBuildName?: string, unprotected = ['unprotected']) {
     const hooks: Array<(arg: T) => Promise<void>> = []
     const nuxt = {
       options: {
-        builder,
         dev: false,
         rootDir: '/root',
         srcDir: '/root/app',
@@ -147,6 +146,7 @@ describe('import protection', () => {
         dir: { shared: 'shared' },
         _installedModules: [],
       },
+      _appServerBuildName: appServerBuildName,
       _appServerEnvironments: new Set(['protected', ...unprotected]),
       _appServerEnvironmentOptions: new Map(unprotected.map(name => [name, { importProtection: false }])),
       hook: (name: string, fn: (arg: T) => Promise<void>) => {
@@ -179,11 +179,11 @@ describe('import protection', () => {
     expect(await environmentsOf('unprotected')).toEqual([])
   })
 
-  async function collectRspackApplies (names: string[], builder?: string, unprotected?: string[]) {
+  async function collectRspackApplies (names: string[], appServerBuildName?: string, unprotected?: string[]) {
     const apply = vi.fn()
     const rspack = vi.spyOn(ImpoundPlugin, 'rspack').mockReturnValue({ apply })
     const configs = names.map(name => ({ name, plugins: [] as Array<{ apply: (compiler: object) => void }> }))
-    for (const fn of collectHooks<typeof configs>('rspack:config', builder, unprotected)) {
+    for (const fn of collectHooks<typeof configs>('rspack:config', appServerBuildName, unprotected)) {
       await fn(configs)
     }
     rspack.mockRestore()
@@ -198,7 +198,7 @@ describe('import protection', () => {
   }
 
   it('should skip Rsbuild environments declared without import protection', async () => {
-    const appliedIn = await collectRspackApplies(['ssr', 'protected', 'unprotected', 'server'], '@nuxt/rsbuild-builder', ['unprotected', 'server'])
+    const appliedIn = await collectRspackApplies(['ssr', 'protected', 'unprotected', 'server'], 'ssr', ['unprotected', 'server'])
     expect(appliedIn('ssr')).toBeGreaterThan(0)
     expect(appliedIn('protected')).toBe(appliedIn('ssr'))
     expect(appliedIn('unprotected')).toBe(0)
@@ -206,8 +206,13 @@ describe('import protection', () => {
   })
 
   it('should keep the main server build of the rspack builder protected', async () => {
-    const appliedIn = await collectRspackApplies(['client', 'server'], '@nuxt/rspack-builder', ['server'])
+    const appliedIn = await collectRspackApplies(['client', 'server'], undefined, ['server'])
     expect(appliedIn('server')).toBeGreaterThan(0)
+  })
+
+  it('should let a `server` environment opt out when the builder names its server build `ssr`', async () => {
+    const appliedIn = await collectRspackApplies(['client', 'server'], 'ssr', ['server'])
+    expect(appliedIn('server')).toBe(0)
   })
 })
 
