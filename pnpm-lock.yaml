@@ -269,8 +269,8 @@ catalogs:
       specifier: ^10.7.1
       version: 10.7.1
     c12:
-      specifier: 4.0.0-rc.4
-      version: 4.0.0-rc.4
+      specifier: 4.0.0-rc.5
+      version: 4.0.0-rc.5
     chokidar:
       specifier: ^6.0.1
       version: 6.0.1
@@ -462,8 +462,8 @@ catalogs:
       specifier: 2.4.0
       version: 2.4.0
     '@flakiness/vitest':
-      specifier: 1.13.0
-      version: 1.13.0
+      specifier: 1.14.0
+      version: 1.14.0
     '@nuxt/devtools':
       specifier: 4.4.0
       version: 4.4.0
@@ -522,8 +522,8 @@ catalogs:
       specifier: 8.77.0
       version: 8.77.0
     '@unocss/reset':
-      specifier: 66.14.0
-      version: 66.14.0
+      specifier: 66.15.0
+      version: 66.15.0
     '@valibot/to-json-schema':
       specifier: 1.8.1
       version: 1.8.1
@@ -657,8 +657,8 @@ catalogs:
       specifier: 6.0.3
       version: 6.0.3
     unocss:
-      specifier: 66.14.0
-      version: 66.14.0
+      specifier: 66.15.0
+      version: 66.15.0
     valibot:
       specifier: 1.6.0
       version: 1.6.0
@@ -717,8 +717,8 @@ catalogs:
       version: 1.17.6
   vite:
     magic-string:
-      specifier: ^1.5.2
-      version: 1.5.2
+      specifier: ^1.5.3
+      version: 1.5.3
     oxc-walker:
       specifier: ^1.1.1
       version: 1.1.1
@@ -739,8 +739,8 @@ catalogs:
       specifier: ^6.1.2
       version: 6.1.2
     rspack-vue-loader:
-      specifier: ^17.7.2
-      version: 17.7.2
+      specifier: ^17.7.3
+      version: 17.7.3
     vue-component-type-helpers:
       specifier: ^3.4.4
       version: 3.4.4
@@ -846,7 +846,7 @@ importers:
         version: 2.4.0
       '@flakiness/vitest':
         specifier: catalog:dev
-        version: 1.13.0
+        version: 1.14.0
       '@nuxt/cli':
         specifier: catalog:build
         version: 4.2.0(@nuxt/schema@packages+schema)(jiti@2.7.0)(oxc-parser@0.164.0)(rolldown@1.5.1)(vite@8.4.5)
@@ -1133,7 +1133,7 @@ importers:
         version: 0.2.17
       unctx:
         specifier: catalog:build
-        version: 3.0.1(magic-string@1.5.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
+        version: 3.0.1(magic-string@1.5.3)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
       unrouting:
         specifier: catalog:build
         version: 0.3.3
@@ -1146,7 +1146,7 @@ importers:
         version: link:../schema
       c12:
         specifier: catalog:build
-        version: 4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
+        version: 4.0.0-rc.5(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5)
       chokidar:
         specifier: catalog:build
         version: 6.0.1
@@ -1206,7 +1206,7 @@ importers:
         version: 2.0.6
       magic-string:
         specifier: catalog:vite
-        version: 1.5.2
+        version: 1.5.3
       nostics:
         specifier: catalog:app-runtime
         version: 1.4.0
@@ -1457,7 +1457,7 @@ importers:
         version: 1.6.4
       unctx:
         specifier: catalog:app-runtime
-        version: 3.0.1(magic-string@1.5.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
+        version: 3.0.1(magic-string@1.5.3)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
       unimport:
         specifier: catalog:build
         version: 7.2.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(acorn@8.19.2)(esbuild@0.28.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -1599,7 +1599,7 @@ importers:
         version: 1.3.0
       magic-string:
         specifier: catalog:vite
-        version: 1.5.2
+        version: 1.5.3
       modern-tar:
         specifier: catalog:build
         version: 0.8.7
@@ -1659,7 +1659,7 @@ importers:
         version: 1.7.0
       unctx:
         specifier: catalog:app-runtime
-        version: 3.0.1(magic-string@1.5.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
+        version: 3.0.1(magic-string@1.5.3)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
       unhead:
         specifier: catalog:app-runtime
         version: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -1901,7 +1901,7 @@ importers:
         version: 0.3.1(rolldown@1.5.1)
       rspack-vue-loader:
         specifier: catalog:vue
-        version: 17.7.2(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
+        version: 17.7.3(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
       time-fix-plugin:
         specifier: catalog:webpack
         version: 2.0.7(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -2032,7 +2032,7 @@ importers:
         version: 0.23.11(@arethetypeswrong/core@0.18.5)(@vitejs/devtools@0.9.2)(@volar/typescript@2.4.36(typescript@6.0.3))(@vue/language-core@3.4.4)(publint@0.3.25)(typescript@6.0.3)(vue-tsc@3.4.4(typescript@6.0.3))
       unctx:
         specifier: catalog:build
-        version: 3.0.1(magic-string@1.5.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
+        version: 3.0.1(magic-string@1.5.3)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))
       unimport:
         specifier: catalog:build
         version: 7.2.2(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(acorn@8.19.2)(esbuild@0.28.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -2065,7 +2065,7 @@ importers:
     devDependencies:
       '@unocss/reset':
         specifier: catalog:dev
-        version: 66.14.0
+        version: 66.15.0
       beasties:
         specifier: catalog:dev
         version: 0.5.7
@@ -2098,7 +2098,7 @@ importers:
         version: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       unocss:
         specifier: catalog:dev
-        version: 66.14.0(@oxc-project/types@0.164.0)(cac@7.1.1)(ocache@0.3.3)(rolldown@1.5.1)(rollup@4.71.1)(srvx@1.0.11)(vite@8.4.5)
+        version: 66.15.0(@oxc-project/types@0.164.0)(cac@7.1.1)(ocache@0.3.3)(rolldown@1.5.1)(rollup@4.71.1)(srvx@1.0.11)(vite@8.4.5)
       vite:
         specifier: 8.4.5
         version: 8.4.5(@types/node@24.19.5)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -4006,8 +4006,8 @@ packages:
     engines: {node: ^20.17.0 || >=22.9.0}
     hasBin: true
 
-  '@flakiness/vitest@1.13.0':
-    resolution: {integrity: sha512-BJ2rSO8lRjaL8eLEvFp3ga9zA+GAoAwEyS20puK5Tv7xI68M+8AMFM4w2agw2PqgYE8qtwgs1Mm5YIOrhb+iSw==}
+  '@flakiness/vitest@1.14.0':
+    resolution: {integrity: sha512-eDViiwVPpgXgj6EOQiYQo+sjLkGfoEfzK/8AJFrB5K3RqPuDnwS0BAOm4V8qXX/wclp65OHaxlT/PYsnSvOXPQ==}
     engines: {node: ^20.17.0 || >=22.9.0}
 
   '@floating-ui/core@1.8.0':
@@ -4054,8 +4054,8 @@ packages:
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
 
-  '@iconify/utils@3.1.7':
-    resolution: {integrity: sha512-JZHlwdID+dy+lTgbYC8NEC4zeugqeYsc6jewvzb4c58kHauJn+X7rNwQjxz5p2qSjqaEeQoLkCIQ9v/H4PK0/w==}
+  '@iconify/utils@3.1.8':
+    resolution: {integrity: sha512-+O6OVI44LJv3GEgH9SLfRiT0lII6WQtIaoUDj3/likUG8+Dc9DR6Q9UXs3d63wi7bYi+ogAlqZ/L2EhDeebHTA==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -6551,65 +6551,65 @@ packages:
     resolution: {integrity: sha512-a1zIvxlYGxCp1jPpkCsytDxGjyFwCevG/xkeGue1kS/NRF3Oxh8iZMQqdq/ojmiNKTVdXyPVJDtZ+8g8tM/FdA==}
     engines: {node: '>=22'}
 
-  '@unocss/autocomplete@66.14.0':
-    resolution: {integrity: sha512-hGDeMgcORsZSv1s0YEt+oIP7fmsC3rQZdZjNdiBwgNwH3bZ/Y5fHLobu49UbKsF6JdYaBl2nWJ5L8sJ735Ffrg==}
+  '@unocss/autocomplete@66.15.0':
+    resolution: {integrity: sha512-FRSTFQoroairygo9bSUYILKEmDwMw0COZut8Uk+90ZFbHHjY60qPGMZ40B9WhKBZPrK23xnuBqWTE/2ZUqEwYA==}
 
-  '@unocss/cli@66.14.0':
-    resolution: {integrity: sha512-PHOo28XZHW5EAFzqc6Km+yb9P4qTVwoJrzlW5wolJxKLd3zpdTcNirse3QADipWA5V50ptG27ayW7j5dvb1EDw==}
+  '@unocss/cli@66.15.0':
+    resolution: {integrity: sha512-9jAzj5qKjFw8vGESUgLgsMDsE5QlTvDZBBuliyB1Oui194/yYOwLsXG9FWFUK4od6jTdIRgqbPPibGXRHpLqmQ==}
     hasBin: true
 
-  '@unocss/config@66.14.0':
-    resolution: {integrity: sha512-fiK7+Rl44FyGlBb1/pmmrZqIsLljZuXSnYasCs8HKESGV+OAIpXHlhohoP4K5Tev1jjRpSsaTA70hWkhrKwhnQ==}
+  '@unocss/config@66.15.0':
+    resolution: {integrity: sha512-rxYzFCx5eVKaAwGTZHsWzNWydX74MzpAXBz1mEpLUu7eoJEfx4z2unbFBIiUaIQbgdpcVOYbBfHqJgXdkjHlbg==}
 
-  '@unocss/core@66.14.0':
-    resolution: {integrity: sha512-Lz0Th62QoE3GXBpiMQ2j4IibHFA+OIFkVkiuib4PXCQ2koYjspNXANYEBoCBgSHj321TTn41dd51ck3MwLPMaA==}
+  '@unocss/core@66.15.0':
+    resolution: {integrity: sha512-O8Rz+0HGOJR9mBOFqX0mxKCeH274iWEpmSd7e3RoD6Z+nmPlvtAIfeG/m1347eLmt3rJ56nzqMa1U7L2xAy+Aw==}
 
-  '@unocss/extractor-arbitrary-variants@66.14.0':
-    resolution: {integrity: sha512-wDmTMdg84zeTOnKLguo7t65OBEhV4yPeytd5mBjrOItGrkBloeWUs1OsuQ+PopbVIUr1tHGaPF2W6WixAnR6iA==}
+  '@unocss/extractor-arbitrary-variants@66.15.0':
+    resolution: {integrity: sha512-PKXGyI+Tt+VpdRbTcKis6v5OFR+f7gbiRzMZYte0epsD8eCdPty1fpJu1o9hCdz7P6ZcQOXTzVvW+8TeNI6zWQ==}
 
-  '@unocss/inspector@66.14.0':
-    resolution: {integrity: sha512-Y/9UhAkTrfxY2h8L5MU4Ttz0Emn5OoI7vBIkkJl+WJMp94jaO3GzLTdnXgh1oKLI+GmG6MQ1Ms/jL+Q9xKBdDQ==}
+  '@unocss/inspector@66.15.0':
+    resolution: {integrity: sha512-8a78bh73E4mBf//qRtPswJ6G+oYdR0TgUFUHW3k+i59JPdVoTL+NxsC50gkGHLydiYhKAHiT50zehcDdawBmvQ==}
     peerDependencies:
       vite: 8.4.5
     peerDependenciesMeta:
       vite:
         optional: true
 
-  '@unocss/preset-attributify@66.14.0':
-    resolution: {integrity: sha512-7S9CwxOCLjyOSaeyfAN7SOlZT4HRIVWXlAa/VeaOLGSzagvQTxq5Tah4l2y/2C+/VzLesW+9gUIOcb1WJet2EA==}
+  '@unocss/preset-attributify@66.15.0':
+    resolution: {integrity: sha512-82Kw3TEoXUrjc7JzzNP5fDWxFzzbT/T3VHyKwjGtCDD3xQ168U7uVc8IZf9R1ts3x8QhDrtfT2RSeeJ6iYc9mQ==}
 
-  '@unocss/preset-icons@66.14.0':
-    resolution: {integrity: sha512-/1ipLgV1tOuD40Um4ValP36A0Rk45GlIeGrE35w50kf2O4thWEVH+daUkZ/JHuxEVoBuzV9Wmg32X7GMZNruWw==}
+  '@unocss/preset-icons@66.15.0':
+    resolution: {integrity: sha512-cyK0wMuDYqCEf+9g84kD+fBrvRzsH+gkBmN2GHQrRb/Dv0b5nwBrNwJIWPUaKJwDP2HW2iZMyct1N6dkY82OvQ==}
 
-  '@unocss/preset-mini@66.14.0':
-    resolution: {integrity: sha512-dT8lgApJq7bdpwomDAEN9jyGHR8CtVM70yjdPTiEbHn6NuUCOU2vmnAHjBY+V7jKy/CgNq8vPMyWQXICgRzzFQ==}
+  '@unocss/preset-mini@66.15.0':
+    resolution: {integrity: sha512-arwJSyGTd8pbYGJsv6dXJDxB54+ciGHmMJ95E+xMwCS7VVBsR7jgc4IjQQYt4DnibIH5KsZsiv0dvPTidC4fkQ==}
 
-  '@unocss/preset-tagify@66.14.0':
-    resolution: {integrity: sha512-mEflFPjsd+xxS4dokdNUaaz8SwxMSiv4cOVm7gFPnSua+keywGcfSbBHZjHthGvmYOznQBymEBYh8mqYK4gAbg==}
+  '@unocss/preset-tagify@66.15.0':
+    resolution: {integrity: sha512-ARfdVwItLPh3B6eEhVKMi2whfu/XOzcx13kanxKkdrN4P6D1Muc0cEALx2fMvpPvv+nnHOEOCcluImY0nH0bug==}
 
-  '@unocss/preset-typography@66.14.0':
-    resolution: {integrity: sha512-8rk7dNhKjxwCfUNmAUPTQOzKj2P36OyaFOGSlowRWcGIBmntr5xnBtPw555F5vpY3aiIVDKr0yjiThD7bPvUOw==}
+  '@unocss/preset-typography@66.15.0':
+    resolution: {integrity: sha512-KNOzZkO4DPbpJVF0ZlOJ2rMN1JjTNR2blVaSPjpUBVWIYlMvFbkqhs3/aUCDwrjy3a7R8YNbsDJZOLMrfaNVhw==}
 
-  '@unocss/preset-uno@66.14.0':
-    resolution: {integrity: sha512-KTAPZjB7a7zzkjNS23RSYJ7VsWKzouQyFGx/5cPkmXFZUEBl/gnHLIGRGEYMIh+1/HFLce+aVZu85Ue7sJsMgA==}
+  '@unocss/preset-uno@66.15.0':
+    resolution: {integrity: sha512-FKttjAzObrqvs6XQpu3t2lwn43PTAHEgp764Zoi4i+x+fggxgNRVNkbf73u4EqtsGEHgTSPN0k0a0pB1/Jexbw==}
 
-  '@unocss/preset-web-fonts@66.14.0':
-    resolution: {integrity: sha512-1j7FQtFLrXD7CrRezu8mtXgG/bNVAic7xjbqu/3fppDVpG7tpczX+/EjboOgiUPHs9uSEi4XHo9Aj/sBLDkRpQ==}
+  '@unocss/preset-web-fonts@66.15.0':
+    resolution: {integrity: sha512-5XsXg5N3+B0QNhEZvki05u6EmaMZ76o2S9FvdiuDPUM3a+Na5n+uR5lHhy7yknZOfj9PJoH8cupX4IALmkuZOQ==}
 
-  '@unocss/preset-wind3@66.14.0':
-    resolution: {integrity: sha512-oNa8ZnPOEeX07PSRGuJt+kZ2p8gzQnT9/PhMCOET0TF0KGq+TeFJ+AywbeioujCeuXN4GR4k6XXRdYwzqxGyZA==}
+  '@unocss/preset-wind3@66.15.0':
+    resolution: {integrity: sha512-wm3C2f+riYNnQvq+QP5N1feQBIfkpqJhTpU15qVYSDvAbjixuReeYG2W9TWwetR1S344Z7PTxwQ499hcWfb9NQ==}
 
-  '@unocss/preset-wind4@66.14.0':
-    resolution: {integrity: sha512-M3flwRlS2w76ZJenn3XyP9eQhXMrl6mkmUgcDqFO6jwPBOKYrLvHRDymDa48MvMaGtYUNa+hpQsJQs4l+hvkYQ==}
+  '@unocss/preset-wind4@66.15.0':
+    resolution: {integrity: sha512-oUWGNgrwdCrg17FvnG8SuuwCSDarz3DeWvb31YChKEtfCgRVDsjhakUEodOx7KbfjRzqMHIeh3MvlWKyYcgq6A==}
 
-  '@unocss/preset-wind@66.14.0':
-    resolution: {integrity: sha512-6n35WyIYV2XaBC721rgSvrou92NBNvMp7hT7W3CBM4am5yg3C3J+LesQsZkdHpaM22jJ9bMgm/f9wXsJXSN3QQ==}
+  '@unocss/preset-wind@66.15.0':
+    resolution: {integrity: sha512-/1/CuqnXUEQ3IpuQJWpNmFiBbTx/asGcBwnP2qZ+UvRlIXrd+73z7aHlROFbjT1tFpFylhchYHcp0SldCkezOQ==}
 
-  '@unocss/reset@66.14.0':
-    resolution: {integrity: sha512-Ogr2ezAx9WDOuwItivXpAuYV1feW0jTkc1VbS261RA2720A7P+Fw7UkAPCKXXPShGZVuh0hQOoH4KeT05ovntQ==}
+  '@unocss/reset@66.15.0':
+    resolution: {integrity: sha512-o08cC+fs09CTeOEgsIRv43CuYjn1S+PfWOy7+8a05wOAxYvXXOumIfiH8SbuF93cBk1YTo/OMD9WQTi/DlS/yw==}
 
-  '@unocss/rollup@66.14.0':
-    resolution: {integrity: sha512-JxvIKx2QqFFzEhONcpsVH4c9YHYb6l6SY4Zo6fva3mBDPBukc39z5dltOCxPcNE+cVpZPso/wzI4ammOmtM3dQ==}
+  '@unocss/rollup@66.15.0':
+    resolution: {integrity: sha512-ephNjnexzaiTIQubeABq0r1XqMfQmmEerzCczr6DJe038m5n6SLT1t9vfh/kqIp0mdnxGXKoWaOsPKDqtTdn8w==}
     peerDependencies:
       rolldown: 1.5.1
       rollup: ^4.0.0
@@ -6619,23 +6619,23 @@ packages:
       rollup:
         optional: true
 
-  '@unocss/rule-utils@66.14.0':
-    resolution: {integrity: sha512-cGbMuN9pAPCS77Hd4R9HOhPOaVaZspMC2rMTWiPaiO79oFVINdOS50JOkCie94tbIhWXb+cLH9CXr+LfGsCEqQ==}
+  '@unocss/rule-utils@66.15.0':
+    resolution: {integrity: sha512-OoscGeEhBOMEak0DdjNNNHE7f8JkFxEbIqiKOaoS3OliTwpnVXGgpLt7LRCh4VDES/mqdeWh0UDsWDyoX7zR7w==}
 
-  '@unocss/transformer-attributify-jsx@66.14.0':
-    resolution: {integrity: sha512-QyLu31JE2ByfpuQ4+myDSYlf6XBZl2N5xf9OperSnQi6/QS07VCb3r7ufOQmidKakPV1RBuXpUq4IjZU1SkH7g==}
+  '@unocss/transformer-attributify-jsx@66.15.0':
+    resolution: {integrity: sha512-rjTjCy2d5UBdMPtEew5ndd9KSSJcZ25+MJLdfpU5QacGDXXszNSb9CBWGxLaMA1pudw5A9fD5G5X5Jg7CkDFLQ==}
 
-  '@unocss/transformer-compile-class@66.14.0':
-    resolution: {integrity: sha512-2+y+TUCyPkSxqGuLwa5DGwexpEHaKJ55dWlfbdRzWwYfIP2PbHW2d9T052F110drdPZsyoyjJUkXTSE+OiYsSw==}
+  '@unocss/transformer-compile-class@66.15.0':
+    resolution: {integrity: sha512-/bi7OdlhaKClRmhppiilHHlDSzsKrqSh0ty5ndibw43j0srdE6qWy6cpGl9LXL+WfTjpr96X01X+XK6BNg72TA==}
 
-  '@unocss/transformer-directives@66.14.0':
-    resolution: {integrity: sha512-WkGEV0MECQh9552bT7qgkBfuglU9+hTlM+hgBx0xwkk8Y/e/6bb1KJMe+XCUUJQV3kzWkYGn2BKIMd2cinjcZQ==}
+  '@unocss/transformer-directives@66.15.0':
+    resolution: {integrity: sha512-f2Jhydh4wKUTDIvtr6EzFSKCIr/WvfexSz5v6G/e1+Pt+rmnJaVmAFZkrdmq4iTj5UUK5852O/NGorA+o1sj3A==}
 
-  '@unocss/transformer-variant-group@66.14.0':
-    resolution: {integrity: sha512-FkcuBlk4uEqfuEy753OVARY9P0tR8v7O87hyQU7CzpAJA5hhAFpJs18FuVUe/2GCmOXmWHNmzP2+boriT0CsPA==}
+  '@unocss/transformer-variant-group@66.15.0':
+    resolution: {integrity: sha512-S3dCfUotPVEaWK4RAAbiMhRDKCeVjD7o1fVXKHuBdfk8owZqmaeRHIj8lOHaaEaRMy3kfpeo/rFlsiTkSxnBZQ==}
 
-  '@unocss/vite@66.14.0':
-    resolution: {integrity: sha512-Vf0pD/jHb5JWpOMX4BNlNcofs83S28VE6ZhxZrvddwZUBkFnngfRodEuKAKIgGp14vWD16S6wCdlHyI0HWf6XA==}
+  '@unocss/vite@66.15.0':
+    resolution: {integrity: sha512-ntkqUaY+/MZJevsQFmRnxvQ5SNrdMnBux8ZVf4zRMmWht9up0C+KTkpbs1YqN26zVV4ZjR8sJrGiEPBcfYj5HQ==}
     peerDependencies:
       vite: 8.4.5
 
@@ -7458,8 +7458,8 @@ packages:
       magicast:
         optional: true
 
-  c12@4.0.0-rc.4:
-    resolution: {integrity: sha512-SdcZfDXUc7ownRiqbEf5yjaVlbWN9GuWS6SSPlKJ1cFOQYMrb1ouU8YWxZoPfXZbF/tw+f4HjjJS0tlXQJfkEg==}
+  c12@4.0.0-rc.5:
+    resolution: {integrity: sha512-1xvQrJD/gzpThDOWpZGXP1yw+eevOQ52o6g/Owi1/VICF44yZMj5/hN9lPrU7z0ucjTzYGpnpD+gGBJIwkf4Tg==}
     peerDependencies:
       dotenv: '*'
       giget: '>=3.3.1'
@@ -9792,8 +9792,8 @@ packages:
   magic-string@0.30.21:
     resolution: {integrity: sha512-vd2F4YUyEXKGcLHoq+TEyCjxueSeHnFxyyjNp80yg0XV4vUhnDer/lvvlqM/arB5bXQN5K2/3oinyCRyx8T2CQ==}
 
-  magic-string@1.5.2:
-    resolution: {integrity: sha512-2qRBu+k3e4ZLm5+37y3SCuyZTKnb0wu+yl31AHzCOS18Ys4KU4KRhcVb07LEGwiU7biGuHR1Bc6bWlovOUByaA==}
+  magic-string@1.5.3:
+    resolution: {integrity: sha512-0sEF9Kk18C0lziFk/Dkn8b3q4pCSNp19gNJeWY1FfjMFAjIgq/PgGCq9qzwoTRSVNRkR+lNG0lM7wnsncgmB1w==}
 
   magicast@0.5.5:
     resolution: {integrity: sha512-UicdXN8zQ3JHlxVq+28afMXPr1z7WNY6+7EJnzTdQWkTAlMLF5fNCCKxJHBQwGaNGR11581EiQmQzx73+MvszA==}
@@ -11298,8 +11298,8 @@ packages:
     resolution: {integrity: sha512-ySeaQkSrua+ut9g+65I7FHqOFBaY8tV0FmccXItoq0q21se32Q3u4YiW7/RqXSosWgYJaaKwRHXy3BST9PeCNQ==}
     engines: {node: '>=20.19.0'}
 
-  rspack-vue-loader@17.7.2:
-    resolution: {integrity: sha512-i6W3epmp98tibZ2rycV6YP4FhSJvvui9JnJm7SicSC1fXzkPBGSS1g9BNZLGUqVGM6opWEq/Aw2uzD3Q0pnQOg==}
+  rspack-vue-loader@17.7.3:
+    resolution: {integrity: sha512-7hN0aj0p45FTJG2r0zaOurWLtpxhkG299MmtQ3xxpW4Lw9TGnM89PJU2aADQPB/lNUfgF2Qatoon2+acSedQnA==}
     peerDependencies:
       '@rspack/core': ^1.0.0 || ^2.0.0
       '@vue/compiler-sfc': '*'
@@ -12124,12 +12124,12 @@ packages:
     resolution: {integrity: sha512-6bc58dPYhCMHHuwxldQxO3RRNZ4eCogZ/st++0+fcC1nr0jiGUtAdBJ2qzmLQWSxbtz42pWt4QQMiZ9HvZf5cg==}
     engines: {node: '>=0.10.0'}
 
-  unocss@66.14.0:
-    resolution: {integrity: sha512-WH6VjgqScGTR5efQGoQgn266XrVeQJjl2T3GslwDKsYUoYauZbHkmmD4DYbKDRtc/GtroyJy06ziIAUunG//pQ==}
+  unocss@66.15.0:
+    resolution: {integrity: sha512-YCGPKzYitX4Mk+wbUjTFLW7gxCxyOE2SQjgZoqixe8bV/ljACopxwBEndVL9NZUUTorNvR/SsvjO/9v+k+IeeQ==}
     peerDependencies:
-      '@unocss/astro': 66.14.0
-      '@unocss/postcss': 66.14.0
-      '@unocss/webpack': 66.14.0
+      '@unocss/astro': 66.15.0
+      '@unocss/postcss': 66.15.0
+      '@unocss/webpack': 66.15.0
     peerDependenciesMeta:
       '@unocss/astro':
         optional: true
@@ -13528,7 +13528,7 @@ snapshots:
       '@nuxt/kit': link:packages/kit
       '@vue/compiler-dom': 3.5.48
       knitwork: 1.3.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       scule: 1.3.0
       tinyglobby: 0.2.17
@@ -13810,7 +13810,7 @@ snapshots:
 
   '@flakiness/playwright@2.4.0': {}
 
-  '@flakiness/vitest@1.13.0': {}
+  '@flakiness/vitest@1.14.0': {}
 
   '@floating-ui/core@1.8.0':
     dependencies:
@@ -13847,7 +13847,7 @@ snapshots:
 
   '@iconify/types@2.0.0': {}
 
-  '@iconify/utils@3.1.7':
+  '@iconify/utils@3.1.8':
     dependencies:
       '@antfu/install-pkg': 2.1.0
       '@iconify/types': 2.0.0
@@ -14779,7 +14779,7 @@ snapshots:
       fast-npm-meta: 2.2.0
       hookable: 6.1.2
       local-pkg: 2.0.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       magicast: 0.5.5
       mlly: 1.8.2
       pathe: 2.0.3
@@ -14877,7 +14877,7 @@ snapshots:
       defu: 6.1.7
       h3: 1.15.11
       lru-cache: 11.5.3
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       nuxt: link:packages/nuxt
       ofetch: 1.5.1
       ohash: 2.0.12
@@ -14947,7 +14947,7 @@ snapshots:
       exsolve: 1.3.1
       fake-indexeddb: 6.2.9
       get-port-please: 3.2.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       ofetch: 1.5.1
       oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.5.1)
       package-manager-detector: 1.10.0
@@ -15609,7 +15609,7 @@ snapshots:
 
   '@rsbuild/plugin-vue@2.0.1(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))':
     dependencies:
-      rspack-vue-loader: 17.7.2(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
+      rspack-vue-loader: 17.7.3(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))
     optionalDependencies:
       '@rsbuild/core': 2.3.10
     transitivePeerDependencies:
@@ -15755,7 +15755,7 @@ snapshots:
       '@shikijs/twoslash': 4.6.0(supports-color@10.2.2)(typescript@5.9.3)
       floating-vue: 5.4.0(@nuxt/kit@packages+kit)(vue@3.5.48(typescript@6.0.3))
       lz-string-es: 1.0.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       markdown-it: 15.0.3
       mdast-util-from-markdown: 2.1.0(supports-color@10.2.2)
       mdast-util-gfm: 3.1.0(supports-color@10.2.2)
@@ -16199,7 +16199,7 @@ snapshots:
 
   '@unhead/bundler@3.5.5(@oxc-project/types@0.164.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.164.0)(rolldown@1.5.1)(rollup@4.71.1)(unhead@3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))':
     dependencies:
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.5.1)
       unhead: 3.5.5(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       unplugin: 3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -16331,55 +16331,55 @@ snapshots:
       - hono
       - srvx
 
-  '@unocss/autocomplete@66.14.0':
+  '@unocss/autocomplete@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
       fzf: 0.5.2
 
-  '@unocss/cli@66.14.0':
+  '@unocss/cli@66.15.0':
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@unocss/config': 66.14.0
-      '@unocss/core': 66.14.0
-      '@unocss/preset-wind3': 66.14.0
-      '@unocss/preset-wind4': 66.14.0
-      '@unocss/transformer-directives': 66.14.0
+      '@unocss/config': 66.15.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-wind3': 66.15.0
+      '@unocss/preset-wind4': 66.15.0
+      '@unocss/transformer-directives': 66.15.0
       cac: 7.1.1
       chokidar: 5.0.0
       colorette: 2.0.20
       consola: 3.4.2
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       perfect-debounce: 2.1.0
       tinyglobby: 0.2.17
       unplugin-utils: 0.3.2
 
-  '@unocss/config@66.14.0':
+  '@unocss/config@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
       colorette: 2.0.20
       consola: 3.4.2
       unconfig: 7.5.0
 
-  '@unocss/core@66.14.0':
+  '@unocss/core@66.15.0':
     dependencies:
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       unconfig: 7.5.0
 
-  '@unocss/extractor-arbitrary-variants@66.14.0':
+  '@unocss/extractor-arbitrary-variants@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
 
-  '@unocss/inspector@66.14.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)':
+  '@unocss/inspector@66.15.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)':
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@unocss/autocomplete': 66.14.0
-      '@unocss/config': 66.14.0
-      '@unocss/core': 66.14.0
-      '@unocss/preset-mini': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/autocomplete': 66.15.0
+      '@unocss/config': 66.15.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-mini': 66.15.0
+      '@unocss/rule-utils': 66.15.0
       devframe: 1.2.6(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       tinyglobby: 0.2.17
       unplugin-utils: 0.3.2
     optionalDependencies:
@@ -16390,68 +16390,68 @@ snapshots:
       - ocache
       - srvx
 
-  '@unocss/preset-attributify@66.14.0':
+  '@unocss/preset-attributify@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
 
-  '@unocss/preset-icons@66.14.0':
+  '@unocss/preset-icons@66.15.0':
     dependencies:
       '@iconify/types': 2.0.0
-      '@iconify/utils': 3.1.7
-      '@unocss/core': 66.14.0
+      '@iconify/utils': 3.1.8
+      '@unocss/core': 66.15.0
       ofetch: 1.5.1
 
-  '@unocss/preset-mini@66.14.0':
+  '@unocss/preset-mini@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/extractor-arbitrary-variants': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/extractor-arbitrary-variants': 66.15.0
+      '@unocss/rule-utils': 66.15.0
 
-  '@unocss/preset-tagify@66.14.0':
+  '@unocss/preset-tagify@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
 
-  '@unocss/preset-typography@66.14.0':
+  '@unocss/preset-typography@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/rule-utils': 66.15.0
 
-  '@unocss/preset-uno@66.14.0':
+  '@unocss/preset-uno@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/preset-wind3': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-wind3': 66.15.0
 
-  '@unocss/preset-web-fonts@66.14.0':
+  '@unocss/preset-web-fonts@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
       ofetch: 1.5.1
 
-  '@unocss/preset-wind3@66.14.0':
+  '@unocss/preset-wind3@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/preset-mini': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-mini': 66.15.0
+      '@unocss/rule-utils': 66.15.0
 
-  '@unocss/preset-wind4@66.14.0':
+  '@unocss/preset-wind4@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/extractor-arbitrary-variants': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/extractor-arbitrary-variants': 66.15.0
+      '@unocss/rule-utils': 66.15.0
 
-  '@unocss/preset-wind@66.14.0':
+  '@unocss/preset-wind@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/preset-wind3': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-wind3': 66.15.0
 
-  '@unocss/reset@66.14.0': {}
+  '@unocss/reset@66.15.0': {}
 
-  '@unocss/rollup@66.14.0(rolldown@1.5.1)(rollup@4.71.1)':
+  '@unocss/rollup@66.15.0(rolldown@1.5.1)(rollup@4.71.1)':
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@unocss/config': 66.14.0
-      '@unocss/core': 66.14.0
+      '@unocss/config': 66.15.0
+      '@unocss/core': 66.15.0
       chokidar: 5.0.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       tinyglobby: 0.2.17
       unplugin-utils: 0.3.2
@@ -16459,44 +16459,44 @@ snapshots:
       rolldown: 1.5.1
       rollup: 4.71.1
 
-  '@unocss/rule-utils@66.14.0':
+  '@unocss/rule-utils@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      magic-string: 1.5.2
+      '@unocss/core': 66.15.0
+      magic-string: 1.5.3
 
-  '@unocss/transformer-attributify-jsx@66.14.0(@oxc-project/types@0.164.0)(rolldown@1.5.1)':
+  '@unocss/transformer-attributify-jsx@66.15.0(@oxc-project/types@0.164.0)(rolldown@1.5.1)':
     dependencies:
-      '@unocss/core': 66.14.0
-      magic-string: 1.5.2
+      '@unocss/core': 66.15.0
+      magic-string: 1.5.3
       oxc-parser: 0.164.0
       oxc-walker: 1.1.1(@oxc-project/types@0.164.0)(oxc-parser@0.164.0)(rolldown@1.5.1)
     transitivePeerDependencies:
       - '@oxc-project/types'
       - rolldown
 
-  '@unocss/transformer-compile-class@66.14.0':
+  '@unocss/transformer-compile-class@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
 
-  '@unocss/transformer-directives@66.14.0':
+  '@unocss/transformer-directives@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
-      '@unocss/rule-utils': 66.14.0
+      '@unocss/core': 66.15.0
+      '@unocss/rule-utils': 66.15.0
       css-tree: 3.2.1
-      magic-string: 1.5.2
+      magic-string: 1.5.3
 
-  '@unocss/transformer-variant-group@66.14.0':
+  '@unocss/transformer-variant-group@66.15.0':
     dependencies:
-      '@unocss/core': 66.14.0
+      '@unocss/core': 66.15.0
 
-  '@unocss/vite@66.14.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)':
+  '@unocss/vite@66.15.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)':
     dependencies:
       '@jridgewell/remapping': 2.3.5
-      '@unocss/config': 66.14.0
-      '@unocss/core': 66.14.0
-      '@unocss/inspector': 66.14.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)
+      '@unocss/config': 66.15.0
+      '@unocss/core': 66.15.0
+      '@unocss/inspector': 66.15.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)
       chokidar: 5.0.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       tinyglobby: 0.2.17
       unplugin-utils: 0.3.2
@@ -16710,7 +16710,7 @@ snapshots:
       '@jridgewell/trace-mapping': 0.3.31
       '@vitest/spy': 5.1.2
       estree-walker: 3.0.3
-      magic-string: 1.5.2
+      magic-string: 1.5.3
     optionalDependencies:
       vite: 8.4.5(@types/node@24.19.5)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
 
@@ -17415,7 +17415,7 @@ snapshots:
     optionalDependencies:
       magicast: 0.5.5
 
-  c12@4.0.0-rc.4(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
+  c12@4.0.0-rc.5(dotenv@18.0.10)(giget@3.3.2)(jiti@2.7.0)(magicast@0.5.5):
     dependencies:
       confbox: 0.3.2
       defu: 6.1.7
@@ -19916,7 +19916,7 @@ snapshots:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
-  magic-string@1.5.2:
+  magic-string@1.5.3:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
 
@@ -20589,7 +20589,7 @@ snapshots:
       klona: 2.0.6
       knitwork: 1.3.0
       listhen: 1.10.1(@parcel/watcher@2.6.0)(srvx@1.0.11)
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       magicast: 0.5.5
       mime: 4.1.2
       mlly: 1.8.2
@@ -21836,7 +21836,7 @@ snapshots:
 
   rolldown-string@0.3.1(rolldown@1.5.1):
     dependencies:
-      magic-string: 1.5.2
+      magic-string: 1.5.3
     optionalDependencies:
       rolldown: 1.5.1
 
@@ -21910,7 +21910,7 @@ snapshots:
 
   rou3@1.0.0: {}
 
-  rspack-vue-loader@17.7.2(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3)):
+  rspack-vue-loader@17.7.3(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3)):
     dependencies:
       '@rspack/lite-tapable': 1.3.0
       chalk: 4.1.2
@@ -22691,9 +22691,9 @@ snapshots:
       magic-string: 0.30.21
       unplugin: 2.3.11
 
-  unctx@3.0.1(magic-string@1.5.2)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))):
+  unctx@3.0.1(magic-string@1.5.3)(oxc-parser@0.164.0)(rolldown@1.5.1)(unplugin@3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))):
     optionalDependencies:
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       oxc-parser: 0.164.0
       rolldown: 1.5.1
       unplugin: 3.8.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -22756,7 +22756,7 @@ snapshots:
       escape-string-regexp: 5.0.0
       estree-walker: 3.0.3
       exsolve: 1.3.1
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       picomatch: 4.0.7
       scule: 1.3.0
@@ -22817,26 +22817,26 @@ snapshots:
     dependencies:
       normalize-path: 2.1.1
 
-  unocss@66.14.0(@oxc-project/types@0.164.0)(cac@7.1.1)(ocache@0.3.3)(rolldown@1.5.1)(rollup@4.71.1)(srvx@1.0.11)(vite@8.4.5):
+  unocss@66.15.0(@oxc-project/types@0.164.0)(cac@7.1.1)(ocache@0.3.3)(rolldown@1.5.1)(rollup@4.71.1)(srvx@1.0.11)(vite@8.4.5):
     dependencies:
-      '@unocss/cli': 66.14.0
-      '@unocss/core': 66.14.0
-      '@unocss/preset-attributify': 66.14.0
-      '@unocss/preset-icons': 66.14.0
-      '@unocss/preset-mini': 66.14.0
-      '@unocss/preset-tagify': 66.14.0
-      '@unocss/preset-typography': 66.14.0
-      '@unocss/preset-uno': 66.14.0
-      '@unocss/preset-web-fonts': 66.14.0
-      '@unocss/preset-wind': 66.14.0
-      '@unocss/preset-wind3': 66.14.0
-      '@unocss/preset-wind4': 66.14.0
-      '@unocss/rollup': 66.14.0(rolldown@1.5.1)(rollup@4.71.1)
-      '@unocss/transformer-attributify-jsx': 66.14.0(@oxc-project/types@0.164.0)(rolldown@1.5.1)
-      '@unocss/transformer-compile-class': 66.14.0
-      '@unocss/transformer-directives': 66.14.0
-      '@unocss/transformer-variant-group': 66.14.0
-      '@unocss/vite': 66.14.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)
+      '@unocss/cli': 66.15.0
+      '@unocss/core': 66.15.0
+      '@unocss/preset-attributify': 66.15.0
+      '@unocss/preset-icons': 66.15.0
+      '@unocss/preset-mini': 66.15.0
+      '@unocss/preset-tagify': 66.15.0
+      '@unocss/preset-typography': 66.15.0
+      '@unocss/preset-uno': 66.15.0
+      '@unocss/preset-web-fonts': 66.15.0
+      '@unocss/preset-wind': 66.15.0
+      '@unocss/preset-wind3': 66.15.0
+      '@unocss/preset-wind4': 66.15.0
+      '@unocss/rollup': 66.15.0(rolldown@1.5.1)(rollup@4.71.1)
+      '@unocss/transformer-attributify-jsx': 66.15.0(@oxc-project/types@0.164.0)(rolldown@1.5.1)
+      '@unocss/transformer-compile-class': 66.15.0
+      '@unocss/transformer-directives': 66.15.0
+      '@unocss/transformer-variant-group': 66.15.0
+      '@unocss/vite': 66.15.0(cac@7.1.1)(ocache@0.3.3)(srvx@1.0.11)(vite@8.4.5)
     transitivePeerDependencies:
       - '@devframes/agentic'
       - '@oxc-project/types'
@@ -22943,7 +22943,7 @@ snapshots:
   unwasm@0.6.3:
     dependencies:
       exsolve: 1.3.1
-      magic-string: 1.5.2
+      magic-string: 1.5.3
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:
@@ -23036,7 +23036,7 @@ snapshots:
     dependencies:
       estree-walker: 3.0.3
       exsolve: 1.3.1
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       pathe: 2.0.3
       source-map-js: 1.3.0
       vite: 8.4.5(@types/node@24.19.5)(@vitejs/devtools@0.9.2)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(yaml@2.9.1)
@@ -23070,7 +23070,7 @@ snapshots:
       chai: 6.3.0
       es-module-lexer: 2.3.2
       expect-type: 1.4.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       obug: 3.0.0
       picomatch: 4.0.7
       std-env: 4.3.0
@@ -23140,7 +23140,7 @@ snapshots:
       chokidar: 6.0.1
       confbox: 0.3.2
       local-pkg: 2.0.0
-      magic-string: 1.5.2
+      magic-string: 1.5.3
       mlly: 1.8.2
       nostics: 1.4.0
       pathe: 2.0.3

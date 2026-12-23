@@ -65,6 +65,35 @@ minimumReleaseAgeExclude:
   - unenv
   - unstorage
   - unwasm
+  - magic-string@1.5.3
+  - rspack-vue-loader@17.7.3
+  - c12@4.0.0-rc.5
+  - '@flakiness/vitest@1.14.0'
+  - '@unocss/autocomplete@66.15.0'
+  - '@unocss/cli@66.15.0'
+  - '@unocss/config@66.15.0'
+  - '@unocss/core@66.15.0'
+  - '@unocss/extractor-arbitrary-variants@66.15.0'
+  - '@unocss/inspector@66.15.0'
+  - '@unocss/preset-attributify@66.15.0'
+  - '@unocss/preset-icons@66.15.0'
+  - '@unocss/preset-mini@66.15.0'
+  - '@unocss/preset-tagify@66.15.0'
+  - '@unocss/preset-typography@66.15.0'
+  - '@unocss/preset-uno@66.15.0'
+  - '@unocss/preset-web-fonts@66.15.0'
+  - '@unocss/preset-wind@66.15.0'
+  - '@unocss/preset-wind3@66.15.0'
+  - '@unocss/preset-wind4@66.15.0'
+  - '@unocss/reset@66.15.0'
+  - '@unocss/rollup@66.15.0'
+  - '@unocss/rule-utils@66.15.0'
+  - '@unocss/transformer-attributify-jsx@66.15.0'
+  - '@unocss/transformer-compile-class@66.15.0'
+  - '@unocss/transformer-directives@66.15.0'
+  - '@unocss/transformer-variant-group@66.15.0'
+  - '@unocss/vite@66.15.0'
+  - unocss@66.15.0
 
 include:
   ./pnpm-catalog.yaml: [catalog, catalog.unused]
@@ -120,14 +149,14 @@ catalogs:
     '@vitejs/plugin-vue': ^6.1.2
     # kept in lockstep with the vue override above
     '@vue/compiler-sfc': 3.5.48
-    rspack-vue-loader: ^17.7.2
+    rspack-vue-loader: ^17.7.3
     vue-component-type-helpers: ^3.4.4
     vue-devtools-stub: ^0.1.0
     vue-loader: ^17.4.2
 
   # vite/rolldown/oxc toolchain
   vite:
-    magic-string: ^1.5.2
+    magic-string: ^1.5.3
     oxc-walker: ^1.1.1
     # needs to match vite's own `~1.5.1` pin
     rolldown: ~1.5.1
@@ -166,7 +195,7 @@ catalogs:
     '@nuxt/devtools-onboard': ^4.4.0
     '@nuxt/telemetry': ^2.9.2
     autoprefixer: ^10.7.1
-    c12: 4.0.0-rc.4
+    c12: 4.0.0-rc.5
     chokidar: ^6.0.1
     clickable-path: ^0.1.1
     compatx: ^0.2.0
@@ -234,7 +263,7 @@ catalogs:
     '@codspeed/vitest-plugin': 6.1.1
     '@eslint/markdown': 9.1.0
     '@flakiness/playwright': 2.4.0
-    '@flakiness/vitest': 1.13.0
+    '@flakiness/vitest': 1.14.0
     '@nuxt/devtools': 4.4.0
     '@nuxt/eslint-config': 1.17.0
     '@nuxt/scripts': 1.4.1
@@ -255,7 +284,7 @@ catalogs:
     '@types/webpack-bundle-analyzer': 4.7.0
     '@types/webpack-hot-middleware': 2.25.12
     '@typescript-eslint/parser': 8.77.0
-    '@unocss/reset': 66.14.0
+    '@unocss/reset': 66.15.0
     '@valibot/to-json-schema': 1.8.1
     '@vitejs/plugin-vue-jsx': 5.1.8
     '@vitest/coverage-v8': 5.1.2
@@ -300,7 +329,7 @@ catalogs:
     tsdown: 0.23.11
     turbo: 2.11.17
     typescript: 6.0.3
-    unocss: 66.14.0
+    unocss: 66.15.0
     valibot: 1.6.0
     vitest: 5.1.2
     vitest-environment-nuxt: 2.0.0
