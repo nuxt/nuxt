@@ -119,7 +119,7 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
     ? new RegExp(`(?<![\\w$]|(?<!\\.\\.)\\.)(?:${legacyOnlyNames.map(name => escapeRE(name)).join('|')})(?![\\w$])`)
     : undefined
   let legacyOnlyCtx: Unimport | undefined
-  const reportedLegacyOnly = new Set<string>()
+  const reportedLegacyOnly = new Map<string, string>()
   const pendingLegacyOnlyReports = new Map<string, string[]>()
   let legacyOnlyReportTimer: ReturnType<typeof setTimeout> | undefined
   const reportedPresetFiles = new Set<string>()
@@ -201,21 +201,29 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   async function reportLegacyOnlyImports (code: string, id: string) {
-    if (!legacyOnlyPattern || !legacyOnlyPattern.test(code)) { return }
+    if (!legacyOnlyPattern) { return }
+    if (!legacyOnlyPattern.test(code)) { return clearLegacyOnlyReport(id) }
     legacyOnlyCtx ??= createUnimport({ parser: 'oxc', presets: legacyOnlyPresets, imports: [], addons: { addons: [] } })
     const { imports } = await legacyOnlyCtx.injectImports(code, id, { autoImport: true, id } as InjectImportsOptions)
-    if (imports.length === 0) { return }
+    if (imports.length === 0) { return clearLegacyOnlyReport(id) }
     const names = imports.map(i => i.as ?? i.name).sort()
-    const key = id + '\0' + names.join('\0')
-    if (reportedLegacyOnly.has(key)) { return }
-    reportedLegacyOnly.add(key)
+    const key = names.join('\0')
+    if (reportedLegacyOnly.get(id) === key) { return }
+    reportedLegacyOnly.set(id, key)
     pendingLegacyOnlyReports.set(id, names)
     clearTimeout(legacyOnlyReportTimer)
     legacyOnlyReportTimer = setTimeout(flushLegacyOnlyReports, 100)
   }
 
+  /** Forget a file that no longer uses these imports, so it is reported again if they come back. */
+  function clearLegacyOnlyReport (id: string) {
+    reportedLegacyOnly.delete(id)
+    pendingLegacyOnlyReports.delete(id)
+  }
+
   function flushLegacyOnlyReports () {
     const reports = [...pendingLegacyOnlyReports].sort(([a], [b]) => a.localeCompare(b))
+    if (reports.length === 0) { return }
     pendingLegacyOnlyReports.clear()
     const allNames = new Set<string>()
     for (const [, names] of reports) {

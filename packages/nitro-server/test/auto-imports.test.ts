@@ -421,6 +421,41 @@ describe('createServerAutoImports', () => {
     await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({ files: '`server/api/spread.ts` (`useEvent`)' })))
   })
 
+  it('drops a pending NUXT_B9019 report once the file is fixed, and reports it again when it comes back', async () => {
+    vi.useFakeTimers()
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => {
+      vi.useRealTimers()
+      report.mockRestore()
+    })
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+    const file = '/app/server/api/fixed.ts'
+    const used = 'export default () => useEvent().path'
+    const imported = 'import { useEvent } from \'./event\'\nexport default () => useEvent().path'
+    const removed = 'export default () => 1'
+
+    for (const fixed of [imported, removed]) {
+      await autoImports.injectImports(used, file)
+      await autoImports.injectImports(fixed, file)
+      vi.runAllTimers()
+      expect(report).not.toHaveBeenCalled()
+    }
+
+    for (const fixed of [imported, removed]) {
+      await autoImports.injectImports(used, file)
+      await autoImports.injectImports(used, file)
+      vi.runAllTimers()
+      expect(report).toHaveBeenCalledTimes(1)
+      report.mockClear()
+      await autoImports.injectImports(fixed, file)
+    }
+  })
+
   it('caps batched NUXT_B9019 reports at 10 files and scopes hints to reported names', async () => {
     const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
     onTestFinished(() => report.mockRestore())
