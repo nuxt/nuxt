@@ -1,6 +1,5 @@
 import { resolve } from 'pathe'
 import { addComponent, addPlugin, addRouteMiddleware } from '@nuxt/kit'
-import { configDiagnostics } from '@nuxt/kit/internal'
 import type { AddComponentOptions } from '@nuxt/kit'
 import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
@@ -55,14 +54,6 @@ export function addBuiltinsBeforeModules (nuxt: Nuxt) {
 
   for (const component of builtinComponents) {
     addBuiltinComponent(nuxt, component)
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  if (nuxt.options.experimental.clientFallback) {
-    configDiagnostics.NUXT_B5035()
-    for (const mode of ['client', 'server'] as const) {
-      addBuiltinComponent(nuxt, ['NuxtClientFallback', `client-fallback.${mode}`, { _raw: true, mode }])
-    }
   }
 
   for (const name of ['NuxtImg', 'NuxtPicture'] as const) {

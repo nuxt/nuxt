@@ -3,7 +3,6 @@ import type { ComponentMeta } from 'nuxt/schema'
 export type BuiltinComponentName =
   | 'ClientOnly'
   | 'DevOnly'
-  | 'NuxtClientFallback'
   | 'NuxtPage'
   | 'NuxtLayout'
   | 'NuxtLink'
@@ -29,7 +28,6 @@ function defineBuiltinMeta (slug: string, description: string): BuiltinComponent
 export const BUILTIN_COMPONENT_META = {
   ClientOnly: defineBuiltinMeta('client-only', 'Renders its default slot only on the client, with an optional server fallback.'),
   DevOnly: defineBuiltinMeta('dev-only', 'Renders its content only during development.'),
-  NuxtClientFallback: defineBuiltinMeta('nuxt-client-fallback', 'Renders its content on the client when a child fails during server-side rendering.'),
   NuxtPage: defineBuiltinMeta('nuxt-page', 'Renders the current page from the `pages/` directory.'),
   NuxtLayout: defineBuiltinMeta('nuxt-layout', 'Renders the selected layout around pages or error content.'),
   NuxtLink: defineBuiltinMeta('nuxt-link', 'A drop-in replacement for Vue Router\'s `<RouterLink>` and the HTML `<a>` element.'),

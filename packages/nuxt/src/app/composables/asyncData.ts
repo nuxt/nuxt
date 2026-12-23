@@ -19,7 +19,7 @@ import type { MergedAddonsExtensions, MergedAddonsOptions, UseAsyncDataAddon } f
 import { neverHydratedSymbol } from './lazy-hydration'
 import { onServerPrefetch as markServerPrefetch } from './server-prefetch'
 
-import { asyncDataDefaults, granularCachedData, pendingWhenIdle, purgeCachedData, stripNeverHydratedData, tracingChannelNuxt, vapor } from '#build/nuxt.config.mjs'
+import { asyncDataDefaults, granularCachedData, purgeCachedData, stripNeverHydratedData, tracingChannelNuxt, vapor } from '#build/nuxt.config.mjs'
 
 export type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 
@@ -591,9 +591,6 @@ export function _createUseAsyncData<
         if (fetchOnServer && isHydrating() && (asyncData.error.value || (asyncData.data.value !== undefined && hasHydratedData))) {
           // 1. Hydration (server: true): no fetch
           if (!nuxtApp._asyncDataPromises[key.value]) {
-            if (pendingWhenIdle) {
-              asyncData.pending.value = false
-            }
             asyncData.status.value = asyncData.error.value ? 'error' : 'success'
           }
         } else if (inComponentSetup && ((!isWithinClientOnly && nuxtApp.payload.serverRendered && isHydrating() && (!fetchOnServer || hasServerData)) || opts.lazy) && opts.immediate) {
@@ -693,9 +690,6 @@ export function _createUseAsyncData<
               entry._abortController?.abort(new DOMException('AsyncData request cancelled by `enabled: false`', 'AbortError'))
               entry._abortController = undefined
               delete nuxtApp._asyncDataPromises[key.value]
-              if (pendingWhenIdle) {
-                entry.pending.value = false
-              }
               entry.status.value = 'idle'
             })
           : noop
@@ -878,9 +872,6 @@ function clearNuxtDataByKey (nuxtApp: NuxtApp, key: string): void {
   if (nuxtApp._asyncData[key]) {
     nuxtApp._asyncData[key]!.data.value = unref(nuxtApp._asyncData[key]!._default())
     nuxtApp._asyncData[key]!.error.value = undefined
-    if (pendingWhenIdle) {
-      nuxtApp._asyncData[key]!.pending.value = false
-    }
     nuxtApp._asyncData[key]!.status.value = 'idle'
     nuxtApp._asyncData[key]!._initialCachedData = undefined
     nuxtApp._asyncData[key]!._handlerSettled = false
@@ -939,7 +930,7 @@ function buildAsyncData<
   let unsubRefreshAsyncData: (() => void) | undefined
   const asyncData: CreatedAsyncData<ResT, NuxtErrorDataT, DataT, DefaultT> = {
     data: _ref(hasCachedData ? initialCachedData : options.default!()) as any,
-    pending: pendingWhenIdle ? shallowRef(!hasCachedData) : computed(() => asyncData.status.value === 'pending'),
+    pending: computed(() => asyncData.status.value === 'pending'),
     error: toRef(nuxtApp.payload._errors, key) as any,
     status: shallowRef('idle'),
     execute: (...args) => {
@@ -962,9 +953,6 @@ function buildAsyncData<
             asyncData._abortController?.abort(new DOMException('AsyncData request cancelled by cache hit', 'AbortError'))
             asyncData._abortController = undefined
             delete nuxtApp._asyncDataPromises[key]
-            if (pendingWhenIdle) {
-              asyncData.pending.value = false
-            }
           }
           if (options.serialize !== false) {
             nuxtApp.payload.data[key] = cachedData
@@ -981,9 +969,6 @@ function buildAsyncData<
       // if is not enabled, the fetch is prevented
       if (toValue(options.enabled) === false) {
         return Promise.resolve(asyncData.data.value)
-      }
-      if (pendingWhenIdle) {
-        asyncData.pending.value = true
       }
       if (asyncData._abortController) {
         asyncData._abortController.abort(new DOMException('AsyncData request cancelled by deduplication', 'AbortError'))
@@ -1104,9 +1089,6 @@ function buildAsyncData<
           if (nuxtApp._asyncDataPromises[key] === promise) {
             asyncData._abortController = undefined
             delete nuxtApp._asyncDataPromises[key]
-            if (pendingWhenIdle) {
-              asyncData.pending.value = false
-            }
           }
         })
       nuxtApp._asyncDataPromises[key] = promise
@@ -1141,9 +1123,6 @@ function buildAsyncData<
           // the rejection handler bails out once the promise is detached, so settle the state here
           if (asyncData.status.value === 'pending') {
             asyncData.status.value = 'idle'
-          }
-          if (pendingWhenIdle) {
-            asyncData.pending.value = false
           }
         })
       }

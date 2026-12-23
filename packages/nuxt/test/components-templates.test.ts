@@ -226,7 +226,6 @@ describe('builtin component metadata', () => {
   const expectedNames = [
     'ClientOnly',
     'DevOnly',
-    'NuxtClientFallback',
     'NuxtPage',
     'NuxtLayout',
     'NuxtLink',
