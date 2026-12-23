@@ -273,6 +273,27 @@ describe('<NuxtTime>', () => {
       expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
     }, [/^\[Vue warn\]: Invalid prop: type check failed for prop "datetime"\./]))
 
+    it('should fallback to current date when datetime is an empty string', async () => {
+      const beforeMount = Date.now()
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime: '',
+              locale: 'en-GB',
+              dateStyle: 'short',
+              timeZone: 'UTC',
+            }),
+        }),
+      )
+      const afterMount = Date.now()
+      const datetimeMatch = thing.html().match(/datetime="([^"]+)"/)
+      expect(datetimeMatch).toBeTruthy()
+      const renderedDate = new Date(datetimeMatch![1]!)
+      expect(renderedDate.getTime()).toBeGreaterThanOrEqual(beforeMount)
+      expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
+    })
+
     it('should treat datetime={0} as the epoch, not as a missing value', async () => {
       const thing = await mountSuspended(
         defineComponent({
