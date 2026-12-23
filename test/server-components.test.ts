@@ -435,6 +435,83 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     }
   })
 
+  const forwardedSlots = {
+    'default': 'page 0',
+    'scoped': 'before from inner 0 after',
+    'outer-fallback': 'outer fallback',
+    'inner-fallback': 'inner fallback',
+    'deep': 'deep 0',
+    'deep-fallback': 'inner fallback',
+    'conditional': 'item 0 0 item 1 0 item 2 0',
+    'twice': 'item first 0 item second 0',
+    'client': 'echo 0 client 0',
+    'link': 'link 0',
+  }
+
+  it('serves the page slots an island forwards into another island', async () => {
+    const html = await $fetch<string>('/island-forwarded-slots')
+    const textOf = (from: string) => html.slice(html.indexOf(from) + from.length).split(/<div class="forwarded-(?!slots)|<script|<div id="(?:__nuxt|forwarded-slots-again)"/)[0]!
+      .replace(/<!--.*?-->/gs, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+    expect(Object.fromEntries(Object.keys(forwardedSlots).map(name => [name, textOf(`<div class="forwarded-${name}">`)]))).toEqual(forwardedSlots)
+    expect(textOf('<div id="forwarded-teleport">')).toBe('teleported page 0')
+  })
+
+  it('shows a forwarded slot the page adds or removes after mount', async () => {
+    const { page, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
+    try {
+      const names = ['outer-fallback', 'inner-fallback', 'deep-fallback']
+      const contents = () => Promise.all(names.map(async name => (await page.locator(`#forwarded-slots .forwarded-${name}`).innerText()).trim()))
+      for (const count of [1, 2]) {
+        await page.locator('#forwarded-late').click()
+        await page.locator('#forwarded-slots .forwarded-deep-fallback button').click()
+        await expect.poll(contents).toEqual(names.map(() => `late ${count}`))
+        await page.locator('#forwarded-late').click()
+        await expect.poll(contents).toEqual(['outer fallback', 'inner fallback', 'inner fallback'])
+      }
+      expect(requests.filter(request => request.includes('/__nuxt_island/'))).toEqual([])
+      expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
+      expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
+    } finally {
+      await page.close()
+    }
+  })
+
+  it('hydrates the page slots an island forwards into another island', async () => {
+    const { page, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
+    try {
+      const island = page.locator('#forwarded-slots')
+      const textOf = async (name: string) => (await island.locator(`.forwarded-${name}`).textContent())!.replace(/\s+/g, ' ').trim()
+      const teleported = page.locator('body > #forwarded-teleport')
+      expect(await teleported.count()).toBe(1)
+
+      await island.locator('.forwarded-inc').click()
+      await expect.poll(() => textOf('default')).toBe('page 1')
+      await teleported.locator('button').click()
+      await expect.poll(() => teleported.innerText()).toContain('page 2')
+      await island.locator('.slot-echo-inc').click()
+      await expect.poll(() => textOf('client')).toBe('echo 1client 2')
+      expect(await textOf('scoped')).toBe('before from inner 2 after')
+      expect(await textOf('deep')).toBe('deep 2')
+      expect(await textOf('conditional')).toBe('item 0 2item 1 2item 2 2')
+      expect(await textOf('twice')).toBe('item first 2item second 2')
+      expect(await textOf('link')).toBe('link 2')
+      expect(await textOf('outer-fallback')).toBe('outer fallback')
+      expect(await textOf('inner-fallback')).toBe('inner fallback')
+      expect(await textOf('deep-fallback')).toBe('inner fallback')
+
+      await page.locator('#forwarded-again').click()
+      const again = page.locator('#forwarded-slots-again')
+      await expect.poll(() => again.locator('.forwarded-default').innerText()).toBe('again 2')
+      expect(await again.locator('.forwarded-deep').innerText()).toBe('inner fallback')
+
+      expect(requests.filter(request => request.includes('/__nuxt_island/'))).toEqual([])
+      expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
+      expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
+    } finally {
+      await page.close()
+    }
+  })
+
   it('/nested-server-page/child renders a nested .server.vue child page', async () => {
     const res = await fetch('/nested-server-page/child')
     expect(res.status).toBe(200)

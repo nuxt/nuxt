@@ -15,6 +15,7 @@ import {
   type SSRSlots,
   chain,
   renderVNodesToBuffer,
+  slotScopeIdsOf,
   unroll,
 } from './buffer'
 
@@ -184,7 +185,6 @@ export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
     // `attrs` only holds scope ids. This vnode's own goes on the child's root.
     // Slot scope ids are the others, and Vue applies them to the whole subtree.
     const rootScopeId = instance.vnode.scopeId
-    const slotScopeIds = Object.keys(attrs ?? {}).filter(id => id !== rootScopeId).join(' ')
     if (rootScopeId) { pushScopeId(rootScopeId) }
     try {
       push(
@@ -194,7 +194,7 @@ export const IslandClientBoundary = /* @__PURE__ */ defineComponent({
           instance.slots as SSRSlots,
           instance,
           { enabled, chunk, exportName, mount, allSlots },
-          slotScopeIds || undefined,
+          slotScopeIdsOf(instance, attrs) || undefined,
         ),
       )
     } finally {

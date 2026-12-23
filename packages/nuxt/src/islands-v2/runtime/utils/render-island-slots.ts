@@ -1,10 +1,11 @@
-import { Fragment, Teleport, createElementVNode, createStaticVNode, createVNode, getCurrentInstance } from 'vue'
+import { Comment, Fragment, Teleport, createElementVNode, createStaticVNode, createVNode, getCurrentInstance, isVNode } from 'vue'
 import type { Slots, VNode } from 'vue'
 import type { MarkerSet } from '#app/types'
 import { type IslandSlotMarker, findEnabledTeleportMarkers, findSlotMarkers } from './markers'
 import { NO_SLOTS, type SlotPlaceholderBudget, claimPlaceholderSlots, expandsFallback, renderScopedSlot, startsWithLoneComment } from './render-slots'
 import { ssrContextOf } from '../ssr/render-state'
-import { NestedIslandTeleport } from '../ssr/teleport'
+import { IslandSlot } from '../ssr/slot'
+import { IslandTeleport } from '../ssr/teleport'
 
 /**
  * Render island HTML on the server with the page's slots in the island's slot placeholders
@@ -65,7 +66,7 @@ function renderParts (
       vnodes.push(
         createStaticVNode(html.slice(from, nested ? nextTeleport.start : nextTeleport.commentEnd), 1),
         nested
-          ? createVNode(NestedIslandTeleport, { to, content: teleportChildren })
+          ? createVNode(IslandTeleport, { props: { to }, content: teleportChildren })
           : createVNode(Teleport, { to, disabled: false }, teleportChildren),
       )
       from = nextTeleport.end
@@ -90,5 +91,20 @@ function renderPlaceholder (
   const renderFallback = () => expandsFallback(fallback, depth + 1, markers, budget)
     ? renderParts(fallback, markers, fallbackSlots, budget, teleportBudget, depth + 1, remote, nested)
     : [createStaticVNode(fallback, 1)]
-  return renderScopedSlot(placeholderSlots ?? NO_SLOTS, name, props ?? {}, renderFallback, slotScopeId)
+  const vnode = renderScopedSlot(placeholderSlots ?? NO_SLOTS, name, props ?? {}, renderFallback, slotScopeId)
+  if (nested && placeholderSlots && fallback) { passFallback(vnode, renderFallback) }
+  return vnode
+}
+
+// The page may leave a slot of the outer island empty.
+// If that slot is all the content of a nested island's slot, it gets the fallback of the nested one.
+function passFallback (content: VNode, renderFallback: () => VNode[]): void {
+  let vnode: unknown = content
+  while (isVNode(vnode) && vnode.type === Fragment && Array.isArray(vnode.children)) {
+    const children: unknown[] = vnode.children.filter(child => !isVNode(child) || child.type !== Comment)
+    vnode = children.length === 1 ? children[0] : undefined
+  }
+  if (isVNode(vnode) && vnode.type === IslandSlot && !vnode.props!.fallback) {
+    vnode.props!.fallback = renderFallback()
+  }
 }
