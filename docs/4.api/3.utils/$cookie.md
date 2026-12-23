@@ -53,7 +53,7 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 ## `$cookie` Factory
 
-Create an instance with shared options or a `serializer` (`'string'`, `'json'`, or a custom `CookieSerializer`):
+Create an instance with shared options, for example a `serializer` (`'string'` or `'json'`) or custom `encode` and `decode` functions:
 
 ```ts twoslash
 import { $cookie } from '#app'

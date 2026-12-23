@@ -25,7 +25,7 @@ const cookie = useCookie(name, options)
 ::
 
 ::important
-:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `serializer: 'json'`, a custom `serializer` (or `encode` / `decode`), or a [`$cookie` instance](#json-values) that defines one.
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `serializer: 'json'`, custom `encode` and `decode` functions, or a [`$cookie` instance](#json-values) with those options.
 ::
 
 ## Type
@@ -34,16 +34,11 @@ const cookie = useCookie(name, options)
 import type { Ref } from 'vue'
 import type { CookieSerializeOptions } from 'cookie-es'
 
-export interface CookieSerializer<T = any> {
-  decode: (value: string | null | undefined) => T
-  encode: (value: T) => string
-}
-
 export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode'> {
   /**
    * @since 5.0.0
    */
-  serializer?: 'string' | 'json' | CookieSerializer<T>
+  serializer?: 'string' | 'json'
   decode?: (value: string | null | undefined) => T
   encode?: (value: T) => string
   default?: () => T | Ref<T>
@@ -90,7 +85,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 
 | Property      | Type                   | Default                                                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |---------------|------------------------|----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `serializer` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `'string' \| 'json' \| CookieSerializer<T>` | `'string'`                                                     | Built-in or custom serializer for encoding and decoding cookie values. `'string'` stores URI-encoded strings; `'json'` stores URI-encoded JSON; a `CookieSerializer` provides custom `encode` and `decode` functions. Inline `encode` / `decode` options override the serializer when both are passed. For non-primitive values, a custom `encode` must return the same string for the same value so unchanged cookies are not rewritten. |
+| `serializer` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `'string' \| 'json'`   | `'string'`                                                     | How cookie values are encoded and decoded. `'string'` stores URI-encoded strings, and `'json'` stores URI-encoded JSON. If you also pass `encode` or `decode`, each replaces only its own half of the serializer. A `serializer` passed in a call replaces any `encode` and `decode` set in the defaults of `createUseCookie()` or `$cookie.create()`. |
 | `decode`      | `(value: string \| null \| undefined) => T` | the `serializer`'s `decode`                                    | Custom function to decode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to decode a previously encoded cookie value into a JavaScript string or other object. <br/> **Note:** Errors thrown from a custom `decode` are not caught; the built-in serializers fall back to the raw value (`'string'`) or `undefined` (`'json'`).                                                                                                                                                                                                                                                                                                                                |
 | `encode`      | `(value: T) => string` | the `serializer`'s `encode`                                    | Custom function to encode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to encode a value into a string suited for a cookie's value. For non-primitive values, return the same string for the same value: `useCookie` compares encoded output to detect changes, so varying output (for example encryption with a random IV) causes unchanged cookies to be rewritten and send a `Set-Cookie` header on every SSR response that uses the cookie.                                                                                                               |
 | `default`     | `() => T \| Ref<T>`    | `undefined`                                                    | Function returning the default value if the cookie does not exist. The function can also return a `Ref`. Return a new object on each call, as the value is not cloned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
