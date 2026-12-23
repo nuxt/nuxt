@@ -1,9 +1,11 @@
-import { NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
 
+import { applyCspToStaticError } from './csp'
 import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
 import { mergeHeaders } from './headers'
+import { isRenderingError, runInErrorRender } from './render-context'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 
 /**
@@ -13,6 +15,11 @@ import type { NuxtRendererOptions, RendererEvent } from './runtime'
  */
 export async function renderErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, error: unknown, render: (ssrError: SSRError) => Promise<Response>): Promise<Response> {
   const described = describeError(error)
+
+  if (isRenderingError()) {
+    await captureError(runtime, event, error, ['error-page'])
+    return staticErrorResponse(runtime, event, described, undefined)
+  }
 
   await captureError(runtime, event, error)
   const devError = import.meta.dev
@@ -25,7 +32,8 @@ export async function renderErrorResponse (runtime: NuxtRendererOptions, event: 
 
   let rendered: Response
   try {
-    rendered = await render(await toSSRError(described, error, event))
+    const ssrError = await toSSRError(described, error, event)
+    rendered = await runInErrorRender(() => render(ssrError))
   } catch (nested) {
     await captureError(runtime, event, nested, ['error-page'])
     return staticErrorResponse(runtime, event, described, devError)
@@ -77,11 +85,13 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
   }
 
   const { template } = await import('./error-template')
-  return runtime.createResponse(template({
+  const rawHtml = template({
     status: described.status,
     statusText: described.statusText,
     ...(import.meta.dev && { description: described.message }),
-  }), init)
+  })
+  const html = NUXT_CSP ? await applyCspToStaticError(rawHtml, headers, event, runtime.getRouteRules(event)) : rawHtml
+  return runtime.createResponse(html, init)
 }
 
 /** The caught error in the shape `error.vue` receives through the payload. */

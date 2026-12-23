@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/webpack-builder",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -33,6 +33,7 @@
     "css-minimizer-webpack-plugin": "catalog:webpack",
     "cssnano": "catalog:build",
     "defu": "catalog:build",
+    "devalue": "catalog:app-runtime",
     "esbuild-loader": "catalog:webpack",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
@@ -52,7 +53,6 @@
     "pug-plain-loader": "catalog:webpack",
     "raw-loader": "catalog:webpack",
     "rolldown-string": "catalog:vite",
-    "seroval": "catalog:build",
     "time-fix-plugin": "catalog:webpack",
     "ufo": "catalog:build",
     "unenv": "catalog:build",

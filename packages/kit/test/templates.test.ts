@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createHooks } from 'hookable'
 import type { Nuxt, NuxtHooks } from '@nuxt/schema'
 
+import { withDiagnostics } from '../../../test/capture-console.ts'
 import { runWithNuxtContext } from '../src/context.ts'
 import { addTypeTemplate } from '../src/template.ts'
 
@@ -45,7 +46,9 @@ describe('addTypeTemplate', () => {
   })
 
   it('rejects a template that is not a declaration file', () => {
-    // @ts-expect-error a type template must be a declaration file
-    expect(() => runWithNuxtContext(createNuxt(), () => addTypeTemplate({ filename: 'types.ts', getContents: () => '' }))).toThrow(expect.objectContaining({ name: 'NUXT_B8007' }))
+    withDiagnostics(() => {
+      // @ts-expect-error a type template must be a declaration file
+      expect(() => runWithNuxtContext(createNuxt(), () => addTypeTemplate({ filename: 'types.ts', getContents: () => '' }))).toThrow(expect.objectContaining({ name: 'NUXT_B8007' }))
+    }, 'NUXT_B8007')
   })
 })

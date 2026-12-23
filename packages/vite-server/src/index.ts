@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, logger } from '@nuxt/kit'
-import { assertSupportedRouteRuleKey, bundlerDiagnostics, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, bundlerDiagnostics, hashBuildValue, resolveBuildId, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
@@ -12,10 +12,11 @@ import { setupSSR } from './ssr.ts'
 import { SERVER_ONLY_RULES } from './route-rules.ts'
 import { setupDevServer } from './dev.ts'
 import { BuildEnvironmentsPlugin, DocumentPlugin, EntryImportMapPlugin, documentPath } from './document.ts'
-import { unservedServerHandlers } from './handlers.ts'
+import { servedDevServerHandlers, unservedServerHandlers } from './handlers.ts'
 import { finishStaticOutput, writeStaticOutput } from './output.ts'
 import { RUNTIME_CONFIG_ID, RuntimeConfigPlugin } from './runtime-config.ts'
 import { SpaDocumentPlugins, rendersSpaDocument } from './spa-document.ts'
+import { SpaCspPlugin } from './spa-csp.ts'
 import { isPrerendering, manifestTimestamp, prerenderRoutes, writeAppManifest } from './prerender.ts'
 import { DeployTargetPlugin } from './target.ts'
 
@@ -66,7 +67,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     label: ssr ? 'Vite server' : 'Vite SPA',
     target: () => deployTarget?.target(),
     targetLabel: 'deploy target',
-    output: { dir: () => outputDir, publicDir: () => publicDir },
+    output: { dir: () => outputDir, publicDir: () => publicDir, serverDir: () => resolve(outputDir, 'server') },
     capabilities: { server: ssr && !prerender, dev: true },
     // neither `nitro` nor `nitro/runtime-config` resolves in a build without nitro
     runtime: {
@@ -81,6 +82,25 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     preview: {
       command: () => handler && existsSync(handler) ? 'node ./server/index.mjs' : undefined,
       staticDir: () => publicDir,
+    },
+    // the server output is the ssr environment's own, unless a deploy target builds it
+    getServerBuildCacheKey: async (environment) => {
+      if (environment.name !== 'ssr' || !handler || useServerBuild(nuxt).runtime.handler === undefined) {
+        return undefined
+      }
+      const { define, resolve, build } = environment.config
+      const { plugins: _plugins, ...rolldownOptions } = build.rolldownOptions
+      const serverTemplates: Array<[string, string]> = []
+      for (const id of Object.keys(nuxt.options._serverTemplates).sort()) {
+        const template = nuxt.options._serverTemplates[id]!
+        serverTemplates.push([id, typeof template === 'function' ? await template() : template])
+      }
+      return hashBuildValue({
+        environment: { define, resolve, build: { ...build, rolldownOptions } },
+        runtimeConfig: nuxt.options.runtimeConfig,
+        serverTemplates,
+        prerender,
+      }, nuxt.options.buildDir)
     },
   }, nuxt)
 
@@ -159,7 +179,11 @@ export function bundle (nuxt: Nuxt): Promise<void> {
         }
       },
     })
-    addVitePlugin(() => [DocumentPlugin(nuxt, document), EntryImportMapPlugin()], { server: false })
+    addVitePlugin(() => [
+      DocumentPlugin(nuxt, document),
+      EntryImportMapPlugin(),
+      ...(!ssr && nuxt.options.csp && nuxt.options.csp.enabled ? [SpaCspPlugin(nuxt, () => publicDir)] : []),
+    ], { server: false })
   }
 
   if (nuxt.options.dev) {
@@ -214,14 +238,13 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
-  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: resolveBuildId(nuxt) }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({
     filename: 'vite-server/app-manifest.json',
     write: true,
-    getContents: () => JSON.stringify({ id: buildId, timestamp: manifestTimestamp(nuxt), prerendered: [] }),
+    getContents: () => JSON.stringify({ id: resolveBuildId(nuxt), timestamp: manifestTimestamp(nuxt), prerendered: [] }),
   })
   nuxt.options.alias['#app-manifest'] = dst
 
@@ -255,9 +278,7 @@ function warnExperimental (nuxt: Nuxt, build: { ssr: boolean, unsupported: strin
   if (!isPrerendering(nuxt) && wantsPrerender) {
     unsupported.push('prerendering (run `nuxt generate` for a prerendered build)')
   }
-  // @todo serve these in dev: they are h3 handlers, so it needs an h3 app in front of
-  // the vite middlewares rather than the plain node listener used today
-  if (nuxt.options.dev && nuxt.options.devServerHandlers.length) {
+  if (nuxt.options.dev && nuxt.options.devServerHandlers.length > servedDevServerHandlers(nuxt).length) {
     unsupported.push('dev server handlers')
   }
 

@@ -13,8 +13,9 @@ import { mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { getRequestState } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRendererOptions, RendererEvent } from 'nuxt/internal/renderer/runtime'
 import { createRuntimeConfig as createCoreRuntimeConfig } from 'nuxt/internal/runtime-config'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
-import type { NuxtPayload, SerializedErrorCause } from '#app/types'
+import type { IslandRenderState, NuxtPayload, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 
 import { withBaseURL } from '../utils/base'
 
@@ -182,4 +183,12 @@ export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObj
   // the vite-node entry logs its hmr summary, but consola re-reports throttled
   // records from the stack that flushes them, so match the record type as well
   return !!caller && VITE_NODE_ENTRY_RE.test(caller) && log.type === 'success'
+}
+
+export { getIslandRenderStateResponse }
+
+export function attachIslandRenderState (ssrContext: NuxtSSRContext): IslandRenderState | undefined {
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
+  return islands
 }

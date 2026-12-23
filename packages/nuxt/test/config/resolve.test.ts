@@ -67,6 +67,21 @@ describe('future.compatibilityVersion', () => {
   })
 })
 
+describe('future.typescriptBundlerResolution', () => {
+  it.each<[NuxtConfig, boolean, string | false]>([
+    [{}, true, false],
+    [{ future: { typescriptBundlerResolution: true } }, true, false],
+    [{ future: { typescriptBundlerResolution: false } }, false, 'future.typescriptBundlerResolution'],
+    [{ experimental: { typescriptBundlerResolution: false } as NuxtConfig['experimental'] }, false, 'experimental.typescriptBundlerResolution'],
+  ])('resolves `typescriptBundlerResolution` from %j to %j, warning about: %j', (config, expected, warnedOption) => {
+    const { result, warnings } = withWarnings(() => resolveConfig(config))
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.future.typescriptBundlerResolution).toBe(expected)
+    expect(warnings.includes('NUXT_B5050')).toBe(warnedOption !== false)
+    expect(/`(\S+): false` is deprecated/.exec(warnings)?.[1] ?? false).toBe(warnedOption)
+  })
+})
+
 describe('experimental', () => {
   it('defaults `watcher` to `builder` and respects an explicit value', () => {
     expect((resolveConfig({ srcDir: '/test', rootDir: '/test' })).experimental.watcher).toBe('builder')

@@ -4,6 +4,7 @@ import { format } from 'node:util'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { dirname, join, resolve } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { createApp, generateApp, invalidateAppStructure, resolveApp } from '../src/core/app.ts'
 import { loadNuxt } from '../src/index.ts'
 
@@ -112,14 +113,14 @@ describe('resolveApp', () => {
   })
 
   it('resolves layouts and middleware correctly', async () => {
-    const app = await getResolvedApp([
+    const app = await withDiagnosticsAsync(() => getResolvedApp([
       'middleware/index.ts',
       'middleware/auth/index.ts',
       'middleware/other.ts',
       'layouts/index.vue',
       'layouts/default/index.vue',
       'layouts/other.vue',
-    ])
+    ]), ['NUXT_B4009', 'NUXT_B4010'])
     // A folder index is named after its folder; `middleware/index.ts` has no name at all
     expect(app.middleware.filter(m => m.path.startsWith('<rootDir>'))).toMatchInlineSnapshot(`
       [

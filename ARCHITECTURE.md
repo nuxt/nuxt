@@ -145,4 +145,4 @@ To add a fixture test, prefer adding a page to an existing fixture that is alrea
 - **HTML, head or streaming output:** `runtime/server/renderer/{head,document,stream}.ts`.
 - **Module author API:** `packages/kit/src`. Public exports come from `src/index.ts`. `@nuxt/kit/internal` is shared between first-party packages and is not public API.
 - **A warning or error:** add it to a diagnostics catalog (`packages/kit/src/diagnostics` at build time, `packages/nuxt/src/app/diagnostics` in the app) rather than calling `console` directly.
-- **What CI runs:** mostly the `package.json` scripts, called through `vp run <script>`; fixture suites run selected vitest projects directly. `ci-ok` is the single required check.
+- **What CI runs:** mostly the `package.json` scripts, run as cacheable `turbo` tasks (see `turbo.json`). On same-repo pull requests and in the merge queue, Vercel CI runs the `ci`-tagged tasks, including the Linux fixture and e2e suites (`ci:fixtures:*` and `ci:e2e:*`), and GitHub Actions runs the Windows ones. `ci-ok` is the single required check.

@@ -83,10 +83,10 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
       renderChunk: {
         // only chunks with a root-relative `url()` can reference a public asset
         filter: { code: CSS_URL_SINGLE_RE },
-        handler (code, chunk) {
+        handler (code, chunk, outputOptions, meta?: unknown) {
           if (!isInlineStyleId(chunk.facadeModuleId)) { return }
 
-          const s = rolldownString(code, chunk.fileName)
+          const s = rolldownString(code, chunk.fileName, meta)
           let offset = 0
           for (const token of jsTokens(code)) {
             const start = offset
@@ -102,8 +102,12 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
             }
           }
 
-          if (s.hasChanged()) {
-            s.prepend(`import { publicAssetsURL } from '#internal/nuxt/paths';`)
+          if (!s.hasChanged()) {
+            return
+          }
+          s.prepend(`import { publicAssetsURL } from '#internal/nuxt/paths';`)
+          if (!outputOptions?.sourcemap) {
+            return { code: s.toString(), map: null }
           }
           return generateTransform(s, chunk.fileName)
         },

@@ -8,7 +8,7 @@ import type { CompilerOptions } from '@vue/compiler-core'
 import type { Diagnostic } from 'nostics'
 import { addRoute, createRouter, findRoute } from 'rou3'
 
-import { createTemplateDiagnostics } from '../src/core/plugins/template-diagnostics.ts'
+import { createTemplateDiagnostics, readDeclaredComponentProps } from '../src/core/plugins/template-diagnostics.ts'
 import type { TemplateDiagnosticsOptions } from '../src/core/plugins/template-diagnostics.ts'
 import { createApp, generateApp } from '../src/core/app.ts'
 import { loadNuxt } from '../src/index.ts'
@@ -407,7 +407,7 @@ describe('template diagnostics in a Nuxt app', () => {
   })
 
   it('registers on `vue.compilerOptions` without writing to the builder options', async () => {
-    const { nuxt, compile, printed } = await loadApp(pages, { experimental: { compilerComponentResolution: false } })
+    const { nuxt, compile, printed } = await loadApp(pages, { experimental: { compilerComponentResolution: false, componentIslands: false } })
 
     expect(nuxt.options.vue.compilerOptions.nodeTransforms).toHaveLength(1)
     expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
@@ -492,9 +492,68 @@ describe('template diagnostics in a Nuxt app', () => {
   })
 
   it('can be disabled', async () => {
-    const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false } })
+    const { nuxt } = await loadApp(pages, { experimental: { templateDiagnostics: false, compilerComponentResolution: false, componentIslands: false } })
     expect(nuxt.options.vue.compilerOptions.nodeTransforms).toBeUndefined()
     expect(nuxt.options.vite.vue.template.compilerOptions).toBeUndefined()
     expect(nuxt.options.webpack.loaders.vue.compilerOptions).toBeUndefined()
+  })
+})
+
+describe('undeclared server component props (NUXT_B3020)', () => {
+  it('extracts statically declared props from SFCs and returns undefined when uncertain', () => {
+    expect([...readDeclaredComponentProps('<template><div /></template>', 'A.server.vue')!]).toEqual([])
+    expect([...readDeclaredComponentProps('<script setup>defineProps(["foo-bar", "baz"])</script>', 'B.server.vue')!]).toEqual(['fooBar', 'baz'])
+    expect([...readDeclaredComponentProps('<script setup>defineProps({ count: Number, "my-title": String })</script>', 'C.server.vue')!]).toEqual(['count', 'myTitle'])
+    expect([...readDeclaredComponentProps('<script setup lang="ts">defineProps<{ count: number, "my-title"?: string }>()</script>', 'D.server.vue')!]).toEqual(['count', 'myTitle'])
+    expect([...readDeclaredComponentProps('<script setup lang="ts">interface Props { label: string }\nwithDefaults(defineProps<Props>(), { label: "x" })</script>', 'E.server.vue')!]).toEqual(['label'])
+    expect([...readDeclaredComponentProps('<script setup lang="ts">defineModel()\ndefineModel("custom-name")</script>', 'F.server.vue')!]).toEqual(['modelValue', 'customName'])
+    expect([...readDeclaredComponentProps('<script>export default defineComponent({ props: { title: String } })</script>', 'G.server.vue')!]).toEqual(['title'])
+    expect([...readDeclaredComponentProps('<script>export default { [\'props\']: [\'title\'], [`name`]: \'Card\' }</script>', 'G2.server.vue')!]).toEqual(['title'])
+    expect(readDeclaredComponentProps('<script>export default { [key]: [\'title\'] }</script>', 'G3.server.vue')).toBeUndefined()
+
+    expect(readDeclaredComponentProps('<script setup lang="ts">import type { Ext } from "./types"\ndefineProps<Ext>()</script>', 'H.server.vue')).toBeUndefined()
+    expect(readDeclaredComponentProps('<script>export default { mixins: [Base], props: { a: String } }</script>', 'I.server.vue')).toBeUndefined()
+    expect(readDeclaredComponentProps('<script setup>defineProps({ ...shared })</script>', 'J.server.vue')).toBeUndefined()
+    expect([...readDeclaredComponentProps('<template><div><!-- <script>export default { props: { ghost: String } }</script> --><pre>&lt;script&gt;</pre></div></template><script setup lang="ts">defineProps<{ title: string }>()</script>', 'K.server.vue')!]).toEqual(['title'])
+  })
+
+  it('warns on undeclared props passed to server components and local NuxtIsland, skipping declared and wrapper props', () => {
+    const warnings: Diagnostic<unknown>[] = []
+    const declared = new Map<string, ReadonlySet<string>>([
+      ['ServerCard', new Set(['title', 'myCount'])],
+      ['server-card', new Set(['title', 'myCount'])],
+    ])
+    const { nodeTransform } = createTemplateDiagnostics({
+      getServerComponents: () => new Set(['ServerCard', 'server-card']),
+      getServerComponentProps: tag => declared.get(tag),
+      onWarning: diagnostic => warnings.push(diagnostic),
+    })
+
+    const compileSfc = (template: string) => compileTemplate({
+      id: 'test',
+      filename: '/app/pages/index.vue',
+      source: template,
+      compilerOptions: { nodeTransforms: [nodeTransform] },
+    })
+
+    compileSfc(`
+      <ServerCard
+        title="ok"
+        :my-count="2"
+        lazy
+        key="k"
+        ref="r"
+        class="hero"
+        :extra="123"
+      />
+      <NuxtIsland name="ServerCard" :props="{ title: 'ok', dropped: true }" />
+      <NuxtIsland name="ServerCard" source="https://remote.example" :props="{ remoteProp: true }" />
+    `)
+
+    expect(warnings.map(w => [w.name, w.message])).toEqual([
+      ['NUXT_B3020', expect.stringContaining('`class` prop passed to the server component `<ServerCard>`')],
+      ['NUXT_B3020', expect.stringContaining('`extra` prop passed to the server component `<ServerCard>`')],
+      ['NUXT_B3020', expect.stringContaining('`dropped` prop passed to the server component `<ServerCard>`')],
+    ])
   })
 })

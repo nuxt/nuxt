@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import process from 'node:process'
 import { join } from 'pathe'
 import { describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
@@ -69,6 +70,30 @@ describe('setupLegacyDevAndBuild', () => {
             ['build:environment:start', environment],
             ['build:environment:done', environment, { duration: expect.any(Number), outDir: serverDir, files: [{ path: 'index.mjs', size: 9 }] }],
           ])
+    } finally {
+      await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('leaves console and stdio unwrapped after a production build', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-nitro-legacy-'))
+    const consoleLog = console.log
+    const stdoutWrite = process.stdout.write
+    const stderrWrite = process.stderr.write
+    try {
+      const { nuxt } = setup({ dev: false, rootDir, nitro: { static: true, output: { serverDir: join(rootDir, '.output/server'), publicDir: join(rootDir, '.output/public') } } })
+      await nuxt.callHook('build:done')
+
+      expect(console.log).toBe(consoleLog)
+      expect(process.stdout.write).toBe(stdoutWrite)
+      expect(process.stderr.write).toBe(stderrWrite)
+
+      vi.mocked(build).mockRejectedValueOnce(new Error('build failed'))
+      await expect(nuxt.callHook('build:done')).rejects.toThrow('build failed')
+
+      expect(console.log).toBe(consoleLog)
+      expect(process.stdout.write).toBe(stdoutWrite)
+      expect(process.stderr.write).toBe(stderrWrite)
     } finally {
       await rm(rootDir, { recursive: true, force: true })
     }

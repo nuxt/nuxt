@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/nitro-server",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -60,7 +60,6 @@
     "ofetch": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
-    "rolldown": "catalog:vite",
     "rou3": "catalog:build",
     "srvx": "catalog:nitro-runtime",
     "std-env": "catalog:build",
@@ -78,6 +77,7 @@
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
     "nitro": "*",
     "nuxt": "workspace:^",
+    "rolldown": "^1.1.5",
     "vue": "^3.5.46"
   },
   "peerDependenciesMeta": {
@@ -103,6 +103,7 @@
     "hookable": "catalog:app-runtime",
     "nitro": "catalog:nitro-runtime",
     "nuxt": "workspace:*",
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "vitest": "catalog:dev",

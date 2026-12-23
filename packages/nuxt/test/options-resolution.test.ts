@@ -136,6 +136,8 @@ const cases: Record<string, NuxtConfig> = {
   'route chunk error legacy reload': { experimental: { emitRouteChunkError: 'reload' as never } },
   'component islands local': { experimental: { componentIslands: 'local' } },
   'component islands local and remote': { experimental: { componentIslands: 'local+remote' } },
+  'component islands v2': { experimental: { componentIslands: 'v2' } },
+  'component islands deprecated keys': { experimental: { componentIslands: { version: 'v2', selectiveClient: 'deep', remoteIsland: true } } },
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
@@ -181,5 +183,9 @@ describe('options resolution', async () => {
   it.each(Object.entries(cases))('resolves %s', async (_name, config) => {
     const { options, diagnostics } = await resolveOptions(config)
     expect({ changes: diff(baseline.options, options), diagnostics }).toMatchSnapshot()
+  })
+
+  it.each(['v1', { version: 'v1', selectiveClient: true }])('throws for legacy component islands (%o)', (componentIslands) => {
+    expect(() => resolveOptions({ experimental: { componentIslands: componentIslands as never } })).toThrow(expect.objectContaining({ code: 'NUXT_B5052' }))
   })
 })
