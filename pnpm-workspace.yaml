@@ -318,3 +318,5 @@ permissions:
     skills: false
   tsdown:
     skills: false
+  vue-router:
+    skills: false
