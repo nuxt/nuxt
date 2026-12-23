@@ -50,8 +50,8 @@ export interface ExtendConfigOptions {
   /**
    * Install the plugin only in these environments, instead of the app's default ones.
    * `server` and `client` still apply on top, as does the plugin's own environment scoping.
-   * @remark With Vite, hooks shared by all environments, such as `config` and `configureServer`, still run.
-   * @remark This is not used for builders like webpac that only have `client` and `ssr` builds.
+   * @remarks With Vite, hooks shared by all environments, such as `config` and `configureServer`, still run.
+   * @remarks This is not used for builders like webpac that only have `client` and `ssr` builds.
    */
   env?: string | string[]
 }
