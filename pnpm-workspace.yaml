@@ -20,15 +20,15 @@ overrides:
   "@nuxt/kit": "workspace:*"
   "@nuxt/schema": "workspace:*"
   # one AST types copy shared by oxc-walker, oxc-parser and rolldown, whichever rolldown is installed
-  "@oxc-project/types": "0.159.0"
+  "@oxc-project/types": "0.164.0"
   "@types/node": "24.19.5"
   "@vue/compiler-sfc": "3.5.48"
   fork-ts-checker-webpack-plugin>minimatch: "^11.0.21"
   nuxt: "workspace:*"
-  oxc-parser: "0.159.0"
-  # convergence override: edges whose range admits 1.3.3 (e.g. vite's `~1.3.2`) get 1.3.3, newer rolldown ranges are untouched
-  "rolldown@": "1.3.3"
-  vite: "8.4.0"
+  oxc-parser: "0.164.0"
+  # convergence override: edges whose range admits 1.5.1 (e.g. vite's `~1.5.1`) get 1.5.1, newer rolldown ranges are untouched
+  "rolldown@": "1.5.1"
+  vite: "8.4.5"
   vue: "3.5.48"
 
 allowBuilds:
@@ -51,7 +51,6 @@ minimumReleaseAgeExclude:
   - unrouting
   - unimport
   - oxc-walker@1.1.1
-  - vite@8.4.0
   - vue
   - '@vue/*'
   # nitro prereleases and the unjs/h3 packages they pin are released in lockstep
@@ -130,11 +129,11 @@ catalogs:
   vite:
     magic-string: ^1.5.2
     oxc-walker: ^1.1.1
-    # needs to match vite's own `~1.3.2` pin
-    rolldown: ~1.3.2
+    # needs to match vite's own `~1.5.1` pin
+    rolldown: ~1.5.1
     rolldown-string: ^0.3.1
     # resolution is pinned via the vite override above
-    vite: ^8.4.0
+    vite: ^8.4.5
     vite-plugin-checker: ^1.1.0
 
   # webpack/rspack pipeline
@@ -198,7 +197,7 @@ catalogs:
     ohash: ^2.0.12
     package-manager-detector: ^1.10.0
     on-change: ^6.0.2
-    oxc-parser: ^0.159.0
+    oxc-parser: ^0.164.0
     pathe: ^2.0.3
     picomatch: ^4.0.7
     pkg-types: ^2.4.0
@@ -287,7 +286,7 @@ catalogs:
     nano-staged: 1.0.2
     nitropack: 2.14.0
     nuxt-content-twoslash: 0.4.0
-    oxc-transform: 0.159.0
+    oxc-transform: 0.164.0
     pkg-pr-new: 0.0.96
     playwright-core: 1.66.1
     prettier: 3.10.3
@@ -298,7 +297,7 @@ catalogs:
     sherif: 1.13.0
     simple-git-hooks: 2.14.0
     tinyexec: 1.6.0
-    tsdown: 0.23.7
+    tsdown: 0.23.11
     turbo: 2.11.17
     typescript: 6.0.3
     unocss: 66.14.0
