@@ -1,4 +1,4 @@
-import { join, resolve } from 'pathe'
+import { join, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtOptions } from '@nuxt/schema'
 import type { NuxtServerBuild } from '@nuxt/schema/internal'
 
@@ -9,7 +9,7 @@ import { useNuxt } from '../context.ts'
 // without a major release until that has settled.
 // TODO: settle the shape, then decide whether it graduates to `@nuxt/kit`
 
-type PartialServerBuild = Partial<Omit<NuxtServerBuild, 'input' | 'output' | 'capabilities'>> & {
+type PartialServerBuild = Partial<Omit<NuxtServerBuild, 'input' | 'output' | 'capabilities' | 'buildsSeparately'>> & {
   input?: Partial<NuxtServerBuild['input']>
   output?: Partial<NuxtServerBuild['output']>
   capabilities?: Partial<NuxtServerBuild['capabilities']>
@@ -58,7 +58,7 @@ export function createServerBuild (options: NuxtOptions): NuxtServerBuild {
   const clientDir = () => join(options.buildDir, 'dist/client')
   return {
     name: typeof options.server?.builder === 'string' ? options.server.builder : 'custom',
-    buildsSeparately: !options.experimental?.nitroViteEnvironment,
+    buildsSeparately: true,
     input: {
       serverEntry: () => join(serverDir(), 'server.mjs'),
       serverDir,
@@ -71,8 +71,48 @@ export function createServerBuild (options: NuxtOptions): NuxtServerBuild {
       publicDir: () => resolve(options.rootDir, options.nitro?.output?.publicDir || join(outputDir(), 'public')),
     },
     capabilities: { server: true, dev: true },
-    runtime: options._nitroMajor === 3
-      ? { fetch: 'nitro', runtimeConfig: 'nitro/runtime-config' }
-      : { runtimeConfig: 'nitropack/runtime' },
+    runtime: defaultServerBuildRuntime(options._nitroMajor),
   }
+}
+
+/**
+ * The `runtime` a build has before its server builder registers its own, for the Nitro major
+ * the server builder runs on.
+ *
+ * @internal
+ */
+export function defaultServerBuildRuntime (nitroMajor: number | undefined): NuxtServerBuild['runtime'] {
+  return nitroMajor === 2
+    ? { runtimeConfig: 'nitropack/runtime' }
+    : { fetch: 'nitro', runtimeConfig: 'nitro/runtime-config' }
+}
+
+const OUTPUT_RELATIVE_PATH_RE = /(^|[\s:])\.\/(\S*)/g
+const TEMPLATE_PARAM_RE = /\{\{ ?([\w.]+) ?\}\}/g
+const SHELL_SPECIAL_RE = /[\s"'`$\\!&|;<>()[\]{}*?#~]/
+const DOUBLE_QUOTED_ESCAPE_RE = /["`$\\]/g
+
+/**
+ * Resolve a Nitro (2 or 3) preset's deploy command into one to run from `rootDir`: paths
+ * starting with `./` are relative to the output directory, and `{{ path.to.option }}`
+ * placeholders name an option holding a path. Paths containing whitespace or shell syntax are
+ * quoted.
+ *
+ * @internal
+ */
+export function resolveNitroDeployCommand (command: unknown, options: Record<string, any> & { rootDir: string, output: { dir: string } }): string | undefined {
+  if (typeof command !== 'string' || !command) {
+    return
+  }
+  const outputDir = relative(options.rootDir, options.output.dir) || '.'
+  return command
+    .replace(OUTPUT_RELATIVE_PATH_RE, (_, prefix: string, path: string) => prefix + quoteShellPath(`${outputDir}/${path}`))
+    .replace(TEMPLATE_PARAM_RE, (match, key: string) => {
+      const value = key.split('.').reduce<any>((object, segment) => object?.[segment], options)
+      return typeof value === 'string' && value ? quoteShellPath(relative(options.rootDir, value) || '.') : match
+    })
+}
+
+function quoteShellPath (path: string): string {
+  return SHELL_SPECIAL_RE.test(path) ? `"${path.replace(DOUBLE_QUOTED_ESCAPE_RE, '\\$&')}"` : path
 }

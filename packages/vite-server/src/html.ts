@@ -43,22 +43,22 @@ function renderConfiguredHead (nuxt: Nuxt): string {
     tags.push(`<title>${escapeAttr(head.title)}</title>`)
   }
   if (head.base) {
-    tags.push(renderTag('base', head.base as unknown as Record<string, unknown>))
+    tags.push(renderTag('base', head.base as Record<string, unknown>))
   }
   for (const meta of head.meta || []) {
-    tags.push(renderTag('meta', meta as unknown as Record<string, unknown>))
+    tags.push(renderTag('meta', meta as Record<string, unknown>))
   }
   for (const link of head.link || []) {
-    tags.push(renderTag('link', link as unknown as Record<string, unknown>))
+    tags.push(renderTag('link', link as Record<string, unknown>))
   }
   for (const style of head.style || []) {
-    tags.push(renderTag('style', style as unknown as Record<string, unknown>))
+    tags.push(renderTag('style', style as Record<string, unknown>))
   }
   for (const script of head.script || []) {
-    tags.push(renderTag('script', script as unknown as Record<string, unknown>))
+    tags.push(renderTag('script', script as Record<string, unknown>))
   }
   for (const noscript of head.noscript || []) {
-    tags.push(renderTag('noscript', noscript as unknown as Record<string, unknown>))
+    tags.push(renderTag('noscript', noscript as Record<string, unknown>))
   }
 
   return tags.join('')
@@ -89,31 +89,37 @@ function renderPayload (nuxt: Nuxt): string {
 export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate = ''): string {
   const app = nuxt.options.app
   const rootAttrs = renderAttrs(app.rootAttrs as Record<string, unknown>)
-  const teleportAttrs = renderAttrs(app.teleportAttrs as Record<string, unknown>)
+  const teleport = app.teleportTag && app.teleportAttrs.id
+    ? `<${app.teleportTag}${renderAttrs(app.teleportAttrs as Record<string, unknown>)}></${app.teleportTag}>`
+    : ''
 
   const head = renderConfiguredHead(nuxt)
 
-  const loader = spaLoadingTemplate
+  // as in the nitro renderer, `within` renders the template as the root's content: vue
+  // clears it on mount, so it needs no wrapper for the client to remove
+  const loaderWithinRoot = nuxt.options.ssr === false && nuxt.options.experimental.spaLoadingTemplateLocation === 'within'
+
+  const loader = spaLoadingTemplate && !loaderWithinRoot
     ? `<${app.spaLoaderTag}${renderAttrs(app.spaLoaderAttrs as Record<string, unknown>)}>${spaLoadingTemplate}</${app.spaLoaderTag}>`
     : ''
 
   // the marker vite's SSR convention (and nitro's own vite integration) renders into, so
   // that a server brought by a plugin can use this document as its template
-  const root = nuxt.options.ssr === false ? '' : '<!--ssr-outlet-->'
+  const root = nuxt.options.ssr === false ? (loaderWithinRoot ? spaLoadingTemplate : '') : '<!--ssr-outlet-->'
 
   const body = [
     `<${app.rootTag}${rootAttrs}>${root}</${app.rootTag}>`,
     loader,
-    `<${app.teleportTag}${teleportAttrs}></${app.teleportTag}>`,
+    teleport,
     renderPayload(nuxt),
     `<script type="module" src="${escapeAttr(entry)}"></script>`,
   ].join('')
 
   return [
     '<!DOCTYPE html>',
-    `<html${renderAttrs(app.head.htmlAttrs as Record<string, unknown> || {})}>`,
+    `<html${renderAttrs(app.head.htmlAttrs || {})}>`,
     `<head>${head}</head>`,
-    `<body${renderAttrs(app.head.bodyAttrs as Record<string, unknown> || {})}>${body}</body>`,
+    `<body${renderAttrs(app.head.bodyAttrs || {})}>${body}</body>`,
     '</html>',
   ].join('')
 }

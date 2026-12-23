@@ -1,12 +1,13 @@
 import { createUnplugin } from 'unplugin'
-import { relative } from 'pathe'
+import { dirname, relative, resolve } from 'pathe'
 import { resolveAlias } from 'pathe/utils'
 import { generateTransform, rolldownString } from 'rolldown-string'
 import { genImport } from 'knitwork'
-import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER } from '../../core/utils/index.ts'
+import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER, parseModuleId } from '../../core/utils/index.ts'
 import type { ComponentsOptions } from 'nuxt/schema'
 import { parseAndWalk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
+import { HYDRATION_STRATEGIES, lazyHydrationFactory } from '../utils.ts'
 
 interface LoaderOptions {
   srcDir: string
@@ -16,16 +17,9 @@ interface LoaderOptions {
 }
 
 const LAZY_HYDRATION_MACRO_RE = /\bdefineLazyHydrationComponent\s*\(/
+const RELATIVE_PATH_RE = /^\.\.?\//
 
-const HYDRATION_TO_FACTORY = new Map<string, string>([
-  ['visible', 'createLazyVisibleComponent'],
-  ['idle', 'createLazyIdleComponent'],
-  ['interaction', 'createLazyInteractionComponent'],
-  ['mediaQuery', 'createLazyMediaQueryComponent'],
-  ['if', 'createLazyIfComponent'],
-  ['time', 'createLazyTimeComponent'],
-  ['never', 'createLazyNeverComponent'],
-])
+const HYDRATION_TO_FACTORY = new Map<string, string>(HYDRATION_STRATEGIES.map(strategy => [strategy[0]!.toLowerCase() + strategy.slice(1), lazyHydrationFactory(strategy)]))
 
 export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => createUnplugin(() => {
   const exclude = options.transform?.exclude || []
@@ -73,7 +67,10 @@ export const LazyHydrationMacroTransformPlugin = (options: LoaderOptions) => cre
           if (!importExpression || !isStringLiteral(importLiteral)) { return }
 
           const rawPath = importLiteral.value
-          const filePath = resolveAlias(rawPath, options.alias || {})
+          // a relative import is resolved from the importing module, not from the process cwd
+          const filePath = RELATIVE_PATH_RE.test(rawPath)
+            ? resolve(dirname(parseModuleId(id).pathname), rawPath)
+            : resolveAlias(rawPath, options.alias || {})
           const relativePath = relative(options.srcDir, filePath)
 
           const originalLoader = code.slice(loaderArgument.start, loaderArgument.end)

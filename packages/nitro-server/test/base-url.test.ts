@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { urlHash } from 'nuxt/internal/renderer/url'
 
-import { withoutBaseURL } from '../src/runtime/utils/base.ts'
+import { withoutBaseURL, withoutBaseURLPath } from '../src/runtime/utils/base.ts'
 
 // `srvx` builds the URL of an incoming request from its parts on Node, and hands over the platform
 // `URL` on runtimes it has no fast path for (workerd, and anything using the generic adapter).
@@ -34,6 +34,20 @@ describe.each([
   it('keeps the origin of the request', () => {
     expect(withoutBaseURL(new URL('http://localhost:3000/foo/bar'), '/foo').href).toBe('http://localhost:3000/bar')
     expect(withoutBaseURL(new URL('http://[::1]:3000/foo/bar'), '/foo').href).toBe('http://[::1]:3000/bar')
+  })
+})
+
+describe('withoutBaseURLPath', () => {
+  it('removes the base URL from a path under it', () => {
+    expect(withoutBaseURLPath('/foo/bar/_payload.json', '/foo')).toBe('/bar/_payload.json')
+    expect(withoutBaseURLPath('/foo//_payload.json', '/foo')).toBe('//_payload.json')
+    expect(withoutBaseURLPath('/foo', '/foo')).toBe('/')
+    expect(withoutBaseURLPath('/bar', '')).toBe('/bar')
+  })
+
+  it('is undefined for a path outside the base URL', () => {
+    expect(withoutBaseURLPath('/foobar/_payload.json', '/foo')).toBeUndefined()
+    expect(withoutBaseURLPath('/bar/_payload.json', '/foo')).toBeUndefined()
   })
 })
 

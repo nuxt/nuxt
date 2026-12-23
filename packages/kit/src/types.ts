@@ -1,10 +1,10 @@
-import { promises as fsp } from 'node:fs'
+import { statSync } from 'node:fs'
 import { resolveModulePath } from 'exsolve'
-import { resolvePackageDir } from './internal/package-json.ts'
+import { tryGetPackageScope } from './internal/package-json.ts'
 import { directoryToURL } from './internal/esm.ts'
 
 const TYPE_RESOLVE_OPTIONS = {
-  conditions: ['types', 'import', 'require'] as string[],
+  conditions: ['types', 'import', 'require'],
   extensions: ['.js', '.mjs', '.cjs', '.ts', '.mts', '.cts'],
 }
 
@@ -16,8 +16,31 @@ const TYPE_RESOLVE_OPTIONS = {
 const STRIPPABLE_EXT_RE = /\b\.(?:d\.ts|tsx?|jsx?)$/
 const RUNTIME_EXT_RE = /(?<!\.d)\.([cm])(?:ts|js)$/
 
-function isFile (path: string) {
-  return fsp.stat(path).then(s => s.isFile(), () => false)
+function isFileSync (path: string) {
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false
+  } catch {
+    return false
+  }
+}
+
+export function resolveDeclarationPathSync (absolutePath: string): string {
+  const stripped = absolutePath.replace(STRIPPABLE_EXT_RE, '')
+  if (stripped !== absolutePath) {
+    return stripped
+  }
+  const runtimeMatch = absolutePath.match(RUNTIME_EXT_RE)
+  if (runtimeMatch) {
+    const base = absolutePath.slice(0, -runtimeMatch[0]!.length)
+    if (isFileSync(`${base}.d.ts`)) {
+      return base
+    }
+    const declaration = `${base}.d.${runtimeMatch[1]}ts`
+    if (isFileSync(declaration)) {
+      return declaration
+    }
+  }
+  return absolutePath
 }
 
 /**
@@ -28,23 +51,8 @@ function isFile (path: string) {
  * A `.mjs` / `.cjs` / `.mts` / `.cts` runtime path is rewritten to an adjacent declaration
  * sibling when one exists; otherwise it is returned as-is for the caller to handle.
  */
-export async function resolveDeclarationPath (absolutePath: string): Promise<string> {
-  const stripped = absolutePath.replace(STRIPPABLE_EXT_RE, '')
-  if (stripped !== absolutePath) {
-    return stripped
-  }
-  const runtimeMatch = absolutePath.match(RUNTIME_EXT_RE)
-  if (runtimeMatch) {
-    const base = absolutePath.slice(0, -runtimeMatch[0]!.length)
-    if (await isFile(`${base}.d.ts`)) {
-      return base
-    }
-    const declaration = `${base}.d.${runtimeMatch[1]}ts`
-    if (await isFile(declaration)) {
-      return declaration
-    }
-  }
-  return absolutePath
+export function resolveDeclarationPath (absolutePath: string): Promise<string> {
+  return Promise.resolve(resolveDeclarationPathSync(absolutePath))
 }
 
 /** Extract the package name (including scope) from a (possibly subpath) module specifier. */
@@ -65,15 +73,15 @@ export interface ResolveTypePathsOptions {
 
 const rootCache = new Map<string, Promise<string | undefined>>()
 
-function resolveRoot (basePkg: string, from: Array<string | URL>): Promise<string | undefined> {
-  const cacheKey = `${basePkg}\0${from.map(String).join('\0')}`
+function resolveRoot (basePkg: string, from: Array<string | URL>, fromKey: string): Promise<string | undefined> {
+  const cacheKey = `${basePkg}\0${fromKey}`
   if (rootCache.has(cacheKey)) {
     return rootCache.get(cacheKey)!
   }
   const promise = Promise.resolve().then(() => {
     try {
       const r = resolveModulePath(basePkg, { from, ...TYPE_RESOLVE_OPTIONS })
-      return resolvePackageDir(r)
+      return tryGetPackageScope(r, { cache: true })?.dir
     } catch {
       return undefined
     }
@@ -94,19 +102,20 @@ function resolveRoot (basePkg: string, from: Array<string | URL>): Promise<strin
  */
 export async function resolveTypePaths (packages: string[], searchPaths: string[], options: ResolveTypePathsOptions = {}): Promise<Array<[string, string]>> {
   const from = searchPaths.map(d => directoryToURL(d))
+  const fromKey = from.map(String).join('\0')
 
   const settled = await Promise.allSettled(packages.map(async (pkg): Promise<[string, string] | undefined> => {
     if (pkg === packageName(pkg) && !options.entry) {
-      const root = await resolveRoot(pkg, from)
+      const root = await resolveRoot(pkg, from, fromKey)
       return root ? [pkg, root] : undefined
     }
 
     const resolved = resolveModulePath(pkg, { from, try: true, ...TYPE_RESOLVE_OPTIONS })
     if (resolved) {
-      return [pkg, await resolveDeclarationPath(resolved)]
+      return [pkg, resolveDeclarationPathSync(resolved)]
     }
 
-    const root = options.entry ? await resolveRoot(pkg, from) : undefined
+    const root = options.entry ? await resolveRoot(pkg, from, fromKey) : undefined
     return root ? [pkg, root] : undefined
   }))
 

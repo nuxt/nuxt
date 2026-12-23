@@ -1,3 +1,8 @@
+import type { NuxtModule } from '@nuxt/schema'
+
+declare const hookAugmentingModule: NuxtModule
+export default hookAugmentingModule
+
 declare module '@nuxt/schema' {
   interface NuxtHooks {
     /**
@@ -13,4 +18,11 @@ declare module '@nuxt/schema' {
   }
 }
 
-export {}
+declare module 'nuxt/schema' {
+  interface NuxtHooks {
+    'hook-augmenting-module:nuxt-ping': (payload: { value: string }) => void
+  }
+  interface CustomAppConfig {
+    hookAugmentingModule?: { enabled: boolean }
+  }
+}

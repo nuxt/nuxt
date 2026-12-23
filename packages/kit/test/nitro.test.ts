@@ -1,14 +1,17 @@
 import { createHooks } from 'hookable'
-import type { Nuxt } from 'nuxt/schema'
+import type { Nuxt, NuxtServerBuilderMeta } from 'nuxt/schema'
 import { describe, expect, it, vi } from 'vitest'
 import { findWorkspaceDir } from 'pkg-types'
+import { createRouter as createRadix3Router } from 'radix3'
+import { addRoute, createRouter as createRou3Router, findRoute } from 'rou3'
 
-import { checkNuxtCompatibility, getNitroVersion } from '../src/compatibility.ts'
+import { withDiagnostics, withDiagnosticsAsync } from '../../../test/capture-console.ts'
+import { checkNuxtCompatibility, getNitroVersion, isNuxtMajorVersion } from '../src/compatibility.ts'
 import { runWithNuxtContext } from '../src/context.ts'
 import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 import { defineNuxtModule } from '../src/module/define.ts'
 
-import { addDevServerHandler, addNitroPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant } from '../src/nitro.ts'
+import { addDevServerHandler, addNitroPlugin, addRendererPlugin, addServerHandler, addServerImports, addServerImportsDir, addServerPlugin, getHostServerApis, kServerApi, kUnusedVariants, resolveServerVariant, useNitro } from '../src/nitro.ts'
 import { addServerTemplate } from '../src/template.ts'
 
 const serverApiOf = (entry: object) => (entry as Record<symbol, string | undefined>)[kServerApi]
@@ -33,6 +36,8 @@ function createMockNuxt (nitroVersion?: string) {
       serverHandlers: [],
       devServerHandlers: [],
       _serverPlugins: [],
+      _rendererPlugins: [],
+      _serverTemplates: {},
       extensions: ['.js', '.ts', '.mjs'],
       alias: {},
       build: { transpile: [] },
@@ -46,7 +51,34 @@ function createMockNuxt (nitroVersion?: string) {
   } as unknown as Nuxt
 }
 
+function stampNitroMajor (nuxt: Nuxt, value: unknown) {
+  (nuxt.options as { _nitroMajor?: unknown })._nitroMajor = value
+}
+
+function withServerBuilder (nuxt: Nuxt, name: string, meta: NuxtServerBuilderMeta | undefined): Nuxt {
+  nuxt._serverBuilder = { name, bundle: () => Promise.resolve(), meta }
+  ;(nuxt.options as any).server = { builder: name }
+  return nuxt
+}
+
 describe('getNitroVersion', () => {
+  it('reads the engine from the meta of the loaded server builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt('2.11.0'), 'my-server', { contract: 1, serverApis: ['nitro3', 'nuxt', 'nitro2'], engine: { name: 'nitro', major: 3 }, serverBuild: 'either' })
+    expect(getNitroVersion(nuxt)).toBe(3)
+  })
+
+  it('has no version for a loaded server builder without a nitro engine', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' })
+    nuxt.options.rootDir = repoRoot
+    expect(getNitroVersion(nuxt)).toBeUndefined()
+
+    const other = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', { contract: 1, serverApis: ['nuxt'], engine: { name: 'other', major: 3 }, serverBuild: 'separate' })
+    expect(getNitroVersion(other)).toBeUndefined()
+
+    const undeclared = withServerBuilder(createMockNuxt('3.0.1'), 'my-server', undefined)
+    expect(getNitroVersion(undeclared)).toBeUndefined()
+  })
+
   it('uses the initialized nitro instance metadata', () => {
     expect(getNitroVersion(createMockNuxt('2.11.0'))).toBe(2)
     expect(getNitroVersion(createMockNuxt('3.0.1'))).toBe(3)
@@ -64,9 +96,23 @@ describe('getNitroVersion', () => {
     expect(getNitroVersion(nuxt5)).toBe(3)
   })
 
-  it('prefers the host-stamped `_nitroMajor` marker over anything else', () => {
+  it('resolves the package without reporting a missing nuxt version', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const nuxt = createMockNuxt()
+    nuxt.options.rootDir = repoRoot
+    delete (nuxt as any)._version
+
+    expect(getNitroVersion(nuxt)).toBe(3)
+    expect(error).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
+    error.mockRestore()
+    warn.mockRestore()
+  })
+
+  it('prefers the `_nitroMajor` marker an older host stamps over the nitro instance', () => {
     const nuxt = createMockNuxt('3.0.1')
-    nuxt.options._nitroMajor = 2
+    stampNitroMajor(nuxt, 2)
     expect(getNitroVersion(nuxt)).toBe(2)
   })
 
@@ -76,8 +122,17 @@ describe('getNitroVersion', () => {
     const nuxt = createMockNuxt()
     nuxt.options.rootDir = '/nonexistent-root'
     nuxt.options.modulesDir = ['/nonexistent-root/node_modules']
-    nuxt.options._nitroMajor = 3
+    stampNitroMajor(nuxt, 3)
     expect(getNitroVersion(nuxt)).toBe(3)
+  })
+
+  it('ignores a nonsense marker rather than propagating it', () => {
+    for (const value of [0, 1, 4, -3, 2.5, Number.NaN, 'three', null]) {
+      const nuxt = createMockNuxt('3.0.1')
+      stampNitroMajor(nuxt, value)
+      // falls through to the initialized instance rather than answering `1`
+      expect(getNitroVersion(nuxt)).toBe(3)
+    }
   })
 })
 
@@ -129,23 +184,6 @@ describe('nitro detection on an older Nuxt host', () => {
   })
 })
 
-describe('nitro major marker', () => {
-  it('trusts a stamped major over package resolution', () => {
-    const nuxt = createMockNuxt()
-    nuxt.options._nitroMajor = 2
-    expect(getNitroVersion(nuxt)).toBe(2)
-  })
-
-  it('ignores a nonsense marker rather than propagating it', () => {
-    for (const value of [0, 1, 4, -3, 2.5, Number.NaN, 'three', null]) {
-      const nuxt = createMockNuxt('3.0.1')
-      nuxt.options._nitroMajor = value as number
-      // falls through to the initialized instance rather than answering `1`
-      expect(getNitroVersion(nuxt)).toBe(3)
-    }
-  })
-})
-
 describe('checkNuxtCompatibility', () => {
   it('reports an issue when the nitro constraint is not satisfied', async () => {
     const issues = await checkNuxtCompatibility({ nitro: '^3.0.0' }, createMockNuxt('2.11.0'))
@@ -156,6 +194,65 @@ describe('checkNuxtCompatibility', () => {
   it('passes when the nitro constraint is satisfied', async () => {
     expect(await checkNuxtCompatibility({ nitro: '^3.0.0' }, createMockNuxt('3.0.1'))).toHaveLength(0)
     expect(await checkNuxtCompatibility({ nitro: '>=2.0.0' }, createMockNuxt('2.11.0'))).toHaveLength(0)
+  })
+})
+
+describe('isNuxtMajorVersion', () => {
+  it('detects Nuxt 5', () => {
+    const nuxt = createMockNuxt()
+    expect(isNuxtMajorVersion(5, nuxt)).toBe(false)
+    ;(nuxt as any)._version = '5.0.0-0'
+    expect(isNuxtMajorVersion(5, nuxt)).toBe(true)
+  })
+})
+
+describe('useNitro', () => {
+  const nitroMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nitro3', 'nuxt'], engine: { name: 'nitro', major: 3 }, serverBuild: 'separate' }
+  const noEngineMeta: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nuxt'], serverBuild: 'environment' }
+
+  const messageOf = (nuxt: Nuxt) => {
+    try {
+      runWithNuxtContext(nuxt, () => useNitro())
+    } catch (error) {
+      return (error as Error).message
+    }
+  }
+
+  it('names the server builder when it runs no nitro at all', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/vite-server', noEngineMeta)
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('does not run Nitro')
+      expect(messageOf(nuxt)).toContain('@nuxt/vite-server')
+    }, ['NUXT_B8029', 'NUXT_B8029'])
+  })
+
+  it('names the server builder when its engine is not nitro', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), 'my-server', { contract: 1, serverApis: ['nuxt'], engine: { name: 'other', major: 3 }, serverBuild: 'separate' })
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('does not run Nitro')
+      expect(messageOf(nuxt)).toContain('my-server')
+    }, ['NUXT_B8029', 'NUXT_B8029'])
+  })
+
+  it('reports an initialization problem for a nitro-backed builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt(), '@nuxt/nitro-server', nitroMeta)
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('not initialized yet')
+    }, 'NUXT_B8003')
+  })
+
+  it('reports an initialization problem before the server builder has loaded', () => {
+    // `loadNuxt({ ready: false })` runs modules before `_serverBuilder` is set
+    const nuxt = createMockNuxt()
+    expect(nuxt._serverBuilder).toBeUndefined()
+    withDiagnostics(() => {
+      expect(messageOf(nuxt)).toContain('not initialized yet')
+    }, 'NUXT_B8003')
+  })
+
+  it('returns the nitro instance once it exists', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '@nuxt/nitro-server', nitroMeta)
+    expect(runWithNuxtContext(nuxt, () => useNitro())).toBe((nuxt as { _nitro?: unknown })._nitro)
   })
 })
 
@@ -173,12 +270,35 @@ describe('getHostServerApis', () => {
     }
   })
 
-  it('recognises the nitro builder given as a file path', () => {
+  it('recognises the nitro builder given as a file path on a host that has not loaded its meta', () => {
     for (const builder of ['@nuxt/nitro-server', '/repo/node_modules/@nuxt/nitro-server/dist/index.mjs', '/repo/packages/nitro-server/src/index.ts']) {
       const nuxt = createMockNuxt('3.0.1')
       ;(nuxt.options as any).server = { builder }
       expect(getHostServerApis(nuxt)).toEqual(['nitro3', 'nuxt', 'nitro2'])
     }
+  })
+
+  it('recognises the nitropack builder given as a name or a file path on a host that has not loaded its meta', () => {
+    for (const builder of ['@nuxt/nitropack-server', '/repo/node_modules/@nuxt/nitropack-server/dist/index.mjs', '/repo/packages/nitropack-server/src/index.ts']) {
+      for (const nitroVersion of ['2.11.0', '3.0.1', undefined]) {
+        const nuxt = createMockNuxt(nitroVersion)
+        ;(nuxt as any)._version = '5.0.0'
+        nuxt.options.rootDir = repoRoot
+        ;(nuxt.options as any).server = { builder }
+        expect(getHostServerApis(nuxt)).toEqual(['nitro2', 'nuxt'])
+      }
+    }
+  })
+
+  it('reads the server APIs from the meta of the loaded server builder', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '/project/custom-builder.ts', { contract: 1, serverApis: ['nitro2', 'nuxt'], engine: { name: 'nitro', major: 2 }, serverBuild: 'separate' })
+    expect(getHostServerApis(nuxt)).toEqual(['nitro2', 'nuxt'])
+    expect(getNitroVersion(nuxt)).toBe(2)
+  })
+
+  it('treats a loaded server builder without meta as running portable code only', () => {
+    const nuxt = withServerBuilder(createMockNuxt('3.0.1'), '@nuxt/nitro-server', undefined)
+    expect(getHostServerApis(nuxt)).toEqual(['nuxt'])
   })
 
   it('is unknown when nothing identifies the host', () => {
@@ -188,12 +308,54 @@ describe('getHostServerApis', () => {
   })
 })
 
+describe('wildcard base route matchers', () => {
+  function radix3Matches (route: string, path: string) {
+    const router = createRadix3Router()
+    router.insert(route, { route })
+    return router.lookup(path) !== null
+  }
+
+  function rou3Matches (route: string, path: string) {
+    const router = createRou3Router()
+    addRoute(router, 'GET', route, { route })
+    return findRoute(router, 'GET', path) !== undefined
+  }
+
+  const cases = [
+    { path: '/fonts', radix3: false, rou3: true, route: '/fonts/**' },
+    { path: '/fonts/', radix3: false, rou3: true, route: '/fonts/**' },
+    { path: '/fonts/roboto.css', radix3: true, rou3: true, route: '/fonts/**' },
+    { path: '/raw', radix3: false, rou3: false, route: '/raw/**:slug' },
+    { path: '/raw/', radix3: false, rou3: false, route: '/raw/**:slug' },
+    { path: '/raw/recipe', radix3: true, rou3: true, route: '/raw/**:slug' },
+  ]
+
+  it.each(cases)('$route matches $path: radix3 $radix3, rou3 $rou3', ({ route, path, radix3, rou3 }) => {
+    expect(radix3Matches(route, path)).toBe(radix3)
+    expect(rou3Matches(route, path)).toBe(rou3)
+  })
+})
+
 describe('addServerHandler', () => {
   it('registers a handler with the method its filename implies', () => {
     const nuxt = createMockNuxt('3.0.1')
     runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: '/handlers/test.get.ts' }))
     expect(nuxt.options.serverHandlers).toEqual([
       { method: 'GET', route: '/test', handler: '/handlers/test.get.ts' },
+    ])
+  })
+
+  it.each([
+    ['2.11.0', 4, 'post'],
+    ['2.11.0', 5, 'post'],
+    ['3.0.1', 4, 'POST'],
+    ['3.0.1', 5, 'POST'],
+  ])('registers the method its filename implies on nitro %s with compatibility version %i as %s', (nitroVersion, compatibilityVersion, method) => {
+    const nuxt = createMockNuxt(nitroVersion)
+    ;(nuxt.options as any).future = { compatibilityVersion }
+    runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: '/handlers/test.post.ts' }))
+    expect(nuxt.options.serverHandlers).toEqual([
+      { method, route: '/test', handler: '/handlers/test.post.ts' },
     ])
   })
 
@@ -247,6 +409,18 @@ describe('addServerHandler', () => {
     expect(nuxt.options.serverHandlers.map(handler => handler.route)).toEqual(['/_fonts/**'])
   })
 
+  it('does not add a base route for a named catch-all on a nitro v2 host', () => {
+    const nuxt = createMockNuxt('2.11.0')
+    runWithNuxtContext(nuxt, () => addServerHandler({ route: '/_raw/**:slug', handler: { nitro2: '/handlers/raw.v2.ts', nuxt: '/handlers/raw.ts' } }))
+    expect(nuxt.options.serverHandlers.map(handler => handler.route)).toEqual(['/_raw/**:slug'])
+  })
+
+  it('does not add a base route for a named catch-all on a nitro v3 host', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    runWithNuxtContext(nuxt, () => addServerHandler({ route: '/_raw/**:slug', handler: '/handlers/raw.ts' }))
+    expect(nuxt.options.serverHandlers.map(handler => handler.route)).toEqual(['/_raw/**:slug'])
+  })
+
   it('does not add a base route that would shadow another handler', () => {
     const nuxt = createMockNuxt('2.11.0')
     runWithNuxtContext(nuxt, () => {
@@ -280,8 +454,7 @@ describe('addServerHandler', () => {
   it('does not add a base route where the handler on it takes the same method in another case', () => {
     const nuxt = createMockNuxt('2.11.0')
     runWithNuxtContext(nuxt, () => {
-      // a filename-derived method is uppercased, where an explicit one is authored as given
-      addServerHandler({ route: '/_icons', handler: '/handlers/icons.get.ts' })
+      addServerHandler({ route: '/_icons', method: 'GET', handler: '/handlers/icons.ts' })
       addServerHandler({ route: '/_icons/**', method: 'get', handler: '/handlers/icons.ts' })
     })
     expect(nuxt.options.serverHandlers.map(handler => handler.route)).toEqual(['/_icons', '/_icons/**'])
@@ -325,11 +498,13 @@ describe('addServerHandler', () => {
   it('rejects a variant key that is not a server API', () => {
     const nuxt = createMockNuxt('3.0.1')
     let error: (Error & { code?: string }) | undefined
-    try {
-      runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: { nitro4: '/handlers/test.ts' } as any }))
-    } catch (e) {
-      error = e as Error
-    }
+    withDiagnostics(() => {
+      try {
+        runWithNuxtContext(nuxt, () => addServerHandler({ route: '/test', handler: { nitro4: '/handlers/test.ts' } as any }))
+      } catch (e) {
+        error = e as Error
+      }
+    }, 'NUXT_B8025')
     expect(error?.code).toBe('NUXT_B8025')
     expect(nuxt.options.serverHandlers).toEqual([])
   })
@@ -355,6 +530,49 @@ describe('addDevServerHandler', () => {
     runWithNuxtContext(nuxt, () => addDevServerHandler({ route: '/test', handler: { nitro2: v2, nitro3: v3 } }))
     expect(nuxt.options.devServerHandlers).toEqual([{ route: '/test', handler: v3 }])
     expect(serverApiOf(nuxt.options.devServerHandlers[0]!)).toBe('nitro3')
+  })
+
+  it('registers the base path of a wildcard route on a nitro v2 host', () => {
+    const nuxt = createMockNuxt('2.11.0')
+    const v2 = () => {}
+    const portable = () => {}
+    runWithNuxtContext(nuxt, () => addDevServerHandler({ route: '/_fonts/**', handler: { nitro2: v2, nuxt: portable } }))
+    expect(nuxt.options.devServerHandlers).toEqual([
+      { route: '/_fonts/**', handler: v2 },
+      { route: '/_fonts', handler: v2 },
+    ])
+    expect(serverApiOf(nuxt.options.devServerHandlers[1]!)).toBe('nitro2')
+    expect(unusedVariantsOf(nuxt.options.devServerHandlers[1]!)).toEqual([portable])
+  })
+
+  it('registers the base path of a named catch-all on a nitro v2 host', () => {
+    const nuxt = createMockNuxt('2.11.0')
+    const v2 = () => {}
+    const portable = () => {}
+    runWithNuxtContext(nuxt, () => addDevServerHandler({ route: '/_raw/**:slug', handler: { nitro2: v2, nuxt: portable } }))
+    expect(nuxt.options.devServerHandlers).toEqual([
+      { route: '/_raw/**:slug', handler: v2 },
+      { route: '/_raw', handler: v2 },
+    ])
+    expect(serverApiOf(nuxt.options.devServerHandlers[1]!)).toBe('nitro2')
+    expect(unusedVariantsOf(nuxt.options.devServerHandlers[1]!)).toEqual([portable])
+  })
+
+  it('leaves a wildcard route alone where the host router matches the base path', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    runWithNuxtContext(nuxt, () => addDevServerHandler({ route: '/_fonts/**', handler: () => {} }))
+    expect(nuxt.options.devServerHandlers.map(handler => handler.route)).toEqual(['/_fonts/**'])
+  })
+
+  it('does not add a base route that nitro v2 cannot mount, or that is taken', () => {
+    const nuxt = createMockNuxt('2.11.0')
+    runWithNuxtContext(nuxt, () => {
+      addDevServerHandler({ route: '/**', handler: () => {} })
+      addDevServerHandler({ route: '/_img/:size/**', handler: () => {} })
+      addDevServerHandler({ route: '/_icons', method: 'post', handler: () => {} })
+      addDevServerHandler({ route: '/_icons/**', method: 'get', handler: () => {} })
+    })
+    expect(nuxt.options.devServerHandlers.map(handler => handler.route)).toEqual(['/**', '/_img/:size/**', '/_icons', '/_icons/**'])
   })
 })
 
@@ -402,11 +620,13 @@ describe('addNitroPlugin', () => {
   it('has no portable variant, since there is no portable plugin surface', () => {
     const nuxt = createMockNuxt('3.0.1')
     let error: (Error & { code?: string }) | undefined
-    try {
-      runWithNuxtContext(nuxt, () => addNitroPlugin({ nuxt: '/plugins/test.ts' } as any))
-    } catch (e) {
-      error = e as Error
-    }
+    withDiagnostics(() => {
+      try {
+        runWithNuxtContext(nuxt, () => addNitroPlugin({ nuxt: '/plugins/test.ts' } as any))
+      } catch (e) {
+        error = e as Error
+      }
+    }, 'NUXT_B8025')
     expect(error?.code).toBe('NUXT_B8025')
     expect(nuxt.options._serverPlugins).toEqual([])
   })
@@ -416,6 +636,88 @@ describe('addNitroPlugin', () => {
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- the alias is what is under test
     runWithNuxtContext(nuxt, () => addServerPlugin('/plugins/test.ts'))
     expect(nuxt.options._serverPlugins).toEqual([{ plugin: '/plugins/test.ts', compatibility: undefined, unused: [] }])
+  })
+})
+
+describe('addRendererPlugin', () => {
+  const withoutRendererPlugins = (nuxt: Nuxt) => {
+    delete (nuxt.options as { _rendererPlugins?: unknown })._rendererPlugins
+    return nuxt
+  }
+
+  it.each([
+    ['nitro v3', '3.0.1', undefined],
+    ['nitro v2', '2.11.0', undefined],
+    ['@nuxt/vite-server', '3.0.1', '@nuxt/vite-server'],
+  ])('registers a renderer plugin on %s', (_case, nitro, builder) => {
+    const nuxt = createMockNuxt(nitro)
+    if (builder) {
+      ;(nuxt.options as any).server = { builder }
+    }
+    runWithNuxtContext(nuxt, () => addRendererPlugin('\\plugins\\renderer.ts'))
+    expect(nuxt.options._rendererPlugins).toEqual([{ plugin: '/plugins/renderer.ts', unused: [] }])
+    expect(nuxt.options._serverPlugins).toEqual([])
+  })
+
+  it('prefers the `nuxt` variant, and reports the nitro variants as unused', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    runWithNuxtContext(nuxt, () => addRendererPlugin({ nuxt: '/plugins/renderer.ts', nitro3: '/plugins/nitro.v3.ts', nitro2: '/plugins/nitro.v2.ts' }))
+    expect(nuxt.options._rendererPlugins).toEqual([{ plugin: '/plugins/renderer.ts', unused: ['/plugins/nitro.v3.ts', '/plugins/nitro.v2.ts'] }])
+  })
+
+  it('registers a plugin once', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    runWithNuxtContext(nuxt, () => {
+      addRendererPlugin('/plugins/renderer.ts')
+      addRendererPlugin({ nuxt: '/plugins/renderer.ts' })
+    })
+    expect(nuxt.options._rendererPlugins).toHaveLength(1)
+  })
+
+  it('registers a nitro variant as a nitro plugin when there is no `nuxt` variant', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    runWithNuxtContext(nuxt, () => addRendererPlugin({ nitro3: '/plugins/nitro.v3.ts' }))
+    expect(nuxt.options._rendererPlugins).toEqual([])
+    expect(nuxt.options._serverPlugins).toEqual([{ plugin: '/plugins/nitro.v3.ts', compatibility: 'nitro3', unused: [] }])
+  })
+
+  it('registers the plugin as a nitro plugin on a nitro host that predates renderer plugins', () => {
+    const nuxt = withoutRendererPlugins(createMockNuxt('3.0.1'))
+    runWithNuxtContext(nuxt, () => addRendererPlugin('/plugins/renderer.ts'))
+    expect(nuxt.options._serverPlugins).toEqual([{ plugin: '/plugins/renderer.ts', compatibility: 'nuxt', unused: [] }])
+  })
+
+  it('registers the nitro variant the host prefers on a host that predates renderer plugins', () => {
+    const nuxt = withoutRendererPlugins(createMockNuxt('2.11.0'))
+    delete (nuxt.options as { _serverPlugins?: unknown })._serverPlugins
+    runWithNuxtContext(nuxt, () => addRendererPlugin({ nuxt: '/plugins/renderer.ts', nitro2: '/plugins/nitro.v2.ts' }))
+    expect(nuxt.options.nitro.plugins).toEqual(['/plugins/nitro.v2.ts'])
+  })
+
+  it('is skipped under a server that predates renderer plugins and runs no nitro plugin', () => {
+    const report = vi.spyOn(kitDiagnostics, 'NUXT_B8024').mockImplementation(() => ({}) as any)
+    const nuxt = withoutRendererPlugins(createMockNuxt('3.0.1'))
+    ;(nuxt.options as any).server = { builder: '@nuxt/vite-server' }
+
+    runWithNuxtContext(nuxt, () => addRendererPlugin('/plugins/renderer.ts'))
+
+    expect(nuxt.options._serverPlugins).toEqual([])
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report.mock.calls[0]![0]).toMatchObject({ api: 'addRendererPlugin', host: 'nuxt' })
+    report.mockRestore()
+  })
+
+  it('is skipped, given only nitro variants, under a server that runs no nitro plugin', () => {
+    const report = vi.spyOn(kitDiagnostics, 'NUXT_B8024').mockImplementation(() => ({}) as any)
+    const nuxt = createMockNuxt('3.0.1')
+    ;(nuxt.options as any).server = { builder: '@nuxt/vite-server' }
+
+    runWithNuxtContext(nuxt, () => addRendererPlugin({ nitro2: '/plugins/nitro.v2.ts' }))
+
+    expect(nuxt.options._rendererPlugins).toEqual([])
+    expect(nuxt.options._serverPlugins).toEqual([])
+    expect(report).toHaveBeenCalledTimes(1)
+    report.mockRestore()
   })
 })
 
@@ -431,11 +733,34 @@ describe('addServerImports', () => {
     expect(config.imports!.imports).toEqual([{ name: 'useThing', from: '/modules/runtime/utils' }])
     expect(config.imports!.dirs).toEqual(['/modules/runtime/server/utils'])
   })
+
+  it('imports from the module the host prefers', async () => {
+    const report = vi.spyOn(kitDiagnostics, 'NUXT_B8024').mockImplementation(() => ({}) as any)
+    const nuxt = createMockNuxt('2.11.0')
+    runWithNuxtContext(nuxt, () => addServerImports([
+      { name: 'verify', from: { nuxt: '/runtime/verify.ts', nitro2: '/runtime/verify.v2.ts' } },
+      { name: 'unsupported', from: { nitro3: '/runtime/unsupported.ts' } },
+    ]))
+    const config: { imports?: { imports?: unknown[] } } = {}
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('nitro:config', config as any))
+    expect(config.imports!.imports).toEqual([{ name: 'verify', from: '/runtime/verify.v2.ts' }])
+    expect(report).toHaveBeenCalledTimes(1)
+    report.mockRestore()
+  })
 })
 
 describe('addServerTemplate', () => {
   it('registers a virtual module for the server build', () => {
     const nuxt = createMockNuxt('3.0.1')
+    const getContents = () => ''
+    runWithNuxtContext(nuxt, () => addServerTemplate({ filename: '#module-template', getContents }))
+    expect(nuxt.options._serverTemplates).toEqual({ '#module-template': getContents })
+    expect(nuxt.options.nitro.virtual).toBeUndefined()
+  })
+
+  it('registers a Nitro virtual module on a host without server templates', () => {
+    const nuxt = createMockNuxt('3.0.1')
+    delete (nuxt.options as { _serverTemplates?: unknown })._serverTemplates
     const getContents = () => ''
     runWithNuxtContext(nuxt, () => addServerTemplate({ filename: '#module-template', getContents }))
     expect(nuxt.options.nitro.virtual).toEqual({ '#module-template': getContents })
@@ -463,7 +788,9 @@ describe('module-level nitro compatibility', () => {
 
   it('disables modules declaring an unsatisfied nitro constraint', async () => {
     const nuxt = createMockNuxt('2.11.0')
-    await installTestModule(nuxt, '^3.0.0')
+    await withDiagnosticsAsync(async () => {
+      await installTestModule(nuxt, '^3.0.0')
+    }, 'NUXT_B8013')
     expect(nuxt.options.serverHandlers).toEqual([])
   })
 })
@@ -485,22 +812,6 @@ describe('resolveServerVariant', () => {
     const report = vi.spyOn(kitDiagnostics, 'NUXT_B8024').mockImplementation(() => ({}) as any)
     expect(runWithNuxtContext(createMockNuxt('2.11.0'), () => resolveServerVariant({ nitro3: 'a' }))).toBeUndefined()
     expect(report.mock.calls[0]![0]).toMatchObject({ api: 'resolveServerVariant', declared: 'nitro3' })
-    report.mockRestore()
-  })
-})
-
-describe('addServerImports with variants', () => {
-  it('imports from the module the host prefers', async () => {
-    const report = vi.spyOn(kitDiagnostics, 'NUXT_B8024').mockImplementation(() => ({}) as any)
-    const nuxt = createMockNuxt('2.11.0')
-    runWithNuxtContext(nuxt, () => addServerImports([
-      { name: 'verify', from: { nuxt: '/runtime/verify.ts', nitro2: '/runtime/verify.v2.ts' } },
-      { name: 'unsupported', from: { nitro3: '/runtime/unsupported.ts' } },
-    ]))
-    const config: { imports?: { imports?: unknown[] } } = {}
-    await runWithNuxtContext(nuxt, () => nuxt.callHook('nitro:config', config as any))
-    expect(config.imports!.imports).toEqual([{ name: 'verify', from: '/runtime/verify.v2.ts' }])
-    expect(report).toHaveBeenCalledTimes(1)
     report.mockRestore()
   })
 })

@@ -1,14 +1,22 @@
 import { readFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { join } from 'pathe'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import * as VueFunctions from 'vue'
-import type { Import } from 'unimport'
-import { createUnimport } from 'unimport'
+import type { Import, Unimport } from 'unimport'
+import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
-import { TransformPlugin } from '../src/imports/transform.ts'
-import { defaultPresets, scriptsStubsPreset } from '../src/imports/presets.ts'
+import { runWithNuxtContext } from '@nuxt/kit'
+import { createApp } from '../src/core/app.ts'
+import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
+import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
+import { loadNuxt } from '../src/index.ts'
 
 describe('imports:transform', () => {
   const imports: Import[] = [
@@ -60,31 +68,253 @@ describe('imports:transform', () => {
   it('should exclude files from transform', async () => {
     expect(await transform('excluded')).toEqual(undefined)
   })
+
+  it('should include files matching a global pattern on every check', async () => {
+    const plugin = TransformPlugin({ ctx, options: { autoImport: true, transform: { include: [/\.custom$/g] } } }).raw({}, { framework: 'rollup', versions: {} }) as Plugin & { transformInclude: (id: string) => boolean }
+    const id = '/node_modules/pkg/example.custom'
+    expect(plugin.transformInclude(id)).toBe(true)
+    expect(plugin.transformInclude(id)).toBe(true)
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+    const result = await (plugin.transform! as Function).call({ error: null, warn: null } as any, 'const a = ref(0)', id)
+    expect(result?.code).toContain('import { ref } from \'vue\'')
+  })
+
+  describe('$fetch', () => {
+    const plugin = (autoImport: boolean) => TransformPlugin({
+      ctx: createUnimport({ injectAtEnd: true, parser: 'oxc', virtualImports: ['#imports'], imports: [...imports, { name: '$fetch', from: '#build/fetch' }] }),
+      options: { autoImport },
+    }).raw({}, { framework: 'rollup', versions: {} }) as Plugin
+    const transformWith = async (autoImport: boolean, source: string, id: string) => {
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
+      const result = await (plugin(autoImport).transform! as Function).call({ error: null, warn: null } as any, source, id)
+      return typeof result === 'string' ? result : result?.code
+    }
+
+    it('should inject `$fetch` into module runtime code', async () => {
+      expect(await transformWith(true, 'const a = ref(0); export const load = () => $fetch(\'/messages.json\')', '/project/node_modules/some-module/dist/runtime/context.js'))
+        .toMatchInlineSnapshot(`
+          "import { $fetch } from '#build/fetch';
+          const a = ref(0); export const load = () => $fetch('/messages.json')"
+        `)
+    })
+
+    it('should inject `$fetch` alongside a module\'s `#imports`', async () => {
+      expect(await transformWith(true, 'import { ref } from \'#imports\'\nexport const load = () => $fetch(\'/messages.json\')', '/project/node_modules/some-module/dist/runtime/context.js'))
+        .toMatchInlineSnapshot(`
+          "import { $fetch } from '#build/fetch';
+          import { ref } from 'vue';
+
+          export const load = () => $fetch('/messages.json')"
+        `)
+    })
+
+    it('should inject `$fetch` when auto-imports are disabled', async () => {
+      expect(await transformWith(false, 'export const load = () => $fetch(\'/api\')', '/project/app/utils/load.ts'))
+        .toMatchInlineSnapshot(`
+          "import { $fetch } from '#build/fetch';
+          export const load = () => $fetch('/api')"
+        `)
+    })
+
+    it('should not inject `$fetch` where it is a property or a local binding', async () => {
+      expect(await transformWith(true, 'export const load = (app) => app.$fetch(\'/api\')', '/project/node_modules/some-module/dist/runtime/context.js')).toBeUndefined()
+      expect(await transformWith(true, 'const $fetch = globalThis.fetch; export const load = () => $fetch(\'/api\')', '/project/node_modules/some-module/dist/runtime/context.js')).toBeUndefined()
+    })
+
+    it('should inject `$fetch` when `#imports` imports it under a different alias', async () => {
+      const code = await transformWith(
+        true,
+        'import { $fetch as fetcher } from \'#imports\'\nexport const load = () => $fetch(\'/api\')\nexport { fetcher }',
+        '/project/node_modules/some-module/dist/runtime/context.js',
+      )
+      expect(code).toMatch(/import\s*\{\s*\$fetch\s*\}\s*from\s*['"]#build\/fetch['"]/)
+      expect(code).toMatch(/import\s*\{\s*\$fetch as fetcher\s*\}\s*from\s*['"]#build\/fetch['"]/)
+    })
+  })
+
+  it('should inject Unicode-named composables', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'café', from: '/project/composables/cafe.ts' }] })
+    const plugin = TransformPlugin({ ctx: localCtx, options: { autoImport: true } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const result = await plugin.transform.call({}, 'export const value = café()', '/project/entry.ts')
+    expect(result?.code).toContain('/project/composables/cafe.ts')
+  })
+
+  it('should not rewrite import-shaped JSX content when autoImport is disabled', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', virtualImports: ['#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+    const source = 'const ref = 1;\nexport const Example = () => <pre>\nimport { ref } from \'#imports\'\n</pre>;'
+    const plugin = TransformPlugin({ ctx: localCtx, options: { autoImport: false } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const result = await plugin.transform.call({}, source, '/project/example.jsx')
+    expect(result?.code ?? source).toBe(source)
+  })
+
+  it('should keep production cached transforms separate by environment sourcemap setting', async () => {
+    const localCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }] })
+    const plugin = TransformPlugin({
+      ctx: localCtx,
+      options: { autoImport: true },
+      sourcemap: true,
+      nuxt: { options: { dev: false } } as any,
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const source = 'export const value = ref(0)'
+    const run = (sourcemap: boolean) => plugin.transform.call(
+      { environment: { config: { build: { sourcemap } } } },
+      source,
+      '/project/entry.ts',
+    )
+    const withoutMap = await run(false)
+    const withMap = await run(true)
+    expect(withoutMap.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue['"]/)
+    expect(withoutMap.map).toBeUndefined()
+    expect(withMap.code).toBe(withoutMap.code)
+    expect(withMap.map?.mappings).toBeTruthy()
+    expect(await run(false)).toBe(withoutMap)
+    expect(await run(true)).toBe(withMap)
+
+    await localCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'ref', from: 'vue-next', priority: 10 })
+    })
+    const updated = await run(false)
+    expect(updated.code).toMatch(/import\s*\{\s*ref\s*\}\s*from\s*['"]vue-next['"]/)
+
+    const resolveIdCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }], resolveId: id => id })
+    const resolveIdPlugin = TransformPlugin({
+      ctx: resolveIdCtx,
+      options: { autoImport: true, resolveId: id => id },
+      nuxt: { options: { dev: false } } as any,
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect(await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts')).toBeUndefined()
+    await resolveIdCtx.modifyDynamicImports((imports) => {
+      imports.push({ name: 'lateAdded', from: 'late-pkg' })
+    })
+    expect((await resolveIdPlugin.transform.call({}, 'export const v = lateAdded()', '/project/late.ts'))?.code).toContain('late-pkg')
+  })
+
+  it('should handle empty virtualImports, CRLF continuations, escaped identifiers, and unimport options', async () => {
+    const emptyVirtualCtx = createUnimport({ parser: 'oxc', virtualImports: ['', '#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+    const emptyVirtualPlugin = TransformPlugin({
+      ctx: emptyVirtualCtx,
+      options: { autoImport: false, virtualImports: ['', '#imports'] },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const emptyVirtualResult = await emptyVirtualPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/a.ts')
+    expect(emptyVirtualResult?.code).toContain('from \'vue\'')
+
+    const crlfSource = 'const s = "a\\\r\nimport { ref } from \'#imports\'\r\n"'
+    expect((await emptyVirtualPlugin.transform.call({}, crlfSource, '/project/crlf.ts'))?.code ?? crlfSource).toBe(crlfSource)
+
+    const escapedCtx = createUnimport({ parser: 'oxc', imports: [{ name: 'ref', from: 'vue' }] })
+    const escapedPlugin = TransformPlugin({ ctx: escapedCtx, options: { autoImport: true } }).raw({}, { framework: 'rollup', versions: {} }) as any
+    expect((await escapedPlugin.transform.call({}, 'export const x = r\\u0065f(0)', '/project/esc.ts'))?.code).toContain('from \'vue\'')
+
+    const metaCtx = createUnimport({
+      parser: 'oxc',
+      virtualImports: ['#imports'],
+      imports: [{ name: 'ref', from: 'vue' }],
+      collectMeta: true,
+      resolveId: id => id === 'vue' ? 'vue-shim' : undefined,
+    })
+    const metaPlugin = TransformPlugin({
+      ctx: metaCtx,
+      options: { autoImport: false, collectMeta: true, resolveId: id => id === 'vue' ? 'vue-shim' : undefined },
+    }).raw({}, { framework: 'rollup', versions: {} }) as any
+    const metaRes = await metaPlugin.transform.call({}, 'import { ref } from \'#imports\'\nexport const x = ref(0)', '/project/meta.ts')
+    expect(metaRes?.code).toContain('vue-shim')
+    expect(metaCtx.getMetadata()?.injectionsUsageMap.get('ref')).toBeDefined()
+
+    const disabledSource = '// @imports-disable\nimport { ref } from \'#imports\'\nexport const x = ref(0)'
+    expect(await emptyVirtualPlugin.transform.call({}, disabledSource, '/project/disabled.ts')).toBeUndefined()
+
+    const attrSource = 'import { ref } from \'#imports\' with { type: \'json\' }\nexport const x = ref(0)'
+    const attrResult = await emptyVirtualPlugin.transform.call({}, attrSource, '/project/attr.ts')
+    expect(attrResult?.code ?? attrSource).not.toMatch(/^\s*with\s*\{/m)
+
+    const stickyPlugins = [TransformPlugin({
+      ctx: escapedCtx,
+      options: { autoImport: true, transform: { exclude: [/features/y] } },
+    }).raw({}, { framework: 'vite', versions: {} })].flat() as Array<{ transform: { filter: { id: { exclude: RegExp[] } } } }>
+    const exclude = stickyPlugins[0]!.transform.filter.id.exclude
+    expect(exclude.some(re => re.test('/app/features/page.ts'))).toBe(false)
+    expect(exclude.some(re => re.test('features/page.ts'))).toBe(true)
+  })
+
+  describe('vite split transform filters', () => {
+    it.each([
+      ['/project/entry.ts', 'export const value = ref(0)', {}],
+      ['/project/node_modules/pkg/entry.js', 'import { ref } from \'#imports\'; export const value = ref(0)', {}],
+      ['/project/entry.custom', 'export const value = ref(0)', { include: [/\.custom$/] }],
+    ])('should inject imports through Vite for %s', async (id, source, transform) => {
+      const { build } = await import('vite')
+      const localCtx = createUnimport({ parser: 'oxc', virtualImports: ['#imports'], imports: [{ name: 'ref', from: 'vue' }] })
+      const result = await build({
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [
+          {
+            name: 'test-entry',
+            resolveId: moduleId => moduleId === id ? id : undefined,
+            load: moduleId => moduleId === id ? source : undefined,
+          },
+          TransformPlugin({ ctx: localCtx, options: { autoImport: true, transform } }).vite({}),
+        ],
+        build: {
+          write: false,
+          minify: false,
+          lib: { entry: id, formats: ['es'] },
+          rolldownOptions: { external: ['vue'] },
+        },
+      })
+      const chunks = [result].flat().flatMap(output => 'output' in output ? output.output : [])
+      const code = chunks.filter(chunk => chunk.type === 'chunk').map(chunk => chunk.code).join('\n')
+      expect(code).toMatch(/import\s*\{[^}]*ref[^}]*\}\s*from\s*["']vue["']/)
+      expect(code).not.toContain('#imports')
+      expect(code).toContain('ref(0)')
+    })
+  })
+
+  describe('removed imports', () => {
+    const transformWith = async (source: string, id: string, autoImport = true) => {
+      const reported: Array<[string, string[]]> = []
+      const plugin = RemovedImportsPlugin({
+        ctx: createUnimport({ parser: 'oxc', imports: [...imports, { name: 'useServerHeadSafe', from: '/project/app/composables/head.ts' }] }),
+        options: { autoImport },
+        imports: removedImports,
+        onRemovedImports: (id, imports) => reported.push([id, imports.map(i => i.name)]),
+      }).raw({}, { framework: 'rollup', versions: {} }) as {
+        transformInclude: (id: string) => boolean
+        transform: { filter: { code: { include: RegExp } }, handler: (code: string, id: string) => Promise<unknown> }
+      }
+      if (plugin.transformInclude(id) && plugin.transform.filter.code.include.test(source)) {
+        await plugin.transform.handler(source, id)
+      }
+      return reported
+    }
+
+    it('should report former auto-imports used without an import', async () => {
+      expect(await transformWith('useServerHead({}); useServerSeoMeta({}); const a = ref(0)', '/project/app/app.vue'))
+        .toEqual([['/project/app/app.vue', ['useServerHead', 'useServerSeoMeta']]])
+    })
+
+    it('should not report former auto-imports that are imported, declared or in a dependency', async () => {
+      expect(await transformWith('import { useServerHead } from \'@unhead/vue\'\nuseServerHead({})', '/project/app/app.vue')).toEqual([])
+      expect(await transformWith('const useServerHead = () => {}; useServerHead()', '/project/app/app.vue')).toEqual([])
+      expect(await transformWith('useServerHeadSafe({})', '/project/app/app.vue')).toEqual([])
+      expect(await transformWith('useServerHead({})', '/project/node_modules/some-module/dist/runtime/plugin.js')).toEqual([])
+      expect(await transformWith('useServerHead({})', '/project/app/app.vue', false)).toEqual([])
+    })
+  })
 })
 
-const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta', 'useServerSeoMeta', 'useId']
+const excludedNuxtHelpers = ['useHydration', 'useHead', 'useSeoMeta']
 
 describe('imports:nuxt', () => {
-  try {
+  it('should register every composable globally', () => {
     const entrypointPath = fileURLToPath(new URL('../src/app/composables/index.ts', import.meta.url))
-    const entrypointContents = readFileSync(entrypointPath, 'utf8')
-
-    const { module } = parseSync(entrypointPath, entrypointContents)
+    const { module } = parseSync(entrypointPath, readFileSync(entrypointPath, 'utf8'))
     const names = module.staticExports.flatMap(statement => statement.entries.filter(entry => !entry.isType).map(entry => entry.exportName.name).filter((name): name is string => !!name))
-    for (const name of names) {
-      if (excludedNuxtHelpers.includes(name)) {
-        continue
-      }
-      it(`should register ${name} globally`, () => {
-        expect(defaultPresets.flatMap(a => a.from.startsWith('#app/') ? a.imports : [])).to.include(name)
-      })
-    }
-  } catch (e) {
-    it('should import composables', () => {
-      console.error(e)
-      expect(false).toBe(true)
-    })
-  }
+    const registered = new Set(defaultPresets.flatMap(a => a.from.startsWith('#app/') ? a.imports : []))
+
+    expect(names.length).toBeGreaterThan(0)
+    expect(names.filter(name => !excludedNuxtHelpers.includes(name) && !registered.has(name))).toEqual([])
+  })
 })
 
 const excludedVueHelpers = [
@@ -211,14 +441,10 @@ const excludedVueHelpers = [
 ]
 
 describe('imports:vue', () => {
-  for (const name of Object.keys(VueFunctions)) {
-    if (excludedVueHelpers.includes(name)) {
-      continue
-    }
-    it(`should register ${name} globally`, () => {
-      expect(defaultPresets.find(a => a.from === 'vue')!.imports).toContain(name)
-    })
-  }
+  it('should register every Vue helper globally', () => {
+    const registered = new Set(defaultPresets.find(a => a.from === 'vue')!.imports)
+    expect(Object.keys(VueFunctions).filter(name => !excludedVueHelpers.includes(name) && !registered.has(name))).toEqual([])
+  })
 })
 
 describe('imports:nuxt/scripts', async () => {
@@ -232,12 +458,261 @@ describe('imports:nuxt/scripts', async () => {
     'useScriptGoogleTagManager',
     'useScriptGoogleAnalytics',
   ])
-  it.each(scriptsStubsPreset.imports)(`stubbed %s should exist in the @nuxt/scripts registry`, (name) => {
-    if (globalScripts.has(name)) { return }
-
-    expect(scripts).toContain(name)
+  it('should stub exactly the composables in the @nuxt/scripts registry', () => {
+    expect(scriptsStubsPreset.imports.filter(name => !globalScripts.has(name as string) && !scripts.includes(name as string))).toEqual([])
+    expect(scripts.filter(name => !scriptsStubsPreset.imports.includes(name!))).toEqual([])
   })
-  it.each(scripts)(`%s from the @nuxt/scripts registry should be stubbed`, (name) => {
-    expect(scriptsStubsPreset.imports).toContain(name)
+})
+
+describe('imports:hot-update', () => {
+  function setup () {
+    const version = { current: 0 }
+    const [plugin] = [TransformPlugin({
+      ctx: createUnimport({ imports: [] }),
+      options: {},
+      refreshImports: file => file.startsWith('/app/composables/') ? Promise.resolve() : undefined,
+      getImportsVersion: () => version.current,
+    }).raw({}, { framework: 'vite', versions: {} })].flat() as Array<Plugin & { vite: { hotUpdate: { handler: (this: unknown, ctx: unknown) => Promise<void> } } }>
+    const invalidated: string[] = []
+    const environment = (name: string) => ({ moduleGraph: { invalidateModule: (mod: { id: string }) => invalidated.push(`${name}:${mod.id}`) } })
+    const environments = { client: environment('client'), ssr: environment('ssr') }
+    const importer = { id: '/app/pages/index.vue' }
+    const hotUpdate = (file: string, env: keyof typeof environments = 'client') => plugin!.vite.hotUpdate.handler.call({ environment: environments[env] }, { file, modules: [{ importers: new Set([importer]) }] })
+    return { hotUpdate, invalidated, version }
+  }
+
+  it('keeps importers while the available imports are unchanged', async () => {
+    const { hotUpdate, invalidated } = setup()
+
+    await hotUpdate('/app/composables/counter.ts')
+    await hotUpdate('/app/composables/counter.ts', 'ssr')
+    expect(invalidated).toEqual([])
+  })
+
+  it('invalidates the importers of each edited file once the available imports change', async () => {
+    const { hotUpdate, invalidated, version } = setup()
+
+    version.current++
+    await hotUpdate('/app/composables/counter.ts')
+    await hotUpdate('/app/composables/counter.ts', 'ssr')
+    expect(invalidated).toEqual(['client:/app/pages/index.vue', 'ssr:/app/pages/index.vue'])
+
+    await hotUpdate('/app/composables/counter.ts')
+    expect(invalidated).toHaveLength(2)
+
+    await hotUpdate('/app/composables/other.ts')
+    expect(invalidated).toHaveLength(3)
+
+    await hotUpdate('/app/pages/about.vue')
+    expect(invalidated).toHaveLength(3)
+  })
+})
+
+describe('imports:rescan', () => {
+  it('drops the exports of a deleted barrel file', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
+    await mkdir(join(rootDir, 'composables'))
+    await mkdir(join(rootDir, 'internal'))
+    await writeFile(join(rootDir, 'internal/foo.ts'), 'export const useFoo = () => 1\n')
+    await writeFile(join(rootDir, 'composables/index.ts'), 'export * from \'../internal/foo\'\n')
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
+
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+    let ctx: Unimport | undefined
+    nuxt.hook('imports:context', (c) => { ctx = c })
+    await nuxt.ready()
+    const names = async () => (await ctx!.getImports()).map(i => i.as ?? i.name)
+    expect(await names()).toContain('useFoo')
+
+    await rm(join(rootDir, 'composables/index.ts'))
+    await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
+    expect(await names()).not.toContain('useFoo')
+    logs.expectNoLogs()
+  })
+})
+
+describe('imports:signature', () => {
+  let root: string
+  beforeEach(async () => {
+    root = await mkdtemp(join(tmpdir(), 'nuxt-imports-signature-'))
+    await mkdir(join(root, 'composables'))
+    await mkdir(join(root, 'lib'))
+    await writeFile(join(root, 'lib/shared.ts'), 'export const useShared = () => 1\n')
+  })
+  afterEach(() => rm(root, { recursive: true, force: true }))
+
+  async function signatureOf (code: string) {
+    await writeFile(join(root, 'composables/counter.ts'), code)
+    return getImportsSignature(await scanDirExports([join(root, 'composables')]))
+  }
+
+  it('is unchanged by edits that keep the exports', async () => {
+    const signature = await signatureOf('export const useCounter = () => 1\n')
+    expect(await signatureOf('/** Counts. */\nexport const useCounter = () => 2\n')).toBe(signature)
+  })
+
+  it.each([
+    ['a renamed export', 'export const useCount = () => 1\n'],
+    ['a default export', 'export default () => 1\n'],
+    ['a type export', 'export const useCounter = () => 1\nexport type Counter = number\n'],
+    ['a re-export from outside the scanned directory', 'export const useCounter = () => 1\nexport * from \'../lib/shared\'\n'],
+  ])('changes with %s', async (_, code) => {
+    const signature = await signatureOf('export const useCounter = () => 1\n')
+    expect(await signatureOf(code)).not.toBe(signature)
+  })
+})
+
+describe('imports regeneration', () => {
+  it('applies declaration-only changes made by imports:extend', async () => {
+    let dtsDisabled = false
+    let ctx: Unimport | undefined
+    const nuxt = await loadNuxt({
+      cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
+      ready: false,
+      overrides: { dev: true, imports: { scan: false } },
+    })
+    onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:context', (context) => { ctx = context })
+    nuxt.hook('imports:extend', (imports) => {
+      imports.push({ name: 'ref', as: 'declarationRefreshProbe', from: 'vue', dtsDisabled })
+    })
+    await nuxt.ready()
+    expect((await ctx!.getImports()).find(i => i.as === 'declarationRefreshProbe')?.dtsDisabled).toBe(false)
+    expect(await ctx!.generateTypeDeclarations()).toContain('declarationRefreshProbe')
+
+    const requests: unknown[] = []
+    nuxt.hook('builder:generateApp', (options) => { requests.push(options) })
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'unchanged-refresh-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(requests).toEqual([])
+    expect(await ctx!.generateTypeDeclarations()).toContain('declarationRefreshProbe')
+
+    dtsDisabled = true
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'declaration-refresh-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(requests).toHaveLength(1)
+    expect((await ctx!.getImports()).find(i => i.as === 'declarationRefreshProbe')?.dtsDisabled).toBe(true)
+    expect(await ctx!.generateTypeDeclarations()).not.toContain('declarationRefreshProbe')
+  })
+
+  it('keeps duplicate-import warnings across an unchanged regeneration', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nuxt-import-problems-'))
+    onTestFinished(() => rm(root, { recursive: true, force: true }))
+    await linkWorkspacePackages(root)
+    await mkdir(join(root, 'composables'))
+    await writeFile(join(root, 'composables/a.ts'), 'export const useDuplicateProbe = () => 1\n')
+    await writeFile(join(root, 'composables/b.ts'), 'export const useDuplicateProbe = () => 2\n')
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
+    const warnings: string[] = []
+    const nuxt = await loadNuxt({
+      cwd: root,
+      ready: false,
+      overrides: {
+        srcDir: root,
+        dev: true,
+        devtools: { enabled: false },
+        imports: { warn: (message) => { warnings.push(message) } },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+    const duplicates = () => warnings.filter(message => message.includes('useDuplicateProbe'))
+    await nuxt.ready()
+    expect(duplicates()).toHaveLength(1)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'unchanged-imports-trigger.mjs', write: false }] as any,
+      undefined,
+    ))
+    await writeFile(join(root, 'composables/c.ts'), 'export const useUnrelatedProbe = () => 3\n')
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', 'add', 'composables/c.ts'))
+    expect(duplicates()).toHaveLength(1)
+    logs.expectNoLogs()
+  })
+
+  it('retries publishing templates after a failed template update with the same imports', async () => {
+    let extra = false
+    let failNext = true
+    let publishAttempts = 0
+    let ctx: Unimport | undefined
+    const nuxt = await loadNuxt({
+      cwd: fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)),
+      ready: false,
+      overrides: { dev: true, imports: { scan: false } },
+    })
+    onTestFinished(() => nuxt.close())
+    nuxt.hook('imports:context', (context) => { ctx = context })
+    nuxt.hook('imports:extend', (imports) => {
+      if (extra) {
+        imports.push({ name: 'ref', as: 'retryProbe', from: 'vue' })
+      }
+    })
+    await nuxt.ready()
+    nuxt.hook('builder:generateApp', () => {
+      publishAttempts++
+      if (failNext) {
+        failNext = false
+        throw new Error('template update failed')
+      }
+    })
+
+    extra = true
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(1)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'retry-trigger-3.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(2)
+
+    failNext = true
+    extra = false
+    await expect(runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-1.mjs', write: false }] as any,
+      undefined,
+    ))).rejects.toThrow('template update failed')
+    expect(publishAttempts).toBe(3)
+
+    extra = true
+    await runWithNuxtContext(nuxt, () => nuxt.callHook(
+      'app:templatesGenerated',
+      createApp(nuxt),
+      [{ filename: 'revert-trigger-2.mjs', write: false }] as any,
+      undefined,
+    ))
+    expect(publishAttempts).toBe(4)
+    expect((await ctx!.getImports()).some(i => i.as === 'retryProbe')).toBe(true)
   })
 })

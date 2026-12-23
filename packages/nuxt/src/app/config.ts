@@ -29,7 +29,7 @@ function deepDelete (obj: any, newObj: any) {
   for (const key in obj) {
     const val = newObj[key]
     if (!(key in newObj)) {
-      delete (obj as any)[key]
+      delete obj[key]
     }
 
     if (isPojoOrArray(val)) {
@@ -95,7 +95,7 @@ if (import.meta.dev) {
   // webpack
   if (import.meta.webpackHot) {
     import.meta.webpackHot.accept('#build/app.config.mjs', () => {
-      _replaceAppConfig(__appConfig)
+      _replaceAppConfig(__appConfig as AppConfig)
     })
   }
 }

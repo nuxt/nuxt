@@ -3,26 +3,37 @@ import type { Plugin as VitePluginType, ServerOptions as ViteServerOptions, User
 import type { Configuration as WebpackConfiguration, WebpackPluginInstance as WebpackPluginInstanceType } from 'webpack'
 import type { Options as VuePluginOptions } from '@vitejs/plugin-vue'
 import type { Options as VueJsxPluginOptions } from '@vitejs/plugin-vue-jsx'
-import type { SchemaDefinition } from 'untyped'
+import type { RsbuildConfig as RsbuildConfigType, RsbuildPlugin as RsbuildPluginType } from '@rsbuild/core'
+import type { PluginVueOptions as RsbuildVuePluginOptions } from '@rsbuild/plugin-vue'
 import type { RouteLocationNormalizedGeneric } from 'vue-router'
+import type { CompatibilityDates } from 'compatx'
 import type { SnakeCase } from './case.ts'
 import type { NuxtConfigLayer, NuxtConfigLayerMeta } from './layers.ts'
 import type { ConfigSchema } from './schema.ts'
 import type { Nuxt } from './nuxt.ts'
 import type { AppHeadMetaObject } from './head.ts'
-
-export type { SchemaDefinition } from 'untyped'
+import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry } from './runtime-config.ts'
+import type { ComponentsOptions } from './components.ts'
+import type { NuxtCompilerOptions } from './compiler.ts'
+import type { ResolvedCSPOptions } from './csp.ts'
+import type { ImportsOptions } from './imports.ts'
+import type { NuxtDebugOptions } from './debug.ts'
+import type { NuxtModule } from './module.ts'
+import type { ResolvedNitroLegacyOptions, ServerApi } from './nitro.ts'
+import type { StandardSchemaWithJSONSchema } from './standard-schema.ts'
 
 /**
  * Bundler types re-exported for the utilities that extend a bundler's own configuration.
  *
- * Authoring a Vite or webpack plugin is not possible without the bundler's types, so these are a
+ * Authoring a Vite, webpack or Rsbuild plugin is not possible without the bundler's types, so these are a
  * deliberate exception to Nuxt owning its public types: `@nuxt/kit` takes them from here rather
  * than importing the bundlers itself.
  */
 export type VitePlugin = VitePluginType
 export type WebpackConfig = WebpackConfiguration
 export type WebpackPluginInstance = WebpackPluginInstanceType
+export type RsbuildConfig = RsbuildConfigType
+export type RsbuildPlugin = RsbuildPluginType
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-function-type
 type DeepPartial<T> = T extends Function ? T : T extends Record<string, any> ? { [P in keyof T]?: DeepPartial<T[P]> } : T
@@ -32,16 +43,23 @@ export type UpperSnakeCase<S extends string> = Uppercase<SnakeCase<S>>
 const message: symbol = Symbol('message')
 export type RuntimeValue<T, B extends string> = T & { [message]?: B } | T
 type Overrideable<T extends Record<string, any>, Path extends string = ''> = {
-  [K in keyof T]?: K extends string
+  -readonly [K in keyof T]?: K extends string
     ? unknown extends T[K]
       ? unknown
       : T[K] extends Record<string, unknown>
-        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`>
-        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`>
+        ? RuntimeValue<Overrideable<T[K], `${Path}_${UpperSnakeCase<K>}`>, `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
+        : RuntimeValue<T[K], `You can override this value at runtime with NUXT${Path}_${UpperSnakeCase<K>}`> | StandardSchemaWithJSONSchema<unknown, T[K]>
     : K extends number
       ? T[K]
       : never
 }
+
+/**
+ * A schema for a runtime config or app config value.
+ *
+ * @deprecated Use {@link StandardSchemaWithJSONSchema}
+ */
+export type RuntimeConfigSchema<Output = unknown> = StandardSchemaWithJSONSchema<unknown, Output>
 
 // Runtime Config
 
@@ -55,11 +73,11 @@ export interface RuntimeConfigApp extends RuntimeConfigNamespace {
   /** The base path the app is served from. */
   baseURL: string
   /** The folder name for the built site assets, relative to `baseURL` (or `cdnURL` if set). */
-  buildAssetsDir: string
+  readonly buildAssetsDir: string
   /** An absolute URL the public folder is served from (production-only). */
   cdnURL: string
   /** Identifier of the current build, regenerated on every build. */
-  buildId: string
+  readonly buildId: string
 }
 
 export interface RuntimeConfig extends RuntimeConfigNamespace {
@@ -72,27 +90,33 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 // Avoid DeepPartial for some problematic config, including:
 // - the server builder's config interface (#31908)
 // - vite config interface (#4772)
+// - rsbuild config interface
+// - the config loader options, which contain `NuxtConfig` themselves
 
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'runtimeConfig' | 'webpack' | 'nitro'>> {
-  components?: ConfigSchema['components']
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'csp' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'csp' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
-  vite?: ConfigSchema['vite']
-  nitro?: ConfigSchema['nitro']
-  runtimeConfig?: Overrideable<RuntimeConfig>
+  runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
+  /**
+   * Additional app configuration, merged with `app.config` files as default values.
+   *
+   * Any value, or the whole app config, can be a {@link StandardSchemaWithJSONSchema}, which sets the type
+   * of the value and its default.
+   */
+  appConfig?: AppConfigWithSchemas<SharedAppConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
   }
-
-  /**
-   * Experimental custom config schema
-   * @see [Nuxt Issue #15592](https://github.com/nuxt/nuxt/issues/15592)
-   */
-  $schema?: SchemaDefinition
 }
+
+type AppConfigWithSchemas<T> = {
+  [K in keyof T]?: AppConfigValueWithSchemas<T[K]> | StandardSchemaWithJSONSchema<unknown, T[K]>
+}
+
+type AppConfigValueWithSchemas<T> = T extends ((...args: any[]) => any) | readonly any[] ? T : T extends Record<string, any> ? AppConfigWithSchemas<T> : T
 
 /**
  * Environment- and metadata-aware wrapper around a user configuration object, allowing
@@ -122,21 +146,139 @@ export interface NuxtBuilder {
    * clean up any resources it allocates.
    */
   setupWatcher?: (nuxt: Nuxt) => Promise<void> | void
+  /** What the app builder supports. Exported as `meta` beside `bundle`. */
+  meta?: NuxtBuilderMeta
 }
 
-// Normalized Nuxt options available as `nuxt.options.*`
-export interface NuxtOptions extends Omit<ConfigSchema, 'vue' | 'sourcemap' | 'debug' | 'builder' | 'postcss' | 'webpack'> {
-  vue: Omit<ConfigSchema['vue'], 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
-  sourcemap: Required<Exclude<ConfigSchema['sourcemap'], boolean>>
-  debug: Required<Exclude<ConfigSchema['debug'], true>>
-  builder: '@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rspack-builder' | NuxtBuilder
-  postcss: Omit<ConfigSchema['postcss'], 'order'> & { order: Exclude<ConfigSchema['postcss']['order'], string> }
-  webpack: ConfigSchema['webpack'] & {
-    $client: ConfigSchema['webpack']
-    $server: ConfigSchema['webpack']
+export interface NuxtBuilderMeta {
+  /**
+   * Whether the app builder can host the server build as an environment of its own build.
+   * @default false
+   */
+  serverEnvironment?: boolean
+}
+
+export interface NuxtServerBuilder {
+  bundle: (nuxt: Nuxt) => Promise<void>
+  /**
+   * What the server builder is. Exported as `meta` beside `bundle`. A builder without it is
+   * treated as `{ serverApis: ['nuxt'], serverBuild: 'separate' }`, with no engine.
+   */
+  meta?: NuxtServerBuilderMeta
+}
+
+export interface NuxtServerBuilderMeta {
+  /** The version of the server builder contract the builder was written for. */
+  contract: number
+  /** The server APIs module code can target on this builder, most preferred first. */
+  serverApis: ServerApi[]
+  /** The server engine the builder runs on, if any. */
+  engine?: { name: 'nitro' | (string & {}), major: number }
+  /**
+   * Whether the builder builds its server as a pass of its own (`separate`), only as an
+   * environment of the app builder's build (`environment`), or as either, depending on what the
+   * app builder can host.
+   */
+  serverBuild: 'separate' | 'environment' | 'either'
+}
+
+type IsNamespace<T> = [T] extends [Record<string, any>]
+  ? [T] extends [(...args: any[]) => any] ? false : [T] extends [any[]] ? false : true
+  : false
+
+type RequiredKeys<T> = { [K in keyof T]-?: Pick<T, K> extends Required<Pick<T, K>> ? K : never }[keyof T]
+
+type RemovedKeys<T> = { [K in keyof T]-?: [T[K]] extends [never] ? K : never }[keyof T]
+
+type OverrideProperty<T, Overrides, K extends keyof T> = K extends keyof Overrides
+  ? IsNamespace<T[K]> extends true
+    ? IsNamespace<Overrides[K]> extends true ? Override<T[K], Overrides[K]> : Overrides[K]
+    : Overrides[K]
+  : T[K]
+
+/**
+ * `T` with the properties of `Overrides` replacing its own. Nested objects are replaced
+ * property by property, so `Overrides` only lists what differs. A property that is required in
+ * `Overrides` is required in the result, and a property that is `never` in `Overrides` is removed.
+ */
+type Override<T, Overrides> = {
+  [K in keyof T as K extends RequiredKeys<Overrides> | RemovedKeys<Overrides> ? never : K]: OverrideProperty<T, Overrides, K>
+} & {
+  [K in keyof T as K extends RemovedKeys<Overrides> ? never : K extends RequiredKeys<Overrides> ? K : never]-?: OverrideProperty<T, Overrides, K>
+}
+
+type WebpackLoaders = ConfigSchema['webpack']['loaders']
+
+/** `webpack` as configured: `plugins` and the loader objects always exist, and the webpack and rspack builders apply the defaults. */
+type ResolvedWebpackOptions = Partial<Omit<ConfigSchema['webpack'], 'loaders' | 'plugins'>> & {
+  plugins: ConfigSchema['webpack']['plugins']
+  loaders: { [K in keyof WebpackLoaders]: Partial<WebpackLoaders[K]> }
+  $client?: Partial<ConfigSchema['webpack']>
+  $server?: Partial<ConfigSchema['webpack']>
+}
+
+/** `vite` as resolved: the objects and arrays that modules write into always exist. */
+type ResolvedViteOptions = ViteOptions & {
+  plugins: NonNullable<ViteOptions['plugins']>
+  define: NonNullable<ViteOptions['define']>
+  resolve: NonNullable<ViteOptions['resolve']>
+  vue: VuePluginOptions & {
+    template: NonNullable<VuePluginOptions['template']>
+    script: NonNullable<VuePluginOptions['script']>
   }
+  optimizeDeps: NonNullable<ViteOptions['optimizeDeps']> & {
+    include: string[]
+    exclude: string[]
+  }
+  build: NonNullable<ViteOptions['build']>
+  server: NonNullable<ViteOptions['server']>
+}
+
+/** Properties of `ConfigSchema` whose resolved value is narrower than the value accepted in `nuxt.config`. */
+interface ResolvedConfigSchema {
+  vue: { config?: Partial<Filter<VueAppConfig, string | boolean>> }
+  components: ComponentsOptions
+  modules: Array<NuxtModule<any> | string | [NuxtModule | string, Record<string, any>]>
+  sourcemap: Required<Exclude<ConfigSchema['sourcemap'], boolean>>
+  debug: NuxtDebugOptions | false
+  builder: '@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rsbuild-builder' | '@nuxt/rspack-builder' | (string & {}) | NuxtBuilder
+  spaLoadingTemplate: string | boolean | null
+  app: { viewTransition: ViewTransitionOptions }
+  build: { analyze: Exclude<ConfigSchema['build']['analyze'], boolean> }
+  postcss: { order: Exclude<ConfigSchema['postcss']['order'], string> }
+  typescript: { builder: Exclude<ConfigSchema['typescript']['builder'], undefined> }
+  future: { compatibilityVersion: 5 }
+  features: { noScripts: Exclude<ConfigSchema['features']['noScripts'], true> }
+  experimental: {
+    payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
+    componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
+    ssrStreaming: { enabled: boolean, botRegex: RegExp }
+    parseErrorData: true
+  }
+  imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
+  pages: { enabled?: boolean, pattern?: string[] }
+  compiler: Required<NuxtCompilerOptions>
+  unhead: { legacy: never }
+  routeRules: Exclude<ConfigSchema['routeRules'], undefined>
+  tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
+  csp: false | ResolvedCSPOptions
+  nitroLegacy: ResolvedNitroLegacyOptions
+  telemetry: { enabled?: boolean, [key: string]: any }
+  devtools: { enabled: boolean, [key: string]: any }
+  compatibilityDate: CompatibilityDates
+  extends: never
+  theme: never
+}
+
+/** Resolved options, available as `nuxt.options`. */
+export interface NuxtOptions extends Override<Omit<ConfigSchema, 'webpack' | 'vite'>, ResolvedConfigSchema> {
+  webpack: ResolvedWebpackOptions
+  vite: ResolvedViteOptions
   _layers: readonly NuxtConfigLayer[]
-  $schema: SchemaDefinition
+  /** Schemas declared in `runtimeConfig` or with `updateRuntimeConfig()`. */
+  _runtimeConfigSchemas?: RuntimeConfigSchemaEntry[]
+  /** Schemas declared in `appConfig` or with `updateAppConfig()`. */
+  _appConfigSchemas?: AppConfigSchemaEntry[]
 }
 
 export interface ViteConfig extends Omit<ViteUserConfig, 'publicDir'> {
@@ -171,7 +313,7 @@ export interface ViteConfig extends Omit<ViteUserConfig, 'publicDir'> {
   /**
    * Directly configuring the `vite.publicDir` option is not supported. Instead, set `dir.public`.
    *
-   * You can read more in <https://nuxt.com/docs/4.x/api/nuxt-config#public>.
+   * You can read more in <https://nuxt.com/docs/5.x/api/nuxt-config#public>.
    * @deprecated
    */
   publicDir?: never
@@ -179,6 +321,16 @@ export interface ViteConfig extends Omit<ViteUserConfig, 'publicDir'> {
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface ViteOptions extends ViteConfig {}
+
+export interface RsbuildOptions extends RsbuildConfig {
+  /**
+   * Options passed to @rsbuild/plugin-vue.
+   *
+   * `vueLoaderOptions` is merged on top of the `vue.compilerOptions`, `vue.transformAssetUrls` and `vue.propsDestructure` options.
+   * @see [@rsbuild/plugin-vue](https://rsbuild.rs/plugins/list/plugin-vue)
+   */
+  vue?: RsbuildVuePluginOptions
+}
 
 // App Config
 export interface CustomAppConfig {
@@ -221,6 +373,17 @@ export interface AppConfig {
 /** App config available in shared and server contexts, excluding user `app.config` files. */
 export interface SharedAppConfig {
   [key: string]: unknown
+}
+
+/**
+ * The JSON Schema (draft 2020-12) of the app config values declared with a schema, passed to the
+ * `schema:resolved` hook and written to `.nuxt/schema/nuxt.schema.json`.
+ */
+export interface NuxtJSONSchema {
+  $schema: string
+  type: 'object'
+  properties: { appConfig: Record<string, unknown> }
+  $defs?: Record<string, Record<string, unknown>>
 }
 
 export interface ViewTransitionOptions {

@@ -48,6 +48,31 @@ export type ServerEventHandler = ResolveServerEventHandler<ServerTypes>
 export interface ServerRoutes {}
 
 /**
+ * Additional paths suggested by `$fetch`, `useFetch` and `serverFetch`.
+ *
+ * Paths reported by the configured `server.builder` are included automatically through the
+ * generated `.nuxt` types. Paths declared through `ServerRoutes` augmentation can be added
+ * to this interface to include them in autocomplete suggestions.
+ *
+ * This interface only contributes path suggestions. `ServerRoutes` remains responsible for
+ * resolving HTTP methods, request bodies, query parameters and response types.
+ *
+ * Both static paths and template literal patterns are supported.
+ *
+ * @example
+ * ```ts
+ * declare module '@nuxt/schema' {
+ *   interface ServerPaths {
+ *     '/api/hello': true
+ *     [path: `/api/users/${string}`]: true
+ *   }
+ * }
+ * ```
+ */
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface ServerPaths {}
+
+/**
  * One part of a route pattern, as matched by the server's router.
  *
  * A static segment may span several path segments (`/api/users`), which keeps the generated type
@@ -61,7 +86,7 @@ export type ServerRouteSegment =
 
 /**
  * Types the configured `server.builder` contributes for reading a handler's validated request
- * shapes, named as `Type<typeof handler>` in generated declarations.
+ * shapes and its response, named as `Type<typeof handler>` in generated declarations.
  *
  * Reading these means naming the server runtime's own event type, so the builder supplies them
  * rather than the app layer deriving them. A builder that omits a key contributes no typing for
@@ -76,6 +101,11 @@ export interface ServerRequestTypes {
   query?: string
   /** Name of the type resolving a handler's validated headers. */
   headers?: string
+  /**
+   * Name of the type resolving the value a request to a handler resolves to before it is
+   * serialised. Without one, that is the handler's awaited return type.
+   */
+  response?: string
 }
 
 /**
@@ -130,8 +160,16 @@ export interface NuxtRequestContext {
    * links / inline styles. @internal
    */
   '~devClientCss'?: string[]
+  /**
+   * Dev-only: reads the CSS module URLs the builder has loaded. The SSR renderer
+   * calls it before and after the app renders, and uses its result over
+   * `~devClientCss`. @internal
+   */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** @internal */
   '~error-cause'?: unknown
+  /** @internal */
+  '~response-headers'?: Headers
 }
 
 /** The context of a {@link RequestEvent}, which carries Nuxt's own per-request state. */

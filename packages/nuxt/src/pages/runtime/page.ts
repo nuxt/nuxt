@@ -1,5 +1,5 @@
 import { Fragment, Suspense, createCommentVNode, defineComponent, h, inject, isVNode, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import type { AllowedComponentProps, Component, ComponentCustomProps, ComponentPublicInstance, KeepAliveProps, Slot, TransitionProps, VNode, VNodeProps } from 'vue'
+import type { AllowedComponentProps, Component, ComponentCustomProps, ComponentPublicInstance, KeepAliveProps, PropType, Slot, TransitionProps, VNode, VNodeProps } from 'vue'
 import { RouterView } from 'vue-router'
 import type { RouteLocationNormalized, RouteLocationNormalizedLoaded, RouterViewProps } from 'vue-router'
 
@@ -11,6 +11,7 @@ import { useRouter } from '#app/composables/router'
 import { _finishTransition, _mergeTransitionProps, _startTransition, _wrapInTransition } from '#app/components/utils'
 import { LayoutMetaSymbol, PageRouteSymbol } from '#app/components/injections'
 import { appKeepalive as defaultKeepaliveConfig, appPageTransition as defaultPageTransition } from '#build/nuxt.config.mjs'
+import renderCheckpoint from '#build/render-checkpoint'
 
 export interface NuxtPageProps extends RouterViewProps {
   /**
@@ -39,18 +40,18 @@ export default defineComponent({
       type: String,
     },
     transition: {
-      type: [Boolean, Object] as any as () => boolean | TransitionProps,
+      type: [Boolean, Object] as PropType<boolean | TransitionProps>,
       default: undefined,
     },
     keepalive: {
-      type: [Boolean, Object] as any as () => boolean | KeepAliveProps,
+      type: [Boolean, Object] as PropType<boolean | KeepAliveProps>,
       default: undefined,
     },
     route: {
       type: Object as () => RouteLocationNormalized,
     },
     pageKey: {
-      type: [Function, String] as unknown as () => string | ((route: RouteLocationNormalizedLoaded) => string),
+      type: [Function, String] as PropType<string | ((route: RouteLocationNormalizedLoaded) => string)>,
       default: null,
     },
   },
@@ -61,6 +62,7 @@ export default defineComponent({
     const keepAliveInclude = new Set<string>()
 
     let previousPageKey: string | undefined | false
+    let previousRoute: RouteLocationNormalizedLoaded | undefined
 
     expose({ pageRef })
 
@@ -108,10 +110,13 @@ export default defineComponent({
       return h(RouterView, { name: props.name, route: props.route, ...attrs }, {
         default: markStableSlot(import.meta.server
           ? (routeProps: RouterViewSlotProps) => {
+              const pageProps = renderCheckpoint && routeProps.Component
+                ? { ...routeProps, Component: renderCheckpoint(routeProps.Component) }
+                : routeProps
               return h(Suspense, { suspensible: true }, {
                 default () {
                   return h(RouteProvider, {
-                    vnode: slots.default ? normalizeSlot(slots.default, routeProps) : routeProps.Component,
+                    vnode: slots.default ? normalizeSlot(slots.default, pageProps) : pageProps.Component,
                     route: routeProps.route,
                     vnodeRef: pageRef,
                   })
@@ -151,9 +156,11 @@ export default defineComponent({
               const key = generateRouteKey(routeProps, props.pageKey)
 
               const willRenderAnotherChild = hasChildrenRoutes(forkRoute, routeProps.route, routeProps.Component)
-              if (!nuxtApp.isHydrating && previousPageKey === key && !willRenderAnotherChild) {
+
+              // end page loading on a navigation that keeps the page key
+              if (!nuxtApp.isHydrating && previousRoute !== routeProps.route && previousPageKey === key && !willRenderAnotherChild) {
                 nextTick(() => {
-                  if (!pageLoadingEndHookAlreadyCalled) {
+                  if (!pageLoadingEndHookAlreadyCalled && !isSuspensePending) {
                     pageLoadingEndHookAlreadyCalled = true
                     nuxtApp.callHook('page:loading:end')
                   }
@@ -167,6 +174,7 @@ export default defineComponent({
               }
 
               previousPageKey = key
+              previousRoute = routeProps.route
 
               const hasTransition = !!(props.transition ?? routeProps.route.meta.pageTransition ?? defaultPageTransition)
               const transitionProps = hasTransition && _mergeTransitionProps([
@@ -226,7 +234,8 @@ export default defineComponent({
                   suspensible: true,
                   onPending: () => {
                     isSuspensePending = true
-                    if (hasTransition) {
+                    // until this `<NuxtPage>` has resolved, there is no page to leave and `onAfterLeave` never fires
+                    if (hasTransition && hasResolvedOnce) {
                       _startTransition(nuxtApp)
                     }
                     pageStartPromise = nuxtApp.callHook('page:start', routeProps.Component)

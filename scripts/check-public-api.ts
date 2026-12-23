@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, relative, resolve } from 'node:path'
+import { dirname, extname, relative, resolve } from 'node:path'
 import process from 'node:process'
 
 interface PublicEntrypoint {
@@ -39,6 +39,8 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'vite',
       '@vitejs/plugin-vue',
       '@vitejs/plugin-vue-jsx',
+      '@rsbuild/core',
+      '@rsbuild/plugin-vue',
       'webpack',
       'webpack-bundle-analyzer',
       'webpack-dev-middleware',
@@ -68,9 +70,6 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'h3',
       // `TSConfig` models `tsconfig.json`, which is TypeScript's format rather than Nuxt's.
       'pkg-types',
-      // `SchemaDefinition` and `Schema` are `untyped`'s schema format, which Nuxt exposes
-      // deliberately through `$schema` and `defineNuxtSchema`.
-      'untyped',
       // `imports:context` hands out the auto-import transformer instance. An escape hatch, in the
       // same category as `useNitro()`.
       'unimport',
@@ -90,7 +89,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
     types: [],
   },
   // The runtime app: composables, components and the `NuxtApp` contract.
-  'packages/nuxt/dist/app/index.d.ts': {
+  'packages/nuxt/dist/app/index.d.mts': {
     types: [
       // vue core
       'vue',
@@ -114,7 +113,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'nostics',
     ],
   },
-  'packages/nuxt/dist/server/index.d.ts': {
+  'packages/nuxt/dist/server/index.d.mts': {
     types: [
       '@nuxt/schema',
       'nuxt/schema',
@@ -186,11 +185,6 @@ function internalSpecifier (specifier: string, appDir: string) {
 }
 
 /**
- * Declarations are emitted either as one bundled file or as a tree of modules that re-export
- * each other. Walking the relative imports means both shapes report the same surface: every
- * package a consumer of this entrypoint ends up depending on.
- */
-/**
  * Declarations reference their siblings by the specifier the runtime uses, so the matching
  * declaration has to be found by extension or as a directory index. A reference that resolves
  * to nothing is reported rather than skipped: silently walking less of the graph would quietly
@@ -201,8 +195,19 @@ function resolveDeclaration (from: string, specifier: string) {
   for (const candidate of ['.d.ts', '.d.mts', '.d.cts', '/index.d.ts', '/index.d.mts', '/index.d.cts']) {
     if (existsSync(base + candidate)) { return base + candidate }
   }
+  // a file of another type, such as `./nuxt-time.vue`, is declared in `nuxt-time.d.vue.ts`
+  const extension = extname(base)
+  if (extension) {
+    const declaration = `${base.slice(0, -extension.length)}.d${extension}.ts`
+    if (existsSync(declaration)) { return declaration }
+  }
 }
 
+/**
+ * Declarations are emitted either as one bundled file or as a tree of modules that re-export
+ * each other. Walking the relative imports means both shapes report the same surface: every
+ * package a consumer of this entrypoint ends up depending on.
+ */
 function collectFromGraph (entry: string, appDir: string) {
   const found = { types: new Set<string>(), augmentations: new Set<string>() }
   const unresolved = new Set<string>()
@@ -253,9 +258,7 @@ for (const [file, entrypoint] of Object.entries(entrypoints)) {
     }
   }
 
-  const contents = files.size === 1
-    ? withoutComments(readFileSync(path, 'utf8'))
-    : [...files].map(file => withoutComments(readFileSync(file, 'utf8'))).join('\n')
+  const contents = [...files].map(file => withoutComments(readFileSync(file, 'utf8'))).join('\n')
 
   const selfReferential = [...new Set([...contents.matchAll(selfReferentialBase)].map(match => match[1]!))].sort()
   if (selfReferential.length) {

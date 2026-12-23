@@ -1,8 +1,8 @@
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
-import { distDir } from '../dirs.ts'
-import type { ComponentMeta, NuxtApp, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
+import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
   pascalName: string
@@ -25,12 +25,22 @@ const createImportMagicComments = (options: ImportMagicCommentsOptions) => {
   ].filter(Boolean).join(', ')
 }
 
+function isIslandComponent (component: Component, components: Component[]) {
+  return component.island || (component.mode === 'server' && !components.some(c => c.pascalName === component.pascalName && c.mode === 'client'))
+}
+
 const emptyComponentsPlugin = `
 import { defineNuxtPlugin } from '#app/nuxt'
 export default defineNuxtPlugin({
   name: 'nuxt:global-components',
 })
 `
+
+const emptyComponentsIslands = [
+  'export const islandComponents = Object.create(null)',
+  'export const pageIslandRoutes = Object.create(null)',
+  'export const providePageIslandDepth = () => {}',
+].join('\n')
 
 export const componentsPluginTemplate: NuxtPluginTemplate = {
   filename: 'components.plugin.mjs',
@@ -84,23 +94,35 @@ export const componentNamesTemplate: NuxtTemplate = {
   },
 }
 
+function collectServerPages (pages?: NuxtPage[]): NuxtPage[] {
+  if (!pages?.length) {
+    return []
+  }
+  const result: NuxtPage[] = []
+  for (const page of pages) {
+    if (page.mode === 'server' && page.file && page.name) {
+      result.push(page)
+    }
+    if (page.children?.length) {
+      result.push(...collectServerPages(page.children))
+    }
+  }
+  return result
+}
+
 export const componentsIslandsTemplate: NuxtTemplate = {
-  filename: 'components.islands.mjs',
+  filename: 'components.islands.server.mjs',
   dependsOn: [],
   getContents ({ app, nuxt }) {
     if (!nuxt.options.experimental.componentIslands) {
-      return 'export const islandComponents = Object.create(null)\nexport const pageIslandRoutes = Object.create(null)\nexport const providePageIslandDepth = () => {}'
+      return emptyComponentsIslands
     }
 
     const components = app.components
     const pages = app.pages
-    const islands = components.filter(component =>
-      component.island ||
-      // .server components without a corresponding .client component will need to be rendered as an island
-      (component.mode === 'server' && !components.some(c => c.pascalName === component.pascalName && c.mode === 'client')),
-    )
+    const islands = components.filter(component => isIslandComponent(component, components))
 
-    const serverPages = pages?.filter(p => (p.mode === 'server' && p.file && p.name)) || []
+    const serverPages = collectServerPages(pages)
     const pageExports = serverPages.map((p) => {
       return `"page_${p.name}": defineAsyncComponent(${genDynamicImport(p.file!)}.then(c => c.default || c))`
     })
@@ -141,6 +163,18 @@ export const componentsIslandsTemplate: NuxtTemplate = {
   },
 }
 
+export const componentsIslandsClientTemplate: NuxtTemplate = {
+  filename: 'components.islands.client.mjs',
+  dependsOn: [],
+  getContents: () => emptyComponentsIslands,
+}
+
+export const componentsIslandsCompatTemplate: NuxtTemplate = {
+  filename: 'components.islands.mjs',
+  dependsOn: [],
+  getContents: () => 'export * from \'#build/components.islands\'\n',
+}
+
 const NON_VUE_RE = /\b\.(?!vue)\w+$/g
 
 function escapeJsDocText (value: string) {
@@ -165,8 +199,7 @@ function renderComponentJsDoc (meta?: ComponentMeta, options: { indent?: string,
   return `${indent}/**\n${indent} * ${sections.join(`\n${indent} *\n${indent} * `)}\n${indent} */\n`
 }
 
-function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean) {
-  const serverPlaceholderPath = resolve(distDir, 'app/components/server-placeholder')
+function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean, extensions: string[]) {
   const componentTypes: ResolvedComponentType[] = []
   for (const c of app.components) {
     if (c.island) {
@@ -174,16 +207,13 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
     }
     // Use declarationPath if provided, otherwise fall back to filePath
     const filePath = c.declarationPath || c.filePath
-    let type = dynamic ? renderDynamicTypeImport(baseDir, filePath, c.export) : renderLegacyTypeImport(baseDir, filePath, c.export)
+    let type = dynamic ? renderDynamicTypeImport(baseDir, filePath, c.export, extensions) : renderLegacyTypeImport(baseDir, filePath, c.export, extensions)
 
     if (c.mode === 'server') {
       if (app.components.some(other => other.pascalName === c.pascalName && other.mode === 'client')) {
-        if (c.filePath.startsWith(serverPlaceholderPath)) {
-          continue
-        }
-      } else {
-        type = `IslandComponent<${type}>`
+        continue
       }
+      type = `IslandComponent<${type}>`
     }
     componentTypes.push({ pascalName: c.pascalName, type, meta: c.meta })
   }
@@ -191,21 +221,36 @@ function resolveComponentTypes (app: NuxtApp, baseDir: string, dynamic: boolean)
   return componentTypes
 }
 
-function renderDynamicTypeImport (baseDir: string, filePath: string, exportName: string) {
-  return genDynamicTypeImport(isAbsolute(filePath)
-    ? relative(baseDir, filePath).replace(NON_VUE_RE, '')
-    : filePath.replace(NON_VUE_RE, ''), exportName)
+function toTypeImportPath (baseDir: string, filePath: string, extensions: string[]) {
+  if (!isAbsolute(filePath)) {
+    return filePath.replace(NON_VUE_RE, '')
+  }
+  return resolveTypeImportSpecifier(filePath, baseDir, { extensions })
+}
+
+function renderDynamicTypeImport (baseDir: string, filePath: string, exportName: string, extensions: string[]) {
+  return genDynamicTypeImport(toTypeImportPath(baseDir, filePath, extensions), exportName)
 }
 
 // TODO: remove when https://youtrack.jetbrains.com/issue/WEB-76306/ is fixed
-function renderLegacyTypeImport (baseDir: string, filePath: string, exportName: string) {
-  return `typeof ${genDynamicImport(isAbsolute(filePath)
-    ? relative(baseDir, filePath).replace(NON_VUE_RE, '')
-    : filePath.replace(NON_VUE_RE, ''), { wrapper: false })
-  }['${exportName}']`
+function renderLegacyTypeImport (baseDir: string, filePath: string, exportName: string, extensions: string[]) {
+  return `typeof ${genDynamicImport(toTypeImportPath(baseDir, filePath, extensions), { wrapper: false })}['${exportName}']`
 }
 
-const islandType = 'type IslandComponent<T> = DefineComponent<{}, {refresh: () => Promise<void>}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, SlotsType<{ fallback: { error: unknown } }>> & T'
+// island props are sent through `JSON.stringify`, so values it drops or rewrites are rejected
+const islandType = `
+type IslandSerialized<T> = T extends string | number | boolean | null | undefined
+  ? T
+  : T extends ((...args: any[]) => any) | Date | Map<any, any> | Set<any> | RegExp | bigint | symbol
+    ? never
+    : T extends object
+      ? { [K in keyof T]: IslandSerialized<T[K]> }
+      : T
+type IslandProps<T> = T extends new (...args: any) => { $props: infer P }
+  ? new () => { $props: { [K in keyof P]: K extends \`on\${Capitalize<string>}\` | keyof VNodeProps ? P[K] : P[K] & IslandSerialized<P[K]> } }
+  : unknown
+type IslandComponent<T> = DefineComponent<{}, {refresh: () => Promise<void>}, {}, {}, {}, {}, {}, {}, string, {}, {}, {}, SlotsType<{ fallback: { error: unknown } }>> & T & IslandProps<T>
+`
 const hydrationTypes = `
 type HydrationStrategies = {
   hydrateOnVisible?: IntersectionObserverInit | true
@@ -223,9 +268,9 @@ export const componentsDeclarationTemplate = {
   dependsOn: [],
   write: true,
   getContents: ({ app, nuxt }) => {
-    const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin)
+    const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
     return `
-import type { DefineComponent, SlotsType } from 'vue'
+import type { DefineComponent, SlotsType, VNodeProps } from 'vue'
 ${nuxt.options.experimental.componentIslands ? islandType : ''}
 ${hydrationTypes}
 
@@ -241,7 +286,7 @@ export const componentsTypeTemplate = {
   filename: 'types/components.d.ts' as const,
   dependsOn: [],
   getContents: ({ app, nuxt }) => {
-    const componentTypes = resolveComponentTypes(app, join(nuxt.options.buildDir, 'types'), nuxt.options.experimental.typescriptPlugin)
+    const componentTypes = resolveComponentTypes(app, join(nuxt.options.buildDir, 'types'), nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
     const globalComponentNames = new Set<string>()
     const islandComponentNames = new Set<string>()
     for (const component of app.components) {
@@ -249,7 +294,7 @@ export const componentsTypeTemplate = {
         globalComponentNames.add(component.pascalName)
         globalComponentNames.add(`Lazy${component.pascalName}`)
       }
-      if (nuxt.options.experimental.componentIslands && (component.island || (component.mode === 'server' && !app.components.some(c => c.pascalName === component.pascalName && c.mode === 'client')))) {
+      if (nuxt.options.experimental.componentIslands && isIslandComponent(component, app.components)) {
         islandComponentNames.add(component.pascalName)
       }
     }
@@ -258,7 +303,7 @@ export const componentsTypeTemplate = {
       islandComponentNames.size ? `    islandName: ${[...islandComponentNames].map(name => genString(name)).join(' | ')}` : '',
     ].filter(Boolean)
     return `
-import type { DefineComponent, SlotsType } from 'vue'
+import type { DefineComponent, SlotsType, VNodeProps } from 'vue'
 ${nuxt.options.experimental.componentIslands ? islandType : ''}
 ${hydrationTypes}
 interface _GlobalComponents {

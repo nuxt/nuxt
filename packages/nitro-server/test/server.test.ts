@@ -5,6 +5,7 @@ import { H3Event } from 'nitro/h3'
 import * as h3 from 'nitro/h3'
 import * as shipped from 'nuxt/server'
 import type { RequestEvent } from 'nuxt/server'
+import { captureConsole, withDiagnostics } from '../../../test/capture-console.ts'
 
 const delegatePath = resolve(import.meta.dirname, '../src/runtime/server.ts')
 
@@ -12,7 +13,7 @@ describe('the h3-backed `nuxt/server` implementations', () => {
   it('exports every name the portable surface does', async () => {
     const [surface, delegate] = await Promise.all([
       resolveModuleExportNames('nuxt/server', { url: import.meta.url }),
-      resolveModuleExportNames(delegatePath, { url: import.meta.url }),
+      resolveModuleExportNames(delegatePath, { url: import.meta.url, extensions: ['.ts'] }),
     ])
 
     expect(surface.length).toBeGreaterThan(0)
@@ -184,12 +185,22 @@ describe('parity between the shipped implementations and h3', () => {
     ['a credentialed preflight', 'OPTIONS', preflight, { origin: [origin], credentials: true, maxAge: '600', preflight: { statusCode: 200 } }],
     ['an explicit preflight', 'OPTIONS', preflight, { origin: [origin], methods: ['GET', 'PUT'], allowHeaders: ['x-custom'], exposeHeaders: ['x-exposed'] }],
     ['an OPTIONS request that is not a preflight', 'OPTIONS', { origin }, undefined],
-  ] as const)('applies CORS for %s the same way', ([, method, headers, options]) => {
-    const { fallback, h3: h3Event } = events(new Request('https://nuxt.com/api', { method, headers }))
-    const a = shipped.handleCors(fallback, options as never)
-    const b = h3.handleCors(h3Event, (options ?? {}) as never)
-    expect(a && a.status).toEqual(b && b.status)
-    expect([...fallback.res.headers]).toEqual([...h3Event.res.headers])
+  ] as const)('applies CORS for %s the same way', ([name, method, headers, options]) => {
+    const logs = captureConsole()
+    try {
+      const { fallback, h3: h3Event } = events(new Request('https://nuxt.com/api', { method, headers }))
+      const a = shipped.handleCors(fallback, options as never)
+      const b = h3.handleCors(h3Event, (options ?? {}) as never)
+      expect(a && a.status).toEqual(b && b.status)
+      expect([...fallback.res.headers]).toEqual([...h3Event.res.headers])
+    } finally {
+      logs.restore()
+    }
+    if (name === 'an allowed origin with credentials') {
+      logs.expectOnly([/^\[h3\] CORS:/])
+    } else {
+      logs.expectNoLogs()
+    }
   })
 
   it.for([
@@ -201,17 +212,40 @@ describe('parity between the shipped implementations and h3', () => {
   })
 })
 
+describe('defineHandler given an h3 handler object', () => {
+  it('throws NUXT_E8016 pointing to `nitro/h3`', async () => {
+    const delegate = await import('../src/runtime/server')
+    const input = { middleware: [], handler: () => 'ok' }
+    const diagnostic = {
+      code: 'NUXT_E8016',
+      message: expect.stringContaining('received `object`'),
+      fix: expect.stringMatching(/import `defineHandler` from `nitro\/h3`.*`onRequest` or `onBeforeResponse`/),
+    }
+    withDiagnostics(() => {
+      expect(() => delegate.defineHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+      expect(() => delegate.defineEventHandler(input as never)).toThrow(expect.objectContaining(diagnostic))
+    }, ['NUXT_E8016', 'NUXT_E8016'])
+  })
+})
+
 describe('session helpers given an h3 v1 event', () => {
   it('throws NUXT_E8012 naming the helper', async () => {
     const delegate = await import('../src/runtime/server')
     const e = { node: { req: {}, res: {} }, context: {} }
-    expect(() => delegate.useSession(e as never, { password: 'x'.repeat(32) })).toThrow(/NUXT_E8012.*useSession.*import `defineEventHandler` from `nuxt\/server`/is)
-    expect(() => delegate.clearSession(e as never, { password: 'x'.repeat(32) })).toThrow(expect.objectContaining({ status: 500 }))
+    withDiagnostics(() => {
+      expect(() => delegate.useSession(e as never, { password: 'x'.repeat(32) })).toThrow(/NUXT_E8012.*useSession.*import `defineHandler` from `nuxt\/server`/is)
+      expect(() => delegate.clearSession(e as never, { password: 'x'.repeat(32) })).toThrow(expect.objectContaining({ status: 500 }))
+    }, ['NUXT_E8012', 'NUXT_E8012'])
   })
 
-  it('passes a request event through', async () => {
+  it('round-trips a session over the event h3 hands a handler', async () => {
     const delegate = await import('../src/runtime/server')
-    const event = new H3Event(new Request('http://127.0.0.1/'))
-    await expect(delegate.getSession(event as never, { password: 'x'.repeat(32) })).resolves.toMatchObject({ data: {} })
+    const config = { password: 'x'.repeat(32) }
+    const first = new H3Event(new Request('http://127.0.0.1/'))
+    await delegate.updateSession(first, config, { visits: 1 })
+    const cookie = first.res.headers.getSetCookie()[0]!.split(';')[0]!
+
+    const second = new H3Event(new Request('http://127.0.0.1/', { headers: { cookie } }))
+    await expect(delegate.getSession(second, config)).resolves.toMatchObject({ data: { visits: 1 } })
   })
 })

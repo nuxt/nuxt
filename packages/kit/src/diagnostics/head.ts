@@ -36,5 +36,10 @@ export const headDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Check the `from` path in `imports.presets` (or the module that registered this import). Auto-imports from an unresolvable module are silently skipped and can surface as unrelated type errors elsewhere.',
       docs: false,
     },
+    NUXT_B6006: {
+      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names}, which ${p.count === 1 ? 'was' : 'were'} removed in Nuxt 5.`,
+      fix: 'Call `useHead`, `useHeadSafe` or `useSeoMeta` inside `if (import.meta.server)` instead.',
+      docs: false,
+    },
   },
 })
