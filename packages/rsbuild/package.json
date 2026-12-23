@@ -48,7 +48,7 @@
     "vue": "catalog:app-runtime"
   },
   "peerDependencies": {
-    "@rsbuild/plugin-type-check": "^1.6.0",
+    "@rsbuild/plugin-type-check": "^1.6.0 || ^2.0.0",
     "nuxt": "workspace:*",
     "vue": "^3.3.4"
   },

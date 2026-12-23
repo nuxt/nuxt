@@ -489,8 +489,8 @@ catalogs:
       specifier: 2.0.0
       version: 2.0.0
     '@rsbuild/plugin-type-check':
-      specifier: 1.6.1
-      version: 1.6.1
+      specifier: 2.0.0
+      version: 2.0.0
     '@rsdoctor/types':
       specifier: 1.6.5
       version: 1.6.5
@@ -1799,7 +1799,7 @@ importers:
         version: link:../schema
       '@rsbuild/plugin-type-check':
         specifier: catalog:dev
-        version: 1.6.1(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
+        version: 2.0.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
       '@rsdoctor/types':
         specifier: catalog:dev
         version: 1.6.5(@rspack/core@2.3.7(@swc/helpers@0.5.24))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -5903,15 +5903,14 @@ packages:
       '@rsbuild/core':
         optional: true
 
-  '@rsbuild/plugin-type-check@1.6.1':
-    resolution: {integrity: sha512-g165ahVlnw4/tj5NssoyEWElMKoS8aloWfbKXk+jWZUXzvEGsFAxgjvTbg0CEKgQU9sSl3Wxg/dZPNlZAVKTpA==}
+  '@rsbuild/plugin-type-check@2.0.0':
+    resolution: {integrity: sha512-shPHaioFYGIt4W5NgupSXUn3cVIJaeNznA6E3Dz7PH6DFL1Qfi1eRdrlVxHEDxRMFf8InZhTb/Pme4vh4nabkA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
     peerDependencies:
-      '@rsbuild/core': ^1.0.0 || ^2.0.0-0
-      '@typescript/native-preview': ^7.0.0-0
+      '@rsbuild/core': ^2.0.0
+      typescript: '>=5.8.0'
     peerDependenciesMeta:
       '@rsbuild/core':
-        optional: true
-      '@typescript/native-preview':
         optional: true
 
   '@rsbuild/plugin-vue@2.0.1':
@@ -11107,6 +11106,9 @@ packages:
   reduce-configs@1.1.2:
     resolution: {integrity: sha512-AgBP55V8FC7NaqoOP2RCbTpu6LE+YuX3LUZkNAoitcfyS3/PIC8Obg/TJrBzTkJ+lDvZv0TTAeDpLkzjTtYlbw==}
 
+  reduce-configs@2.0.1:
+    resolution: {integrity: sha512-H9KTCWTEb1YM1OoOz0f6TeGZYlW82sIT1viNg3W8CjjY0pD3WI4MHs8GifKt5FKTVIfHh/DenfJqqY+FP9jF2A==}
+
   refa@0.12.1:
     resolution: {integrity: sha512-J8rn6v4DBb2nnFqkqwy6/NnTYMcgLA+sLr0iIO41qpv0n+ngb7ksag2tMRl0inb1bbO/esUwzW1vbJi7K0sI0g==}
     engines: {node: ^12.0.0 || ^14.0.0 || >=16.0.0}
@@ -11864,18 +11866,6 @@ packages:
     engines: {node: '>=18.12'}
     peerDependencies:
       typescript: '>=4.8.4'
-
-  ts-checker-rspack-plugin@1.9.1:
-    resolution: {integrity: sha512-dSd14PSoEjtMHzeTGENZGMcjJt1kCUbFYPn3EEPj1Z/x3cAUj2pehHVtN7dtEZvmJBjvybb/kg3TtgYR3S5Nug==}
-    peerDependencies:
-      '@rspack/core': ^1.0.0 || ^2.0.0
-      '@typescript/native-preview': ^7.0.0-0
-      typescript: '>=3.8.0'
-    peerDependenciesMeta:
-      '@rspack/core':
-        optional: true
-      '@typescript/native-preview':
-        optional: true
 
   ts-checker-rspack-plugin@2.0.1:
     resolution: {integrity: sha512-Dz8hYasQ/RFStIXBj1yB2uWbUHaN/7IheYZ9e6CaT06FF+nmzgnNf8LVKdqLZgcKDv2mwyrrf3o7xBw56IVpqQ==}
@@ -15605,17 +15595,17 @@ snapshots:
     optionalDependencies:
       '@rsbuild/core': 2.3.10
 
-  '@rsbuild/plugin-type-check@1.6.1(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)':
+  '@rsbuild/plugin-type-check@2.0.0(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)':
     dependencies:
       deepmerge: 4.3.1
       json5: 2.2.3
-      reduce-configs: 1.1.2
-      ts-checker-rspack-plugin: 1.9.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
+      reduce-configs: 2.0.1
+      ts-checker-rspack-plugin: 2.0.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
+      typescript: 6.0.3
     optionalDependencies:
       '@rsbuild/core': 2.3.10
     transitivePeerDependencies:
       - '@rspack/core'
-      - typescript
 
   '@rsbuild/plugin-vue@2.0.1(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))':
     dependencies:
@@ -21628,6 +21618,8 @@ snapshots:
 
   reduce-configs@1.1.2: {}
 
+  reduce-configs@2.0.1: {}
+
   refa@0.12.1:
     dependencies:
       '@eslint-community/regexpp': 4.12.3
@@ -22543,16 +22535,6 @@ snapshots:
   ts-api-utils@2.5.0(typescript@6.0.3):
     dependencies:
       typescript: 6.0.3
-
-  ts-checker-rspack-plugin@1.9.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3):
-    dependencies:
-      '@rspack/lite-tapable': 1.3.0
-      chokidar: 4.0.3
-      memfs: 4.80.1
-      picocolors: 1.1.1
-      typescript: 6.0.3
-    optionalDependencies:
-      '@rspack/core': 2.3.7(@swc/helpers@0.5.24)
 
   ts-checker-rspack-plugin@2.0.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3):
     dependencies:
