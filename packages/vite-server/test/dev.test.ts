@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bundlerDiagnostics, kServerApi } from '@nuxt/kit/internal'
 import type { DevCssModuleNode } from '@nuxt/kit/internal'
-import type { DevServerHandler, Nuxt } from '@nuxt/schema'
+import type { DevServerHandler, Nuxt, ResolvedCSPOptions } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
 import { setupDevServer } from '../src/dev.ts'
@@ -18,7 +18,7 @@ type Handle = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown
 
 const spyOnFailure = () => vi.spyOn(bundlerDiagnostics, 'NUXT_B7036').mockImplementation(() => undefined as never)
 
-async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode>, devServerHandlers?: DevServerHandler[] }) {
+async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode>, devServerHandlers?: DevServerHandler[], document?: string, csp?: ResolvedCSPOptions }) {
   let devMiddleware: Handle | undefined
   const viteServer = {
     middlewares: {
@@ -28,6 +28,7 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
     environments: { ssr: options.runnable === false ? {} : { runner: {}, moduleGraph: { urlToModuleMap: options.ssrModules ?? new Map() } } },
     config: { logger: { hasErrorLogged: options.hasErrorLogged ?? (() => false) }, server: { fs: { allow: [] } } },
     ssrLoadModule: options.ssrLoadModule,
+    transformIndexHtml: (_url: string, html: string) => html,
   }
   const nuxt = {
     options: {
@@ -41,10 +42,13 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
       devServer: { errorChannel: '/__nuxt_dev__/error' },
       devServerHandlers: options.devServerHandlers ?? [],
       vite: { plugins: [] },
+      csp: options.csp ?? false,
+      dev: true,
+      test: true,
     },
     hook: (name: string, fn: (server: unknown) => void) => name === 'vite:serverCreated' && fn(viteServer),
   } as unknown as Nuxt
-  setupDevServer(nuxt, '/app/index.html', '/app/.nuxt/vite-server/server-entry.mjs')
+  setupDevServer(nuxt, options.document ?? '/app/index.html', options.document ? undefined : '/app/.nuxt/vite-server/server-entry.mjs')
   if (options.rootDir || options.devServerHandlers?.length) {
     const plugin = (nuxt.options.vite.plugins as Plugin[]).find(plugin => plugin.name === 'nuxt:vite-server:dev')!
     ;(plugin.configureServer as { handler: (server: unknown) => () => void }).handler({ ...viteServer, environments: {} })()
@@ -150,6 +154,25 @@ describe('the dev server', () => {
     } finally {
       await server.close()
       await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    [false, 'content-security-policy'],
+    [true, 'content-security-policy-report-only'],
+  ])('sends the CSP of the SPA document with `reportOnly: %s`', async (reportOnly, header) => {
+    const dir = await mkdtemp(join(tmpdir(), 'nuxt-vite-server-dev-'))
+    const document = join(dir, 'index.html')
+    await writeFile(document, '<head></head><script>start()</script>')
+    const server = await serve({ document, csp: { reportOnly, nonce: true, directives: { 'script-src': ['\'strict-dynamic\''] } } })
+
+    try {
+      const res = await server.fetch('/')
+      expect(await res.text()).toBe('<head></head><script>start()</script>')
+      expect(res.headers.get(header)).toMatch(/^script-src 'self' .*'sha256-[^']+'/)
+    } finally {
+      await server.close()
+      await rm(dir, { recursive: true, force: true })
     }
   })
 

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { inspect } from 'node:util'
-import { IS_CSS_RE, bundlerDiagnostics, collectDevCss, insertStaticCsp } from '@nuxt/kit/internal'
+import { IS_CSS_RE, bundlerDiagnostics, collectDevCss, getStaticCsp } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { NodeRequest, sendNodeResponse } from 'srvx/node'
 import { staticMiddleware as createStaticMiddleware } from 'srvx/static'
@@ -61,8 +61,10 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
   const shell = async (url: string, request: Request) => {
     const html = await resolveDocument(nuxt, document)
     const transformed = viteServer ? await viteServer.transformIndexHtml(url, html) : html
-    return new Response(insertStaticCsp(await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce), nuxt), {
-      headers: { 'content-type': 'text/html;charset=utf-8' },
+    const body = await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce)
+    const csp = getStaticCsp(body, nuxt)
+    return new Response(body, {
+      headers: { 'content-type': 'text/html;charset=utf-8', ...csp && { [csp.headerName]: csp.hash } },
     })
   }
 

@@ -102,15 +102,23 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
 }
 
 /**
+ * The policies for a static HTML document, with the hashes of its inline tags.
+ * @internal
+ */
+export function getStaticCsp (html: string, nuxt: Nuxt): CompiledCSP | undefined {
+  const csp = compileCsp(nuxt)
+  if (!csp) { return }
+  const fill = (policy: string) => (['script', 'style'] as const).reduce((policy, tag) => policy.replace(PLACEHOLDERS[tag], hashInlineTags(html, tag).join(' ')), policy)
+  return { ...csp, hash: fill(csp.hash), meta: csp.meta && fill(csp.meta) }
+}
+
+/**
  * Add the policy to a static HTML document as a `<meta>` tag.
  * @internal
  */
 export function insertStaticCsp (html: string, nuxt: Nuxt): string {
-  let policy = compileCsp(nuxt)?.meta
+  const policy = getStaticCsp(html, nuxt)?.meta
   if (!policy) { return html }
-  for (const tag of ['script', 'style'] as const) {
-    policy = policy.replace(PLACEHOLDERS[tag], hashInlineTags(html, tag).join(' '))
-  }
   const tags = Array.from(html.matchAll(HTML_RE))
   const target = tags.find(([, , , , name, attrs]) => name?.toLowerCase() === 'meta' && /charset/i.test(attrs!)) ?? tags.find(([, , , , name]) => name?.toLowerCase() === 'head')
   const index = target ? target.index + target[0].length : 0

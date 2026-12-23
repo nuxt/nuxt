@@ -86,7 +86,7 @@ export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 
-export { compileCsp, insertStaticCsp } from './csp.ts'
+export { compileCsp, getStaticCsp, insertStaticCsp } from './csp.ts'
 export { addClientBuildState, buildClientAndServer, restoreClientBuildState, saveClientBuildState, waitForClientBuild } from './client-build-state.ts'
 export type { ClientBuildState } from './client-build-state.ts'
 
