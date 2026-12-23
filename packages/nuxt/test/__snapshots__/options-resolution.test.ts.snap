@@ -1539,15 +1539,6 @@ exports[`options resolution > resolves typescript hoist disabled 1`] = `
 }
 `;
 
-exports[`options resolution > resolves unhead legacy 1`] = `
-{
-  "changes": {},
-  "diagnostics": [
-    "NUXT_B5013",
-  ],
-}
-`;
-
 exports[`options resolution > resolves unknown keys 1`] = `
 {
   "changes": {

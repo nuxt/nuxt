@@ -419,15 +419,6 @@ export interface ConfigSchema {
    */
   unhead: {
     /**
-     * No longer supported. Always resolved to `false`.
-     *
-     * @deprecated Will be removed. Migrate off the deprecated head patterns and resolve promise
-     * values before passing to `useHead`.
-     * @default false
-     */
-    legacy: boolean
-
-    /**
      * An object that will be passed to `renderSSRHead` to customize the output.
      */
     renderSSRHeadOptions: RenderSSRHeadOptions

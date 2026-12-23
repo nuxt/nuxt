@@ -168,7 +168,6 @@ const cases: Record<string, NuxtConfig> = {
   'invalid booleans': { ssr: 'yes' as never, dev: 'true' as never, experimental: { typedPages: 'on' as never } },
   'invalid css entries': { css: ['~/a.css', 1 as never, { src: 'b.css' } as never] },
   'invalid vite publicDir': { vite: { publicDir: 'static' } as never },
-  'unhead legacy': { unhead: { legacy: true } as never },
   'unknown keys': { myModule: { option: true } } as NuxtConfig,
 }
 

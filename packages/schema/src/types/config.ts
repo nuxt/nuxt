@@ -257,7 +257,6 @@ interface ResolvedConfigSchema {
   imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }
   compiler: Required<NuxtCompilerOptions>
-  unhead: { legacy: never }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
   csp: false | ResolvedCSPOptions

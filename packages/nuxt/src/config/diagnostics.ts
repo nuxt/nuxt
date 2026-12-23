@@ -26,11 +26,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Use one of `silent`, `info`, or `verbose`.',
       docs: false,
     },
-    NUXT_B5013: {
-      why: '`unhead.legacy` is ignored when `future.compatibilityVersion` >= 5.',
-      fix: 'Remove deprecated head patterns (`hid`, `vmid`, `children`, `body: true`, `renderPriority`) and resolve promise values before passing them to `useHead`.',
-      docs: false,
-    },
     NUXT_B5014: {
       why: 'Directly configuring the `vite.publicDir` option is not supported.',
       fix: 'Set `dir.public` instead. You can read more in `https://nuxt.com/docs/5.x/api/nuxt-config#public`.',
