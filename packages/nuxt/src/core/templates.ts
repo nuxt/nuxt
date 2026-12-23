@@ -914,7 +914,6 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const purgeCachedData = ${!!ctx.nuxt.options.experimental.purgeCachedData}`,
       `export const granularCachedData = ${!!ctx.nuxt.options.experimental.granularCachedData}`,
       `export const stripNeverHydratedData = ${!!ctx.nuxt.options.experimental.stripNeverHydratedData}`,
-      `export const clientNodePlaceholder = ${!!ctx.nuxt.options.experimental.clientNodePlaceholder}`,
       `export const tracingChannelNuxt = ${!!(ctx.nuxt.options.tracingChannel && typeof ctx.nuxt.options.tracingChannel === 'object' && ctx.nuxt.options.tracingChannel.nuxt)}`,
       `export const runtimeCompiler = ${!!ctx.nuxt.options.vue.runtimeCompiler}`,
       `export const vapor = ${!!ctx.nuxt.options.vue.vapor}`,

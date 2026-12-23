@@ -1,5 +1,3 @@
-export const clientNodePlaceholder = false
-
 export const hasPluginDependencies = true
 
 export const hasParallelPlugins = true

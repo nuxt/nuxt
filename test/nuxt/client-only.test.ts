@@ -9,7 +9,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createClientOnly } from '../../packages/nuxt/src/app/components/client-only'
 import { createClientPage } from '../../packages/nuxt/src/components/runtime/client-component'
 import ServerPlaceholder from '../../packages/nuxt/src/app/components/server-placeholder'
-import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
 import { clearNuxtData, useAsyncData } from '#app/composables/asyncData'
 import { useNuxtApp } from '#app/nuxt'
 import { ClientOnly } from '#components'
@@ -200,20 +199,14 @@ describe('createClientOnly - interaction', () => {
 })
 
 describe('ServerPlaceholder', () => {
-  it('should render the correct placeholder based on clientNodePlaceholder flag', () => {
+  it('should render a comment', () => {
     const wrapper = mount(ServerPlaceholder)
-    if (clientNodePlaceholder) {
-      // v5 behavior: comment node placeholder
-      expect(wrapper.html()).toBe('<!--placeholder-->')
-    } else {
-      // v4 behavior: empty div placeholder
-      expect(wrapper.html()).toBe('<div></div>')
-    }
+    expect(wrapper.html()).toBe('<!--placeholder-->')
   })
 })
 
 describe('createClientOnly - placeholder during hydration', () => {
-  it('should render the correct placeholder during hydration based on clientNodePlaceholder flag', async () => {
+  it('should render a comment until mounted', async () => {
     const nuxtApp = useNuxtApp()
     nuxtApp.isHydrating = true
 
@@ -227,13 +220,8 @@ describe('createClientOnly - placeholder during hydration', () => {
 
       // Before onMounted fires, should show placeholder
       expect(wrapper.find('#real').exists()).toBe(false)
-      if (clientNodePlaceholder) {
-        expect(wrapper.html()).toBe('<!--placeholder-->')
-      } else {
-        expect(wrapper.html()).toBe('<div></div>')
-      }
+      expect(wrapper.html()).toBe('<!--placeholder-->')
 
-      // After mounting, should show real content regardless of flag
       await flushPromises()
       expect(wrapper.find('#real').exists()).toBe(true)
       expect(wrapper.html()).toBe('<div id="real">real content</div>')

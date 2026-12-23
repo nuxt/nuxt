@@ -1901,22 +1901,6 @@ export interface ConfigSchema {
     nitroViteEnvironment: boolean
 
     /**
-     * Whether to use comment nodes instead of `<div>` elements as placeholders for client-only
-     * components during server-side rendering.
-     *
-     * When enabled, `.client.vue` components and `createClientOnly()` wrappers render an HTML
-     * comment (`<!--placeholder-->`) on the server instead of an empty `<div>`. This fixes a
-     * Vue hydration issue where scoped styles may not be applied when the placeholder `<div>`
-     * and the actual component root share the same tag name.
-     *
-     * Note: enabling this means attributes (class, style, etc.) passed to `.client.vue`
-     * components will not be rendered in the SSR HTML. If you need styled placeholders,
-     * use `<ClientOnly>` with a `#fallback` slot instead.
-     * @default true
-     */
-    clientNodePlaceholder: boolean
-
-    /**
      * When enabled, Nuxt will clear build-related hooks after bundling, freeing
      * memory before the Nitro build. Disable this if you need to call `build()`
      * multiple times on the same Nuxt instance (e.g. in benchmarks).

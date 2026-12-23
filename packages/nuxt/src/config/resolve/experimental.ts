@@ -211,7 +211,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     },
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved),
-    clientNodePlaceholder: bool('experimental.clientNodePlaceholder', experimental.clientNodePlaceholder, true),
   } as NuxtOptions['experimental']
 }
 

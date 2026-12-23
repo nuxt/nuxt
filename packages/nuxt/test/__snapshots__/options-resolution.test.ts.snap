@@ -432,7 +432,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "chromeDevtoolsProjectSettings": true,
       "clearBuildHooks": true,
       "clientNodeCompat": false,
-      "clientNodePlaceholder": true,
       "compileHints": true,
       "compilerComponentResolution": true,
       "componentIslands": "auto",

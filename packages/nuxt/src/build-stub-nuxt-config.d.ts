@@ -20,7 +20,6 @@ export {
   anyValue as appViewTransition,
   anyValue as asyncDataDefaults,
   anyValue as chunkErrorEvent,
-  anyValue as clientNodePlaceholder,
   anyValue as componentIslands,
   anyValue as cookieStore,
   anyValue as crawlLinks,
