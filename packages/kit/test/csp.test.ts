@@ -197,8 +197,9 @@ describe('insertStaticCsp', () => {
     '<div data-example=\'<style>\'></div>',
     '<br/><p title=it\'s>it\'s</p>',
     '<img alt="a > b" data-example="<!--">',
+    '<title>a</title/><textarea></textarea\n>',
   ])('hashes the elements after %s', (before) => {
-    const html = insertStaticCsp(`<head></head>${before}<script>start()</script><style>.a{}</style>`, createNuxt(true))
+    const html = insertStaticCsp(`<head></head>${before}<script>start()</script/><style>.a{}</style data-a="b">`, createNuxt(true))
     const policy = parse(/content="([^"]*)"/.exec(html)![1])
     expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)
     expect(policy['style-src']!.split(' ').slice(2)).toEqual([sha256('.a{}')])
