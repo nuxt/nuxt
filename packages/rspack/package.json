@@ -1,12 +1,12 @@
 {
   "name": "@nuxt/rspack-builder",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
     "directory": "packages/rspack"
   },
-  "description": "rspack bundler for Nuxt",
+  "description": "rspack bundler for Nuxt (deprecated: use @nuxt/rsbuild-builder instead)",
   "homepage": "https://nuxt.com",
   "license": "MIT",
   "type": "module",
@@ -22,12 +22,10 @@
     "dist"
   ],
   "scripts": {
-    "prepack": "tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown"
   },
   "dependencies": {
-    "@nuxt/friendly-errors-webpack-plugin": "catalog:webpack",
     "@nuxt/kit": "workspace:*",
     "@rsbuild/core": "catalog:webpack",
     "@vue/compiler-sfc": "catalog:vue",
@@ -36,6 +34,7 @@
     "css-minimizer-webpack-plugin": "catalog:webpack",
     "cssnano": "catalog:build",
     "defu": "catalog:build",
+    "devalue": "catalog:app-runtime",
     "esbuild-loader": "catalog:webpack",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
@@ -54,7 +53,6 @@
     "raw-loader": "catalog:webpack",
     "rolldown-string": "catalog:vite",
     "rspack-vue-loader": "catalog:vue",
-    "seroval": "catalog:build",
     "time-fix-plugin": "catalog:webpack",
     "tinyglobby": "catalog:build",
     "ts-checker-rspack-plugin": "catalog:webpack",
@@ -71,7 +69,6 @@
     "@types/webpack-bundle-analyzer": "catalog:dev",
     "h3": "1.15.11",
     "h3-next": "catalog:dev",
-    "rollup": "catalog:dev",
     "tsdown": "catalog:dev",
     "vue": "catalog:app-runtime"
   },
@@ -80,7 +77,7 @@
     "vue": "^3.3.4"
   },
   "engines": {
-    "node": "^22.12.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.12.0 || ^24.15.0 || >=26.0.0"
   },
   "publishConfig": {
     "exports": {

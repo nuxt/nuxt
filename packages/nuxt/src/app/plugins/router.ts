@@ -1,14 +1,20 @@
 import type { Ref } from 'vue'
 import { computed, defineComponent, h, isReadonly, reactive } from 'vue'
 import { isEqual, joinURL, parseQuery, stringifyParsedURL, stringifyQuery, withoutBase } from 'ufo'
-import { defineNuxtPlugin, useRuntimeConfig } from '../nuxt'
+import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { getRouteRules } from '../composables/manifest'
-import { clearError, createError, showError } from '../composables/error'
-import { navigateTo } from '../composables/router'
+import { _clearErrorAfterNavigation, createError, showError } from '../composables/error'
+import { encodeRoutePath, navigateTo } from '../composables/router'
+import type { RouteMiddleware } from '../composables/router'
 import { navigationDiagnostics } from '../diagnostics/navigation'
+import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 
 import { globalMiddleware } from '#build/middleware'
+import { baseURL as appBaseURL } from '#internal/nuxt/paths'
+import { tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { traceAsync } from '../internal/tracing'
+import { documentURL } from '../internal/location'
 
 interface Route {
   /** Percentage encoded pathname section of the URL. */
@@ -32,9 +38,31 @@ interface Route {
   meta: Record<string, any>
   /** compatibility type for vue-router */
   matched: never[]
+  /** Location to use as an anchor `href`, or `null` when it would not be safe to render. */
+  href: string | null
 }
 
-function getRouteFromPath (fullPath: string | Partial<Route>) {
+// characters the `URL` parser leaves untouched in a pathname
+const LITERAL_PATH_RE = /^\/[\w\-./~!$&'()*+,;=:@]*$/
+
+/** Split a rooted path as the `URL` parser would, or `undefined` if it needs the parser. */
+function splitLiteralPath (fullPath: string) {
+  const hashIndex = fullPath.indexOf('#')
+  const withoutHash = hashIndex === -1 ? fullPath : fullPath.slice(0, hashIndex)
+  const searchIndex = withoutHash.indexOf('?')
+  const path = searchIndex === -1 ? withoutHash : withoutHash.slice(0, searchIndex)
+  if (path.includes('/.') || !LITERAL_PATH_RE.test(path)) {
+    return
+  }
+  return {
+    path,
+    search: searchIndex === -1 ? '' : withoutHash.slice(searchIndex),
+    // the parser reports no hash for a bare trailing `#`
+    hash: hashIndex === -1 || hashIndex === fullPath.length - 1 ? '' : fullPath.slice(hashIndex),
+  }
+}
+
+function getRouteFromPath (fullPath: string | Partial<Route>, baseURL: string = '/') {
   const route = fullPath && typeof fullPath === 'object' ? fullPath : {}
 
   if (typeof fullPath === 'object') {
@@ -45,19 +73,25 @@ function getRouteFromPath (fullPath: string | Partial<Route>) {
     })
   }
 
-  const url = new URL(fullPath.toString(), import.meta.client ? window.location.href : 'http://localhost')
+  const isRooted = isRootedPath(fullPath)
+  let parts = isRooted ? splitLiteralPath(fullPath) : undefined
+  if (!parts) {
+    const url = new URL(fullPath, import.meta.client ? documentURL() : 'http://localhost')
+    parts = { path: url.pathname, search: url.search, hash: url.hash }
+  }
+
   return {
-    path: url.pathname,
+    path: parts.path,
     fullPath,
-    query: parseQuery(url.search),
-    hash: url.hash,
+    query: parts.search ? parseQuery(parts.search) : {},
+    hash: parts.hash,
     // stub properties for compat with vue-router
     params: route.params || {},
     name: undefined,
     matched: route.matched || [],
     redirectedFrom: undefined,
     meta: route.meta || {},
-    href: fullPath,
+    href: isRooted ? (baseURL === '/' ? fullPath : joinURL(baseURL, fullPath)) : sanitizeAnchorHref(fullPath),
   }
 }
 
@@ -103,7 +137,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
   enforce: 'pre',
   setup (nuxtApp) {
     const initialURL = import.meta.client
-      ? withoutBase(window.location.pathname, useRuntimeConfig().app.baseURL) + window.location.search + window.location.hash
+      ? withoutBase(window.location.pathname, appBaseURL()) + window.location.search + window.location.hash
       : nuxtApp.ssrContext!.url
 
     const routes: Route[] = []
@@ -122,15 +156,15 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         if (index !== -1) { hooks[hook].splice(index, 1) }
       }
     }
-    const baseURL = useRuntimeConfig().app.baseURL
+    const baseURL = appBaseURL()
 
-    const route: Route = reactive(getRouteFromPath(initialURL))
+    const route: Route = reactive(getRouteFromPath(initialURL, baseURL))
     let navigationCounter = 0
     async function handleNavigation (url: string | Partial<Route>, replace?: boolean): Promise<void> {
       const navigationId = ++navigationCounter
       try {
         // Resolve route
-        const to = getRouteFromPath(url)
+        const to = getRouteFromPath(url, baseURL)
 
         // Run beforeEach hooks, bailing if a later navigation supersedes this one (#31762)
         for (const middleware of hooks['navigate:before']) {
@@ -150,9 +184,9 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         Object.assign(route, to)
         if (import.meta.client) {
           window.history[replace ? 'replaceState' : 'pushState']({}, '', joinURL(baseURL, to.fullPath))
+          // a pending `clearError({ redirect })` clears its own error once its navigation settles
           if (!nuxtApp.isHydrating) {
-            // Clear any existing errors
-            await nuxtApp.runWithContext(clearError)
+            await nuxtApp.runWithContext(_clearErrorAfterNavigation)
           }
         }
         // Run afterEach hooks
@@ -165,6 +199,13 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         }
         for (const handler of hooks.error) {
           await handler(err)
+        }
+      } finally {
+        if (navigationId === navigationCounter) {
+          delete nuxtApp._middlewareTo
+          if (import.meta.server) {
+            delete nuxtApp._processingMiddleware
+          }
         }
       }
     }
@@ -189,7 +230,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
       afterEach: (guard: RouterHooks['navigate:after']) => registerHook('navigate:after', guard),
       onError: (handler: RouterHooks['error']) => registerHook('error', handler),
       // Routes
-      resolve: getRouteFromPath,
+      resolve: (url: string | Partial<Route>) => getRouteFromPath(url, baseURL),
       addRoute: (parentName: string, route: Route) => { routes.push(route) },
       getRoutes: () => routes,
       hasRoute: (name: string) => routes.some(route => route.name === name),
@@ -217,11 +258,17 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
       },
       setup: (props, { slots }) => {
         const navigate = () => handleNavigation(props.to!, props.replace)
+        const resolved = computed(() => router.resolve(props.to!))
+        const isExternal = computed(() => isAbsoluteHref(props.to!))
         return () => {
-          const route = router.resolve(props.to!)
-          return props.custom
-            ? slots.default?.({ href: props.to, navigate, route })
-            : h('a', { href: props.to, onClick: (e: MouseEvent) => { e.preventDefault(); return navigate() } }, slots)
+          const href = resolved.value.href
+          if (props.custom) {
+            return slots.default?.({ href, navigate, route: resolved.value })
+          }
+          if (isExternal.value) {
+            return h('a', { href }, slots)
+          }
+          return h('a', { href, onClick: (e: MouseEvent) => { e.preventDefault(); return navigate() } }, slots)
         }
       },
     }))
@@ -229,7 +276,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
     if (import.meta.client) {
       window.addEventListener('popstate', (event) => {
         const location = (event.target as Window).location
-        router.replace(location.href.replace(location.origin, ''))
+        router.replace(withoutBase(location.pathname, baseURL) + location.search + location.hash)
       })
     }
 
@@ -239,22 +286,21 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
     // Handle middleware
     nuxtApp._middleware ||= {
       global: [],
-      named: {},
+      named: Object.create(null),
     }
 
     const initialLayout = nuxtApp.payload.state._layout
     const initialLayoutProps = nuxtApp.payload.state._layoutProps
     nuxtApp.hooks.hookOnce('app:created', async () => {
-      router.beforeEach(async (to, from) => {
+      let runningMiddleware = 0
+      async function runMiddleware (to: Route, from: Route): Promise<RouteGuardReturn> {
         to.meta = reactive(to.meta || {})
         if (nuxtApp.isHydrating && initialLayout && !isReadonly(to.meta.layout)) {
           to.meta.layout = initialLayout
           to.meta.layoutProps = initialLayoutProps
         }
         nuxtApp._processingMiddleware = true
-        if (import.meta.server) {
-          nuxtApp._middlewareTo = to
-        }
+        nuxtApp._middlewareTo = to
 
         if (import.meta.client || !nuxtApp.ssrContext?.islandContext) {
           const middlewareEntries = new Set<RouteGuard>([...globalMiddleware, ...nuxtApp._middleware.global])
@@ -277,7 +323,16 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
             if (import.meta.dev) {
               nuxtApp._processingMiddleware = (middleware as any)._path || true
             }
-            const result = await nuxtApp.runWithContext(() => middleware(to, from))
+            const run = () => nuxtApp.runWithContext(() => middleware(to, from))
+            const result = await (import.meta.server && tracingChannelNuxt
+              ? traceAsync('nuxt.middleware', {
+                  middleware: {
+                    name: (middleware as any)._name as string | undefined || middleware.name || undefined,
+                    path: (middleware as any)._path as string | undefined,
+                    global: globalMiddleware.includes(middleware) || nuxtApp._middleware.global.includes(middleware as RouteMiddleware),
+                  },
+                }, run)
+              : run())
             if (import.meta.server) {
               if (result === false || result instanceof Error) {
                 const error = result || createError({
@@ -296,18 +351,36 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
             if (result || result === false) { return result }
           }
         }
-      })
+      }
 
-      router.afterEach(() => {
-        delete nuxtApp._processingMiddleware
+      router.beforeEach(async (to, from) => {
         if (import.meta.server) {
-          delete nuxtApp._middlewareTo
+          return runMiddleware(to, from)
+        }
+        runningMiddleware++
+        try {
+          return await runMiddleware(to, from)
+        } finally {
+          if (--runningMiddleware === 0) {
+            delete nuxtApp._processingMiddleware
+          }
         }
       })
 
+      if (import.meta.server) {
+        router.afterEach(() => {
+          delete nuxtApp._processingMiddleware
+          delete nuxtApp._middlewareTo
+        })
+      }
+
       await router.replace(initialURL)
       if (!isEqual(route.fullPath, initialURL)) {
-        await nuxtApp.runWithContext(() => navigateTo(route.fullPath))
+        if (import.meta.server) {
+          await nuxtApp.runWithContext(() => navigateTo(route.fullPath))
+        } else if (!nuxtApp._processingMiddleware) {
+          await router.push(encodeRoutePath(route.fullPath))
+        }
       }
     })
 

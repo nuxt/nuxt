@@ -2,6 +2,8 @@ import { describe, expectTypeOf, it } from 'vitest'
 
 import { foo } from '#shared/other'
 
+import type { Path } from '#build/server-routes'
+
 describe('shared folder', () => {
   it('can reference its own aliases', () => {
     expectTypeOf(foo).not.toBeAny()
@@ -26,7 +28,11 @@ describe('shared folder', () => {
   it('types inline and schema app config but not app-context `app.config` files', () => {
     const config = useAppConfig()
     expectTypeOf(config.fromNuxtConfig).toEqualTypeOf<boolean>()
-    expectTypeOf(config.userConfig).toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf(config.userConfig).toEqualTypeOf<123 | 456>()
     expectTypeOf(config.fromLayer).toEqualTypeOf<unknown>()
+  })
+
+  it('can reference generated route types', () => {
+    expectTypeOf<Path>().not.toBeAny()
   })
 })

@@ -1,15 +1,17 @@
 import { toRef } from 'vue'
-import type { HTTPError } from '@nuxt/nitro-server/h3'
-import type { Ref } from 'vue'
+import type { AppConfig, ComponentPublicInstance, Ref } from 'vue'
 import { useNuxtApp } from '../nuxt'
 import type { NuxtApp, NuxtPayload } from '../nuxt'
-import type { NuxtError as _NuxtErrorContract } from '../types'
 import { isBotUserAgent } from '../utils'
-import { sanitizeStatusCode, sanitizeStatusMessage } from '../utils/http-status'
 import { useRouter } from './router'
 import { appDiagnostics } from '../diagnostics/core'
+import { callAppErrorHook } from '../internal/error-hook'
+import { NUXT_ERROR_SIGNATURE, NuxtError, THROWN_CONTEXT, THROWN_VALUE, createError, createErrorFromThrown, isNuxtError, isUntrustedError } from '../error'
+import type { NuxtErrorDetails } from '../error'
 
-export const NUXT_ERROR_SIGNATURE = '__nuxt_error' as const
+export { NUXT_ERROR_SIGNATURE, NuxtError, THROWN_CONTEXT, THROWN_VALUE, createError, createErrorFromThrown, isNuxtError, isUntrustedError }
+export type { ThrownContext } from '../error'
+export type { NuxtErrorDetails }
 
 /** @since 3.0.0 */
 /* @__NO_SIDE_EFFECTS__ */
@@ -22,14 +24,16 @@ export const showError = <DataT = unknown>(
   const nuxtError = createError<DataT>(error)
 
   try {
+    const nuxtApp = useNuxtApp()
     const error = useError()
 
     if (import.meta.client) {
-      const nuxtApp = useNuxtApp()
-      nuxtApp.hooks.callHook('app:error', nuxtError)
+      callAppErrorHook(nuxtApp, nuxtError)
     }
 
-    error.value ||= nuxtError
+    if (!error.value || error.value === nuxtApp['~clearingError']?.error) {
+      error.value = nuxtError
+    }
   } catch {
     throw nuxtError
   }
@@ -44,9 +48,26 @@ export const showError = <DataT = unknown>(
  * @internal
  */
 export const _notifyCrawlerError = (nuxtApp: NuxtApp, error: Error): Promise<void> | void => {
-  const result = nuxtApp.callHook('app:error', createError(error))
+  const result = callAppErrorHook(nuxtApp, createErrorFromThrown(error))
   appDiagnostics.NUXT_E1012({ userAgent: navigator.userAgent, cause: error })
   return result
+}
+
+/**
+ * Call a user-provided `app.config.errorHandler` for an error stopped by an
+ * `onErrorCaptured` hook, which prevents Vue from invoking it (#22691).
+ *
+ * @internal
+ */
+export const _invokeAppErrorHandler = (nuxtApp: NuxtApp, err: unknown, target: ComponentPublicInstance | null, info: string): void => {
+  const errorHandler = nuxtApp.vueApp.config.errorHandler as (AppConfig['errorHandler'] & { __nuxt_default?: boolean }) | undefined
+  if (errorHandler && !errorHandler.__nuxt_default) {
+    try {
+      errorHandler(err, target, info)
+    } catch (handlerError) {
+      console.error('[nuxt] Error in `app.config.errorHandler`', handlerError)
+    }
+  }
 }
 
 /**
@@ -60,129 +81,50 @@ export const _showErrorUnlessCrawler = async (nuxtApp: NuxtApp, error: Error): P
     await _notifyCrawlerError(nuxtApp, error)
     return
   }
-  await nuxtApp.runWithContext(() => showError(error))
+  await nuxtApp.runWithContext(() => showError(createErrorFromThrown(error)))
 }
 
-/** @since 3.0.0 */
-export const clearError = async (options: { redirect?: string } = {}): Promise<void> => {
+const clearErrorWith = async (options: { redirect?: string }, afterNavigation: boolean): Promise<void> => {
   const nuxtApp = useNuxtApp()
   const error = useError()
+  const cleared = error.value
+  const clearing = { error: cleared }
 
-  nuxtApp.callHook('app:error:cleared', options)
-
-  if (options.redirect) {
-    await useRouter().replace(options.redirect)
+  // a pending `clearError({ redirect })` already told listeners about the error it is clearing
+  if (!afterNavigation || !cleared || cleared !== nuxtApp['~clearingError']?.error) {
+    nuxtApp.callHook('app:error:cleared', options)?.catch(hookError => console.error('[nuxt] Error in `app:error:cleared` hook', hookError))
   }
 
-  error.value = undefined
+  let redirected = !options.redirect
+  try {
+    if (options.redirect) {
+      nuxtApp['~clearingError'] = clearing
+      const type = (await useRouter().replace(options.redirect))?.type
+      redirected = type !== 4 /* NavigationFailureType.aborted */ && type !== 8 /* NavigationFailureType.cancelled */
+    }
+  } finally {
+    if (nuxtApp['~clearingError'] === clearing) {
+      delete nuxtApp['~clearingError']
+    }
+    if (redirected && error.value === cleared) {
+      error.value = undefined
+    }
 
-  if (import.meta.dev && import.meta.client) {
-    for (const el of document.querySelectorAll('nuxt-error-overlay')) {
-      el.remove()
+    if (import.meta.dev && import.meta.client && !error.value) {
+      for (const el of document.querySelectorAll('nuxt-error-overlay')) {
+        el.remove()
+      }
     }
   }
 }
 
 /** @since 3.0.0 */
-export const isNuxtError = <DataT = unknown>(error: unknown): error is NuxtError<DataT> => {
-  return !!error && typeof error === 'object' && NUXT_ERROR_SIGNATURE in error
-}
+export const clearError = (options: { redirect?: string } = {}): Promise<void> => clearErrorWith(options, false)
 
 /**
- * Details accepted when constructing a {@link NuxtError}.
+ * Clear the error left by a failed render once a navigation settled, without notifying
+ * `app:error:cleared` for an error a pending `clearError({ redirect })` is already clearing.
  *
- * @since 5.0.0
+ * @internal
  */
-export type NuxtErrorDetails<DataT = unknown> = Partial<Omit<NuxtError<DataT>, 'headers' | 'name' | 'toJSON'>> & {
-  /** @deprecated use `status` */
-  statusCode?: number
-  /** @deprecated use `statusText` */
-  statusMessage?: string
-  headers?: HeadersInit
-}
-
-export class NuxtError<DataT = unknown> extends Error implements _NuxtErrorContract<DataT> {
-  readonly [NUXT_ERROR_SIGNATURE] = true as const
-
-  /**
-   * h3 recognises its own errors by constructor name rather than `instanceof`,
-   * so errors thrown during SSR are only mapped to the right HTTP response if
-   * `name` stays `HTTPError`.
-   */
-  override get name (): string {
-    return 'HTTPError'
-  }
-
-  /** HTTP status code in range [100...599] */
-  readonly status: number
-  /** HTTP status text (reason phrase) */
-  readonly statusText: string | undefined
-  /** Additional HTTP headers to be sent with the error response. */
-  readonly headers: Headers | undefined
-  /** Additional data attached to the error JSON body under `data`. */
-  readonly data: DataT | undefined
-  /** Additional top-level properties to attach to the error JSON body. */
-  readonly body: Record<string, unknown> | undefined
-  /** Whether the error was not handled by the application. */
-  readonly unhandled: boolean | undefined
-  readonly fatal: boolean
-  override readonly cause: unknown
-
-  constructor (message: string | NuxtErrorDetails<DataT> = '', opts: NuxtErrorDetails<DataT> = {}) {
-    const details = (typeof message === 'string' ? opts : message) || {}
-    const cause = details.cause as NuxtErrorDetails<DataT> | undefined
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const status = sanitizeStatusCode(details.status || details.statusCode || cause?.status || cause?.statusCode, 500)
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const statusText = sanitizeStatusMessage(details.statusText || details.statusMessage || cause?.statusText || cause?.statusMessage)
-
-    super(
-      (typeof message === 'string' ? message : '') ||
-      // eslint-disable-next-line @typescript-eslint/no-deprecated
-      details.message || cause?.message || details.statusText || details.statusMessage ||
-      ['HTTPError', status, statusText].filter(Boolean).join(' '),
-      { cause: details },
-    )
-
-    this.status = status
-    this.statusText = statusText || undefined
-    const headers = details.headers || cause?.headers
-    this.headers = headers ? new Headers(headers) : undefined
-    this.unhandled = details.unhandled ?? cause?.unhandled ?? undefined
-    this.data = details.data
-    this.body = details.body
-    this.cause = details instanceof Error ? details : details.cause
-    this.fatal = details.fatal ?? !!this.unhandled
-  }
-
-  /** @deprecated use `status` */
-  get statusCode (): number {
-    return this.status
-  }
-
-  /** @deprecated use `statusText` */
-  get statusMessage (): string | undefined {
-    return this.statusText
-  }
-
-  toJSON (): ReturnType<HTTPError<DataT>['toJSON']> {
-    const unhandled = this.unhandled
-    return {
-      status: this.status,
-      statusText: this.statusText,
-      unhandled,
-      message: unhandled ? 'HTTPError' : this.message,
-      data: unhandled ? undefined : this.data,
-      ...unhandled ? undefined : this.body,
-    }
-  }
-}
-
-/** @since 3.0.0 */
-export const createError = <DataT = unknown>(error: string | Error | NuxtErrorDetails<DataT>): NuxtError<DataT> => {
-  if (isNuxtError<DataT>(error)) { return error }
-  return typeof error === 'string'
-    ? new NuxtError<DataT>(error)
-    : new NuxtError<DataT>(error.message ?? '', error as NuxtErrorDetails<DataT>)
-}
+export const _clearErrorAfterNavigation = (): Promise<void> => clearErrorWith({}, true)

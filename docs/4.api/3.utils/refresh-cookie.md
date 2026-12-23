@@ -19,6 +19,10 @@ The `refreshCookie` function is designed to refresh cookie value returned by `us
 
 This is useful for updating the `useCookie` ref when we know the new cookie value has been set in the browser.
 
+::tip
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookies visible to the current document written with `$cookie.set()` or `$cookie.remove()` already update open `useCookie` refs, so `refreshCookie` is only needed when the cookie is changed outside of Nuxt, for example by a `Set-Cookie` response header. `$cookie.get()` reads the current cookie value without needing a refresh.
+::
+
 ## Usage
 
 ```vue [app/app.vue]
@@ -34,7 +38,7 @@ const loggedIn = computed(() => !!tokenCookie.value)
 </script>
 ```
 
-::note{to="/docs/4.x/guide/going-further/experimental-features#cookiestore"}
+::note{to="/docs/guide/going-further/experimental-features#cookiestore"}
 Since [Nuxt v3.12.0](https://github.com/nuxt/nuxt/releases/tag/v3.12.0), the experimental `cookieStore` option is enabled by default. It automatically refreshes the `useCookie` value when cookies change in the browser.
 ::
 

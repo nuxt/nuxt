@@ -1,15 +1,9 @@
-import { fileURLToPath } from 'node:url'
-import { isWindows } from 'std-env'
-import { expect, test } from './test-utils'
-
-const fixtureDir = fileURLToPath(new URL('../fixtures/no-scripts', import.meta.url))
+import { pageStyles } from './no-scripts-page-styles'
+import { expect, fixtureDir, test } from './test-utils'
 
 test.use({
   nuxt: {
-    rootDir: fixtureDir,
-    server: true,
-    browser: true,
-    setupTimeout: (isWindows ? 360 : 120) * 1000,
+    rootDir: fixtureDir('no-scripts'),
   },
 })
 
@@ -23,14 +17,45 @@ test.describe('noScripts route rules', () => {
     expect(html).not.toContain('__NUXT_DATA__')
   })
 
+  test('preloads a non-script resource registered for a noScripts page', async ({ fetch }) => {
+    const html = await (await fetch('/no-scripts')).text()
+
+    expect(html).toContain('rel="preload" as="font" type="font/woff2" crossorigin href="/_nuxt/fonts/no-scripts.woff2"')
+    expect(html).not.toContain('rel="modulepreload"')
+    expect(html).not.toContain('type="module"')
+  })
+
+  test('inlines every style source of a noScripts page and links none of them', async ({ fetch }) => {
+    const html = await (await fetch('/no-scripts')).text()
+
+    for (const style of Object.values(pageStyles)) {
+      expect(html).toMatch(style)
+    }
+
+    for (const href of html.matchAll(/<link rel="stylesheet"[^>]*href="([^"]+)"/g)) {
+      const stylesheet = await (await fetch(href[1]!)).text()
+      for (const style of Object.values(pageStyles)) {
+        expect(stylesheet).not.toMatch(style)
+      }
+    }
+  })
+
+  test('keeps the stylesheet of a component shared with a scripted route', async ({ fetch }) => {
+    const html = await (await fetch('/')).text()
+
+    expect(html).toMatch(pageStyles.sharedComponent)
+    expect(html).not.toMatch(pageStyles.importedStylesheet)
+  })
+
   test('scopes noScripts-page speculation rules to page routes and emits a view transition', async ({ fetch }) => {
     const html = await (await fetch('/no-scripts')).text()
 
     expect(html).toContain('type="speculationrules"')
     // scoped to same-origin page routes (safe to GET), never a blanket `/*`
     // that could reach non-idempotent server routes
-    expect(html).toContain('"href_matches":"/report"')
-    expect(html).toContain('"href_matches":"/products/:id"')
+    expect(html).toContain('"href_matches":"/report{/}?"')
+    expect(html).toContain('"href_matches":"/products/:id{/}?"')
+    expect(html).toContain('"href_matches":"/aliased-alt{/}?"')
     expect(html).not.toContain('"href_matches":"/*"')
     expect(html).toContain('@view-transition{navigation:auto}')
   })
@@ -50,10 +75,11 @@ test.describe('noScripts route rules', () => {
     expect(html).toContain('type="module"')
 
     expect(html).toContain('type="speculationrules"')
-    expect(html).toContain('"href_matches":"/no-scripts"')
-    expect(html).toContain('"href_matches":"/no-scripts/*"')
-    expect(html).toContain('"href_matches":"/aliased"')
-    expect(html).toContain('"href_matches":"/products/*"')
+    expect(html).toContain('"href_matches":"/no-scripts{/}?"')
+    expect(html).toContain('"href_matches":"/no-scripts{/*}?"')
+    expect(html).toContain('"href_matches":"/aliased{/}?"')
+    expect(html).toContain('"href_matches":"/products{/*}?"')
+    expect(html).toContain('"href_matches":"/dash{/*}?"')
     // scoped, never the blanket rule the noScripts pages themselves emit
     expect(html).not.toContain('"href_matches":"/*"')
     expect(html).toContain('@view-transition{navigation:auto}')

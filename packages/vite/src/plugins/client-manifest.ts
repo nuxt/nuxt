@@ -5,14 +5,13 @@ import { relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
 import { normalizeViteManifest, precomputeDependencies } from 'vue-bundle-renderer'
-import { serialize } from 'seroval'
+import { uneval } from 'devalue'
 import type { Manifest as RendererManifest } from 'vue-bundle-renderer'
 import type { Plugin, Manifest as ViteClientManifest } from 'vite'
 import { setBuildOutput } from '@nuxt/kit'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { addClientBuildState, bundlerDiagnostics, resolveGlobalCss, setServerBuild, toFsUrl, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { resolveClientEntry, resolveClientManifestFile } from '../utils/config.ts'
-import { collectGlobalCss, toFsUrl } from '../utils/css.ts'
 
 export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   let clientEntry: string
@@ -27,8 +26,24 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
 
   // captured in-memory from the client env's bundle under env-API
   let rawClientManifest: ViteClientManifest | undefined
+  // `finalizeBuildManifest` edits `rawClientManifest` in place, so the build cache keeps
+  // the manifest as the client build emitted it
+  let rawClientManifestSource: string | undefined
 
-  const envApi = nuxt.options.experimental.nitroViteEnvironment
+  let clientBundleGenerated = false
+
+  const envApi = !useServerBuild(nuxt).buildsSeparately
+
+  if (envApi && !nuxt.options.dev) {
+    addClientBuildState<string | undefined>('client-manifest', {
+      save: () => rawClientManifestSource,
+      restore: (source) => {
+        if (!source) { return }
+        rawClientManifest = JSON.parse(source) as ViteClientManifest
+        clientBundleGenerated = true
+      },
+    }, nuxt)
+  }
 
   let finalized: Promise<void> | undefined
   const finalize = () => (finalized ??= finalizeBuildManifest())
@@ -38,8 +53,8 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     return precomputedCode
   })
   setBuildOutput('clientManifest', async () => {
-    if (envApi && nuxt.options.dev) {
-      return 'export default ' + serialize(normalizeViteManifest(buildDevClientManifest()))
+    if (nuxt.options.dev) {
+      return 'export default ' + uneval(normalizeViteManifest(buildDevClientManifest()))
     }
     if (envApi) { await finalize() }
     return manifestCode
@@ -49,12 +64,11 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   // from the ssr graph is pushed to the ssr runner over the env hot channel and
   // patched into the renderer manifest at render time (see `patchDevClientCss`).
   const buildDevClientManifest = (): RendererManifest => {
-    const entryFile = envApi ? toFsUrl(clientEntry) : clientEntry
     return {
       '@vite/client': {
         isEntry: true,
         file: '@vite/client',
-        css: envApi ? collectGlobalCss(nuxt) : [],
+        css: resolveGlobalCss(nuxt).map(entry => entry.url),
         module: true,
         resourceType: 'script',
       },
@@ -63,7 +77,7 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
         : {
             [clientEntry]: {
               isEntry: true,
-              file: entryFile,
+              file: toFsUrl(clientEntry),
               module: true,
               resourceType: 'script',
             },
@@ -74,16 +88,19 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   return {
     name: 'nuxt:client-manifest',
     // Finalised in the ssr env: its `closeBundle` for legacy, or lazily on the
-    // first `nuxt/manifest`/`nuxt/precomputed` provider read for env-API, by
+    // first `nuxt/internal/manifest`/`nuxt/internal/precomputed` provider read for env-API, by
     // which point the client build has flushed `manifest.json` to disk.
-    applyToEnvironment: environment => environment.name === 'ssr' || (envApi && environment.name === 'client'),
+    applyToEnvironment: environment => environment.name === 'ssr' || environment.name === 'client',
     generateBundle: {
       order: 'post',
       handler (_options, bundle) {
-        if (!envApi || nuxt.options.dev || this.environment?.name !== 'client') { return }
+        if (nuxt.options.dev || this.environment?.name !== 'client') { return }
+        clientBundleGenerated = true
+        if (!envApi) { return }
         const asset = bundle[manifestFileName]
         if (asset?.type === 'asset') {
-          rawClientManifest = JSON.parse(asset.source.toString()) as ViteClientManifest
+          rawClientManifestSource = asset.source.toString()
+          rawClientManifest = JSON.parse(rawClientManifestSource) as ViteClientManifest
         }
       },
     },
@@ -95,9 +112,16 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
         const clientBuild = config.environments.client?.build ?? config.build
         manifestFileName = resolveClientManifestFile(clientBuild.manifest)
         manifestFile = resolve(clientBuild.outDir, manifestFileName)
+        setServerBuild({
+          input: {
+            clientDir: () => clientBuild.outDir,
+            clientManifest: () => manifestFile,
+          },
+        }, nuxt)
       }
     },
     async closeBundle () {
+      if (this.environment?.name !== 'ssr') { return }
       // In env-API mode finalisation is triggered lazily by the provider
       // (see `finalize`), since the ssr env reads the manifest before
       // `closeBundle` runs.
@@ -107,14 +131,18 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   }
 
   async function finalizeBuildManifest (): Promise<void> {
-    // This is only used for ssr: false - when ssr is enabled we use vite-node runtime manifest
-    const devClientManifest = buildDevClientManifest()
+    await waitForClientBuild(nuxt)
+    if (!nuxt.options.dev && !clientBundleGenerated) {
+      // The client build never produced a bundle (for example, a build aborted
+      // before it ran), so there is no manifest to finalise.
+      return
+    }
 
-    // Legacy reads the client manifest from disk, written by the time the ssr
-    // env's `closeBundle` runs. Env-API uses the in-memory capture
+    // A separate server build reads the client manifest from disk, written by the
+    // time the ssr env's `closeBundle` runs. Env-API uses the in-memory capture
     // (`rawClientManifest`).
     const clientManifest = nuxt.options.dev
-      ? devClientManifest
+      ? buildDevClientManifest()
       : envApi
         ? (rawClientManifest ?? raiseMissingManifest())
         : JSON.parse(readManifestFromDisk()) as ViteClientManifest
@@ -143,8 +171,8 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     const manifest = normalizeViteManifest(clientManifest)
     await nuxt.callHook('build:manifest', manifest)
 
-    precomputedCode = 'export default ' + serialize(precomputeDependencies(manifest))
-    manifestCode = 'export default ' + serialize(manifest)
+    precomputedCode = 'export default ' + uneval(precomputeDependencies(manifest))
+    manifestCode = 'export default ' + uneval(manifest)
 
     if (!nuxt.options.dev) {
       // The legacy build reads the manifest from disk, so we can remove it once consumed.
@@ -166,6 +194,6 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   }
 
   function raiseMissingManifest (): never {
-    throw bundlerDiagnostics.NUXT_B7021({ manifestFile })
+    throw bundlerDiagnostics.NUXT_B7021({ manifestFile }, { method: 'error' })
   }
 }

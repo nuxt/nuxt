@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/nitro-server",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -18,6 +18,9 @@
       ],
       "h3": [
         "./dist/h3.d.mts"
+      ],
+      "request-types": [
+        "./dist/request-types.d.mts"
       ]
     }
   },
@@ -25,21 +28,21 @@
     ".": "./src/index.ts",
     "./augments": "./src/augments.ts",
     "./h3": "./src/h3.ts",
+    "./request-types": "./src/request-types.ts",
     "./package.json": "./package.json"
   },
   "files": [
     "dist"
   ],
   "scripts": {
-    "prepack": "tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown"
   },
   "dependencies": {
-    "@ampproject/remapping": "catalog:build",
+    "@jridgewell/sourcemap-codec": "catalog:build",
     "@nuxt/kit": "workspace:*",
+    "@nuxt/nitro-compat": "workspace:*",
     "@unhead/vue": "catalog:app-runtime",
-    "@vue/shared": "catalog:app-runtime",
     "consola": "catalog:app-runtime",
     "defu": "catalog:app-runtime",
     "destr": "catalog:nitro-runtime",
@@ -47,22 +50,24 @@
     "errx": "catalog:app-runtime",
     "escape-string-regexp": "catalog:build",
     "exsolve": "catalog:build",
+    "flru": "catalog:nitro-runtime",
     "impound": "catalog:build",
+    "js-tokens": "catalog:build",
     "klona": "catalog:app-runtime",
-    "lru-cache": "catalog:nitro-runtime",
-    "magic-string": "catalog:vite",
     "mocked-exports": "catalog:build",
-    "nitro": "catalog:nitro-runtime",
+    "my-bad": "catalog:nitro-runtime",
     "nostics": "catalog:app-runtime",
+    "ofetch": "catalog:app-runtime",
     "ohash": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
+    "rou3": "catalog:build",
     "srvx": "catalog:nitro-runtime",
     "std-env": "catalog:build",
     "ufo": "catalog:app-runtime",
-    "unctx": "catalog:app-runtime",
-    "unrouting": "catalog:build",
+    "unenv": "catalog:build",
+    "unimport": "catalog:build",
+    "unplugin": "catalog:build",
     "unstorage": "catalog:nitro-runtime",
-    "vue": "catalog:app-runtime",
     "vue-bundle-renderer": "catalog:app-runtime",
     "vue-devtools-stub": "catalog:vue"
   },
@@ -70,7 +75,10 @@
     "@babel/plugin-proposal-decorators": "^7.25.0 || ^8.0.0",
     "@babel/plugin-syntax-typescript": "^7.25.0 || ^8.0.0",
     "@rollup/plugin-babel": "^6.0.0 || ^7.0.0",
-    "nuxt": "workspace:^"
+    "nitro": "*",
+    "nuxt": "workspace:^",
+    "rolldown": "^1.1.5",
+    "vue": "^3.5.46"
   },
   "peerDependenciesMeta": {
     "@babel/plugin-proposal-decorators": {
@@ -81,6 +89,9 @@
     },
     "@rollup/plugin-babel": {
       "optional": true
+    },
+    "nitro": {
+      "optional": true
     }
   },
   "devDependencies": {
@@ -88,19 +99,25 @@
     "@babel/plugin-syntax-typescript": "catalog:dev",
     "@nuxt/schema": "workspace:*",
     "@rollup/plugin-babel": "catalog:dev",
+    "h3": "catalog:dev",
     "hookable": "catalog:app-runtime",
+    "nitro": "catalog:nitro-runtime",
     "nuxt": "workspace:*",
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
-    "vitest": "catalog:dev"
+    "typescript": "catalog:dev",
+    "vitest": "catalog:dev",
+    "vue": "catalog:app-runtime"
   },
   "engines": {
-    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
   },
   "publishConfig": {
     "exports": {
       ".": "./dist/index.mjs",
       "./augments": "./dist/augments.mjs",
       "./h3": "./dist/h3.mjs",
+      "./request-types": "./dist/request-types.mjs",
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.mts"

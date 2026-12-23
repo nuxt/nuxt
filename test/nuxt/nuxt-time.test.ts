@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { defineComponent, h, nextTick, ref, shallowRef } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { injectHead } from '#unhead/composables'
 
 import { NuxtTime } from '#components'
+import { getFormatter } from '../../packages/nuxt/src/app/components/nuxt-time-formatter'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('<NuxtTime>', () => {
   it('should not serialise data in the DOM in the client', async () => {
@@ -149,13 +151,12 @@ describe('<NuxtTime>', () => {
   })
 
   const tests = [
-    [`${Date.now() - 25 * 60 * 60 * 1000}`, '1 day ago'],
-    [`${Date.now() - 45 * 24 * 60 * 60 * 1000}`, '2 months ago'],
-    [`${Date.now() - 15 * 30 * 24 * 60 * 60 * 1000}`, '1 year ago'],
+    { datetime: `${Date.now() - 25 * 60 * 60 * 1000}`, description: '1 day ago' },
+    { datetime: `${Date.now() - 45 * 24 * 60 * 60 * 1000}`, description: '2 months ago' },
+    { datetime: `${Date.now() - 15 * 30 * 24 * 60 * 60 * 1000}`, description: '1 year ago' },
   ]
 
-  it.each(tests)('should generate the correct hydrateable code', async (_datetime,
-    description) => {
+  it.each(tests)('should generate the correct hydrateable code ($description)', async ({ datetime: _datetime, description }) => {
     const datetime = Number(_datetime)
     const thing = await mountSuspended(
       defineComponent({
@@ -281,7 +282,7 @@ describe('<NuxtTime>', () => {
       )
     })
 
-    it('should fallback to current date when datetime is falsy', async () => {
+    it('should fallback to current date when datetime is falsy', () => withAllowedLogsAsync(async () => {
       // When datetime is falsy (null, undefined, empty string), it falls back to new Date()
       const beforeMount = Date.now()
       const thing = await mountSuspended(
@@ -304,6 +305,93 @@ describe('<NuxtTime>', () => {
       const renderedDate = new Date(datetimeMatch![1]!)
       expect(renderedDate.getTime()).toBeGreaterThanOrEqual(beforeMount)
       expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
-    })
+    }, [/^\[Vue warn\]: Invalid prop: type check failed for prop "datetime"\./]))
+  })
+})
+
+describe('<NuxtTime> formatter reuse', () => {
+  it('should not construct an `Intl` formatter when only the datetime changes', async () => {
+    const datetime = shallowRef('2023-02-11T18:26:41.058Z')
+    const wrapper = await mountSuspended(
+      defineComponent({
+        render: () => h(NuxtTime, { locale: 'en-GB', dateStyle: 'short', timeZone: 'UTC', datetime: datetime.value }),
+      }),
+    )
+
+    const spy = vi.spyOn(Intl, 'DateTimeFormat')
+    try {
+      datetime.value = '2024-03-12T18:26:41.058Z'
+      await nextTick()
+
+      expect(wrapper.html()).toContain('12/03/2024')
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('should share an `Intl` formatter between instances with the same options', async () => {
+    const expected = [1, 2, 3].map(days => new Intl.RelativeTimeFormat('de-DE', { style: 'narrow' }).format(-days, 'day'))
+    const spy = vi.spyOn(Intl, 'RelativeTimeFormat')
+    try {
+      const now = Date.now()
+      const wrapper = await mountSuspended(
+        defineComponent({
+          render: () => [1, 2, 3].map(days => h(NuxtTime, { locale: 'de-DE', relative: true, relativeStyle: 'narrow', datetime: now - days * 86_400_000 })),
+        }),
+      )
+
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(wrapper.findAll('time').map(time => time.text())).toEqual(expected)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('should share a formatter regardless of prop order', async () => {
+    const datetime = '2023-02-11T18:26:41.058Z'
+    const spy = vi.spyOn(Intl, 'DateTimeFormat')
+    try {
+      const wrapper = await mountSuspended(
+        defineComponent({
+          render: () => [
+            h(NuxtTime, { datetime, locale: 'fr-FR', timeZone: 'UTC', year: 'numeric', month: 'long' }),
+            h(NuxtTime, { month: 'long', locale: 'fr-FR', year: 'numeric', datetime, timeZone: 'UTC' }),
+          ],
+        }),
+      )
+
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(new Set(wrapper.findAll('time').map(time => time.text())).size).toBe(1)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('should keep formatters for different locales separate', async () => {
+    const datetime = '2023-02-11T18:26:41.058Z'
+    const options = { month: 'long', timeZone: 'UTC' }
+    const locales = ['en-GB', 'de-DE', 'en-GB']
+    const wrapper = await mountSuspended(
+      defineComponent({
+        render: () => locales.map(locale => h(NuxtTime, { datetime, locale, ...options })),
+      }),
+    )
+
+    expect(wrapper.findAll('time').map(time => time.text())).toEqual(
+      locales.map(locale => new Intl.DateTimeFormat(locale, options).format(new Date(datetime))),
+    )
+  })
+
+  it('should evict the oldest formatter once the cache exceeds its limit', () => {
+    const options = { timeZone: 'UTC' }
+    const first = getFormatter(false, 'en-US', options)
+    let last = first
+    for (let index = 0; index < 100; index++) {
+      last = getFormatter(false, `en-US-x-fmt-${index}`, options)
+    }
+
+    expect(getFormatter(false, 'en-US', options)).not.toBe(first)
+    expect(getFormatter(false, 'en-US-x-fmt-99', options)).toBe(last)
   })
 })

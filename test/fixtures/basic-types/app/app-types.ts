@@ -1,23 +1,67 @@
 import { describe, expectTypeOf, it } from 'vitest'
-import type { Ref, SlotsType } from 'vue'
+import type { ComputedRef, Ref, SlotsType } from 'vue'
 import type { NavigationFailure, RouteLocationNormalized, RouteLocationRaw, Router, useRouter as vueUseRouter } from 'vue-router'
 
-import type { $Fetch, NitroFetchRequest } from 'nitro/types'
+import type { AsyncData, AsyncDataWithExtensions, AugmentedAsyncData, DeclaredUseFetch, DynamicParam, Endpoint, HTTPMethod, KeysOf, MergedAddonsExtensions, PickFrom, TypedFetch, TypedFetchRequest, UseAsyncData, UseFetch } from 'nuxt/app'
+import type { H3Event, HTTPError } from 'nitro/h3'
 import { $fetch } from '#build/fetch'
-import type { AppConfig, NuxtConfig as NuxtConfigFromAt, NuxtHooks as NuxtHooksFromAt } from '@nuxt/schema'
-import type { NuxtConfig as NuxtConfigFromNuxt, NuxtHooks as NuxtHooksFromNuxt } from 'nuxt/schema'
+import type { AppConfig, AppConfigInput, NuxtConfig as NuxtConfigFromAt, NuxtHooks as NuxtHooksFromAt } from '@nuxt/schema'
+import type { AppConfigInput as AppConfigInputFromNuxt, NuxtConfig as NuxtConfigFromNuxt, NuxtHooks as NuxtHooksFromNuxt } from 'nuxt/schema'
 import { defineNuxtConfig } from 'nuxt/config'
 import { callWithNuxt, isVue3 } from '#app'
-import type { NuxtError, PageMeta } from '#app'
+import type { CookieOptions, CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta, UseCookieOptions } from '#app'
 import type { NavigateToOptions } from '#app/composables/router'
 import { LazyWithTypes, NuxtIsland, NuxtLayout, NuxtLink, NuxtPage, ServerComponent, WithTypes } from '#components'
 import type { IslandComponent, LazyComponent } from '#components'
-import { prefetchComponents, preloadComponents, useRouter } from '#imports'
+import { getRouteRules, prefetchComponents, preloadComponents, useRequestEvent, useRouter } from '#imports'
+import type { LayoutKey } from '#build/types/nitro-layouts'
 
 type DefaultAsyncDataErrorValue = undefined
 type DefaultAsyncDataValue = undefined
 
 interface TestResponse { message: string }
+
+// modules and users can contribute routes the server builder did not scan
+declare module '@nuxt/schema' {
+  interface ServerRoutes {
+    '/api/augmented': {
+      [Endpoint]: { GET: { response: { augmented: true } }, POST: { response: { created: true } } }
+      [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
+    }
+    '/api/augmented-unlisted': {
+      [Endpoint]: { GET: { response: { unlisted: true } } }
+      [DynamicParam]: { [Endpoint]: Record<HTTPMethod, { response: number }> }
+    }
+    '/api/augmented-mixed': {
+      [Endpoint]: {
+        GET: { response: { augmented: true } }
+        POST: { response: { created: true }, body: { title: string } }
+      }
+    }
+    '/api/augmented-request': {
+      [Endpoint]: {
+        POST: {
+          response: { created: true }
+          body: { title: string }
+          query: { page: string }
+          headers: { 'x-token': string }
+        }
+      }
+    }
+  }
+  interface ServerPaths {
+    '/api/augmented': true
+    [path: `/api/augmented/${string}`]: true
+
+    '/api/not-in-server-routes': true
+  }
+}
+
+declare module 'nuxt/schema' {
+  interface ServerPaths {
+    '/api/augmented-nuxt-schema': true
+  }
+}
 
 declare module 'nuxt/app' {
   interface NuxtLayouts {
@@ -28,21 +72,17 @@ declare module 'nuxt/app' {
   }
 }
 
-// Hook augmentation bridge between `@nuxt/schema` and `nuxt/schema`.
-//
-// `_local-modules/hook-augmenting-module/types.d.mts` augments
-// `@nuxt/schema { interface NuxtHooks }` with `'hook-augmenting-module:ping'`
-// and is pulled in via `<reference types="hook-augmenting-module" />` in
-// `.nuxt/nuxt*.d.ts` (the path real published modules take).
-//
-// Regression test for the bug where `declare module '@nuxt/schema'` augments
-// of `NuxtHooks` were visible on `NuxtHooks` directly but not on
-// `NuxtConfig['hooks']` when read via `nuxt/schema` — the path
-// `defineNuxtConfig` types take. See `packages/nuxt/schema.d.ts`.
+// `hook-augmenting-module` augments both `@nuxt/schema` and `nuxt/schema`, and enters the
+// program through `<reference types="hook-augmenting-module" />`, as published modules do.
 expectTypeOf<'hook-augmenting-module:ping'>().toExtend<keyof NuxtHooksFromAt>()
 expectTypeOf<'hook-augmenting-module:ping'>().toExtend<keyof NuxtHooksFromNuxt>()
 expectTypeOf<'hook-augmenting-module:ping'>().toExtend<keyof NonNullable<NuxtConfigFromAt['hooks']>>()
 expectTypeOf<'hook-augmenting-module:ping'>().toExtend<keyof NonNullable<NuxtConfigFromNuxt['hooks']>>()
+expectTypeOf<'hook-augmenting-module:nuxt-ping'>().toExtend<keyof NuxtHooksFromAt>()
+expectTypeOf<'hook-augmenting-module:nuxt-ping'>().toExtend<keyof NuxtHooksFromNuxt>()
+expectTypeOf<'hook-augmenting-module:nuxt-ping'>().toExtend<keyof NonNullable<NuxtConfigFromAt['hooks']>>()
+expectTypeOf<'hook-augmenting-module:nuxt-ping'>().toExtend<keyof NonNullable<NuxtConfigFromNuxt['hooks']>>()
+expectTypeOf(useAppConfig().hookAugmentingModule).toEqualTypeOf<{ enabled: boolean } | undefined>()
 
 defineNuxtConfig({
   hooks: {
@@ -56,112 +96,172 @@ describe('API routes', () => {
   it('types the auto-imported $fetch with nitro routes', () => {
     // https://github.com/nuxt/nuxt/pull/35582 regression: `$fetch` was typed as
     // ofetch's plain `$fetch`, returning `Promise<any>` for every request
-    expectTypeOf($fetch).toEqualTypeOf<$Fetch<unknown, NitroFetchRequest>>()
-    expectTypeOf($fetch('/api/other')).toEqualTypeOf<Promise<unknown>>()
+    expectTypeOf($fetch).toEqualTypeOf<TypedFetch>()
+    expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
   })
 
-  // TODO: https://github.com/nitrojs/nitro/issues/2758
+  it('types the response of a handler written against `nuxt/server`', () => {
+    expectTypeOf($fetch('/api/portable')).toEqualTypeOf<Promise<{ greeting: string }>>()
+  })
+
+  it('types responses of routes contributed by augmentation', () => {
+    expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+    expectTypeOf($fetch('/api/augmented', { method: 'GET' })).toEqualTypeOf<Promise<{ augmented: true }>>()
+    expectTypeOf($fetch('/api/augmented', { method: 'post' })).toEqualTypeOf<Promise<{ created: true }>>()
+    expectTypeOf($fetch('/api/augmented/anything')).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch(`/api/augmented/${String(Math.random())}`)).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch('/api/augmented-unlisted')).toEqualTypeOf<Promise<{ unlisted: true }>>()
+    expectTypeOf($fetch('/api/augmented-unlisted/anything')).toEqualTypeOf<Promise<number>>()
+    expectTypeOf($fetch(`/api/augmented-unlisted/${String(Math.random())}`)).toEqualTypeOf<Promise<unknown>>()
+  })
+
+  it('registers scanned routes, including those from layers and modules', () => {
+    // responses are asserted separately: a handler's own type is `any` in this program until
+    // nitro's generated auto-imports resolve, which would make a response assertion vacuous
+    expectTypeOf<'/api/hello'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/hey'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/posts/static'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/foo'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/auto-registered-module'>().toExtend<TypedFetchRequest>()
+  })
+
+  it('rejects requests to unregistered routes', () => {
+    // @ts-expect-error no GET route matches '/api/unregistered'
+    $fetch('/api/unregistered')
+    // @ts-expect-error no PATCH route matches '/api/unregistered'
+    $fetch('/api/unregistered', { method: 'PATCH' })
+    // naming the response type turns inference off for the request, so the path is passed through
+    expectTypeOf($fetch<TestResponse>('/api/unregistered')).toEqualTypeOf<Promise<TestResponse>>()
+  })
+
+  it('types responses of augmented routes through `useFetch`', () => {
+    expectTypeOf(useFetch('/api/augmented').data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/augmented', { method: 'post' }).data).toEqualTypeOf<Ref<{ created: true } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/augmented', { pick: ['augmented'] }).data).toEqualTypeOf<Ref<{ augmented: true } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch(`/api/augmented/${String(Math.random())}`).data).toEqualTypeOf<Ref<number | DefaultAsyncDataValue>>()
+    expectTypeOf(useRequestFetch()('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+  })
+
+  it('includes augmented paths in typed fetch requests', () => {
+    expectTypeOf($fetch('/api/augmented')).toEqualTypeOf<Promise<{ augmented: true }>>()
+    expectTypeOf<'/api/augmented'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-nuxt-schema'>().toExtend<TypedFetchRequest>()
+    expectTypeOf<'/api/augmented-unlisted'>().not.toExtend<TypedFetchRequest>()
+  })
+
+  it('rejects unregistered routes in strict mode', () => {
+    expectTypeOf<'/api/not-in-server-routes'>().toExtend<TypedFetchRequest>()
+    // @ts-expect-error this test is not defined in server routes so it should error
+    $fetch('/api/not-in-server-routes')
+  })
+
   it('generates types for routes', () => {
-    // expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
-    // // registered in extends
-    // expectTypeOf($fetch('/api/foo')).toEqualTypeOf<Promise<string>>()
-    // // registered in module
-    // expectTypeOf($fetch('/auto-registered-module')).toEqualTypeOf<Promise<string>>()
-    // expectTypeOf($fetch('/api/hey')).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/hey', { method: 'get' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/hey', { method: 'post' })).toEqualTypeOf<Promise<{ method: 'post' }>>()
-    // // @ts-expect-error not a valid method
-    // expectTypeOf($fetch('/api/hey', { method: 'patch ' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/union')).toEqualTypeOf<Promise<{ type: 'a', foo: string } | { type: 'b', baz: string }>>()
-    // expectTypeOf($fetch('/api/other')).toEqualTypeOf<Promise<unknown>>()
-    // expectTypeOf($fetch<TestResponse>('/test')).toEqualTypeOf<Promise<TestResponse>>()
+    expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
+    // registered in extends
+    expectTypeOf($fetch('/api/foo')).toEqualTypeOf<Promise<string>>()
+    // registered in module
+    expectTypeOf($fetch('/auto-registered-module')).toEqualTypeOf<Promise<string>>()
+    expectTypeOf($fetch('/api/hey')).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/hey', { method: 'get' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/hey', { method: 'post' })).toEqualTypeOf<Promise<{ method: 'post' }>>()
+    // @ts-expect-error not a valid method
+    expectTypeOf($fetch('/api/hey', { method: 'patch' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/union')).toEqualTypeOf<Promise<{ type: 'a', foo: string } | { type: 'b', baz: string }>>()
+    expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
+    expectTypeOf($fetch<TestResponse>('/api/hello')).toEqualTypeOf<Promise<TestResponse>>()
   })
 
-  // TODO: https://github.com/nitrojs/nitro/issues/2758
   it('works with useRequestFetch', () => {
-    // const $fetch = useRequestFetch()
-    // expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
-    // // registered in extends
-    // expectTypeOf($fetch('/api/foo')).toEqualTypeOf<Promise<string>>()
-    // // registered in module
-    // expectTypeOf($fetch('/auto-registered-module')).toEqualTypeOf<Promise<string>>()
-    // expectTypeOf($fetch('/api/hey')).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/hey', { method: 'get' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/hey', { method: 'post' })).toEqualTypeOf<Promise<{ method: 'post' }>>()
-    // // @ts-expect-error not a valid method
-    // expectTypeOf($fetch('/api/hey', { method: 'patch ' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
-    // expectTypeOf($fetch('/api/union')).toEqualTypeOf<Promise<{ type: 'a', foo: string } | { type: 'b', baz: string }>>()
-    // expectTypeOf($fetch('/api/other')).toEqualTypeOf<Promise<unknown>>()
-    // expectTypeOf($fetch<TestResponse>('/test')).toEqualTypeOf<Promise<TestResponse>>()
+    const $fetch = useRequestFetch()
+    expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
+    // registered in extends
+    expectTypeOf($fetch('/api/foo')).toEqualTypeOf<Promise<string>>()
+    // registered in module
+    expectTypeOf($fetch('/auto-registered-module')).toEqualTypeOf<Promise<string>>()
+    expectTypeOf($fetch('/api/hey')).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/hey', { method: 'get' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/hey', { method: 'post' })).toEqualTypeOf<Promise<{ method: 'post' }>>()
+    // @ts-expect-error not a valid method
+    expectTypeOf($fetch('/api/hey', { method: 'patch' })).toEqualTypeOf<Promise<{ foo: string, baz: string }>>()
+    expectTypeOf($fetch('/api/union')).toEqualTypeOf<Promise<{ type: 'a', foo: string } | { type: 'b', baz: string }>>()
+    expectTypeOf($fetch('/api/hello')).toEqualTypeOf<Promise<string>>()
+    expectTypeOf($fetch<TestResponse>('/api/hello')).toEqualTypeOf<Promise<TestResponse>>()
   })
 
-  // TODO: https://github.com/nitrojs/nitro/issues/2758
   it('works with useAsyncData', () => {
-    // expectTypeOf(useAsyncData('api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    // expectTypeOf(useAsyncData('api-hey', () => $fetch('/api/hey')).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useAsyncData('api-hey-with-pick', () => $fetch('/api/hey'), { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useAsyncData('api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useAsyncData('api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useAsyncData('api-other', () => $fetch('/api/other')).data).toEqualTypeOf<Ref<unknown>>()
-    expectTypeOf(useAsyncData<TestResponse>('api-generics', () => $fetch('/test')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-hey', () => $fetch('/api/hey')).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-hey-with-pick', () => $fetch('/api/hey'), { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf<PickFrom<{ foo: string, baz: string }, ['baz']>>().toEqualTypeOf<{ baz: string }>()
+    expectTypeOf(useAsyncData('api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData('api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    // @ts-expect-error the contextual type does not fit the route's response type
+    useAsyncData<TestResponse>('api-generics-contextual', () => $fetch('/api/hello'))
 
-    expectTypeOf(useAsyncData('api-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
-    expectTypeOf(useAsyncData<any, string>('api-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
+    // https://github.com/nuxt/nuxt/issues/28030
+    function useGenericAsyncData<T extends { id: number }> () {
+      const { data } = useAsyncData<T>('api-generic-param', () => Promise.resolve({ id: 1 } as T))
+      expectTypeOf(data.value?.id).toEqualTypeOf<number | undefined>()
+      const { data: fetched } = useFetch<T>('/api/hello')
+      expectTypeOf(fetched.value?.id).toEqualTypeOf<number | undefined>()
+    }
+    useGenericAsyncData()
+
+    expectTypeOf(useAsyncData('api-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useAsyncData<any, string>('api-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
     // backwards compatibility
-    expectTypeOf(useAsyncData<any, Error>('api-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<Error | DefaultAsyncDataErrorValue>>()
-    expectTypeOf(useAsyncData<any, NuxtError<string>>('api-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useAsyncData<any, Error>('api-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<Error | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useAsyncData<any, NuxtError<string>>('api-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
 
-    // TODO: https://github.com/nitrojs/nitro/issues/2758
-    // expectTypeOf(useLazyAsyncData('lazy-api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyAsyncData('lazy-api-hey', () => $fetch('/api/hey')).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyAsyncData('lazy-api-hey-with-pick', () => $fetch('/api/hey'), { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyAsyncData('lazy-api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyAsyncData('lazy-api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyAsyncData('lazy-api-other', () => $fetch('/api/other')).data).toEqualTypeOf<Ref<unknown>>()
-    expectTypeOf(useLazyAsyncData<TestResponse>('lazy-api-generics', () => $fetch('/test')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-hey', () => $fetch('/api/hey')).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-hey-with-pick', () => $fetch('/api/hey'), { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-union', () => $fetch('/api/union')).data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-union-with-pick', () => $fetch('/api/union'), { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-hello', () => $fetch('/api/hello')).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-api-generics', () => $fetch<TestResponse>('/api/hello')).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
 
-    expectTypeOf(useLazyAsyncData('lazy-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
-    expectTypeOf(useLazyAsyncData<any, string>('lazy-error-generics', () => $fetch('/error')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useLazyAsyncData('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useLazyAsyncData<any, string>('lazy-error-generics', () => $fetch('/api/hello')).error).toEqualTypeOf<Ref<NuxtError<string> | DefaultAsyncDataErrorValue>>()
   })
 
-  // TODO: https://github.com/nitrojs/nitro/issues/2758
   it('works with useFetch', () => {
-    // expectTypeOf(useFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/hey').data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/hey', { method: 'GET' }).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/hey', { method: 'get' }).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/hey', { method: 'POST' }).data).toEqualTypeOf<Ref<{ method: 'post' } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/hey', { method: 'post' }).data).toEqualTypeOf<Ref<{ method: 'post' } | DefaultAsyncDataValue>>()
-    // // @ts-expect-error not a valid method
-    // useFetch('/api/hey', { method: 'PATCH' })
-    // expectTypeOf(useFetch('/api/hey', { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/union').data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/union', { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
-    expectTypeOf(useFetch('/api/other').data).toEqualTypeOf<Ref<unknown>>()
-    // TODO: https://github.com/nitrojs/nitro/issues/2758
+    expectTypeOf(useFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hey').data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hey', { method: 'GET' }).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hey', { method: 'get' }).data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hey', { method: 'POST' }).data).toEqualTypeOf<Ref<{ method: 'post' } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hey', { method: 'post' }).data).toEqualTypeOf<Ref<{ method: 'post' } | DefaultAsyncDataValue>>()
+    // @ts-expect-error not a valid method
+    useFetch('/api/hey', { method: 'PATCH' })
+    expectTypeOf(useFetch('/api/hey', { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/union').data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/union', { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
     // https://github.com/nuxt/nuxt/issues/22488 — dynamic + static handlers on the same prefix
-    // const dynamicId = String(Math.random())
-    // expectTypeOf(useFetch(`/api/posts/${dynamicId}`).data).toEqualTypeOf<Ref<number | string | DefaultAsyncDataValue>>()
-    // expectTypeOf(useFetch('/api/posts/static').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    // expectTypeOf($fetch(`/api/posts/${dynamicId}`)).toEqualTypeOf<Promise<number | string>>()
-    expectTypeOf(useFetch<TestResponse>('/test').data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
-    expectTypeOf(useFetch<TestResponse>('/test', { method: 'POST' }).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    const dynamicId = String(Math.random())
+    expectTypeOf(useFetch(`/api/posts/${dynamicId}`).data).toEqualTypeOf<Ref<number | string | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch('/api/posts/static').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf($fetch(`/api/posts/${dynamicId}`)).toEqualTypeOf<Promise<number | string>>()
+    expectTypeOf(useFetch<TestResponse>('/api/hello').data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch<TestResponse>('/api/hello', { method: 'POST' }).data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
 
     // https://github.com/nuxt/nuxt/issues/22753
-    expectTypeOf(useFetch('/error').error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
-    expectTypeOf(useFetch<any, string>('/error').error).toEqualTypeOf<Ref<string | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useFetch('/api/hello').error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useFetch<any, string>('/api/hello').error).toEqualTypeOf<Ref<string | DefaultAsyncDataErrorValue>>()
 
-    // TODO: https://github.com/nitrojs/nitro/issues/2758
-    // expectTypeOf(useLazyFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyFetch('/api/hey').data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyFetch('/api/hey', { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyFetch('/api/union').data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
-    // expectTypeOf(useLazyFetch('/api/union', { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
-    expectTypeOf(useLazyFetch('/api/other').data).toEqualTypeOf<Ref<unknown>>()
-    expectTypeOf(useLazyFetch<TestResponse>('/test').data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/hey').data).toEqualTypeOf<Ref<{ foo: string, baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/hey', { pick: ['baz'] }).data).toEqualTypeOf<Ref<{ baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/union').data).toEqualTypeOf<Ref<{ type: 'a', foo: string } | { type: 'b', baz: string } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/union', { pick: ['type'] }).data).toEqualTypeOf<Ref<{ type: 'a' } | { type: 'b' } | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch<TestResponse>('/api/hello').data).toEqualTypeOf<Ref<TestResponse | DefaultAsyncDataValue>>()
 
-    expectTypeOf(useLazyFetch('/error').error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
-    expectTypeOf(useLazyFetch<any, string>('/error').error).toEqualTypeOf<Ref<string | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useLazyFetch('/api/hello').error).toEqualTypeOf<Ref<NuxtError<unknown> | DefaultAsyncDataErrorValue>>()
+    expectTypeOf(useLazyFetch<any, string>('/api/hello').error).toEqualTypeOf<Ref<string | DefaultAsyncDataErrorValue>>()
   })
 
   it('works with useFetch and generic type', () => {
@@ -182,27 +282,24 @@ describe('API routes', () => {
     const state = reactive({ name: 'a' })
 
     for (const useFn of [useFetch, useLazyFetch]) {
-      useFn('/x', {
+      useFn('/api/hello', {
         method,
         baseURL: base,
         query: { q: search },
-        params: { q: search },
         headers: { 'x-test': search },
         body: state,
       })
-      useFn('/x', {
+      useFn('/api/hello', {
         method: computed(() => method.value),
         baseURL: computed(() => base.value),
         query: computed(() => ({ q: search.value })),
-        params: computed(() => ({ q: search.value })),
         headers: computed(() => ({ 'x-test': search.value })),
         body: computed(() => ({ ...state })),
       })
-      useFn('/x', {
+      useFn('/api/hello', {
         method: () => method.value,
         baseURL: () => base.value,
         query: () => ({ q: search.value }),
-        params: () => ({ q: search.value }),
         headers: () => ({ 'x-test': search.value }),
         body: () => ({ ...state }),
       })
@@ -215,6 +312,112 @@ describe('API routes', () => {
   })
 })
 
+describe('API route request shapes', () => {
+  type IsAny<T> = 0 extends 1 & T ? true : false
+  type OptionsFor<R extends string, M extends import('nuxt/app').AnyServerRouteMethod = 'get'> = import('nuxt/app').TypedFetchOptions<R, M>
+
+  type AugmentedBody = NonNullable<OptionsFor<'/api/augmented-request', 'post'>['body']>
+  type AugmentedQuery = NonNullable<OptionsFor<'/api/augmented-request', 'post'>['query']>
+  type AugmentedHeaders = NonNullable<OptionsFor<'/api/augmented-request', 'post'>['headers']>
+
+  it('types the body a route declares', () => {
+    expectTypeOf<IsAny<AugmentedBody>>().toEqualTypeOf<false>()
+    expectTypeOf<{ title: string }>().toExtend<AugmentedBody>()
+
+    $fetch('/api/augmented-request', { method: 'post', body: { title: 'a' } })
+    $fetch('/api/augmented-request', { method: 'POST', body: { title: 'a' } })
+
+    // @ts-expect-error `title` is not a number
+    $fetch('/api/augmented-request', { method: 'post', body: { title: 1 } })
+    // @ts-expect-error `title` is missing
+    $fetch('/api/augmented-request', { method: 'post', body: {} })
+    // @ts-expect-error a declared body cannot be sent as a raw string
+    $fetch('/api/augmented-request', { method: 'post', body: 'nope' })
+    // @ts-expect-error the route declares a body, so it cannot be omitted
+    $fetch('/api/augmented-request', { method: 'post' })
+  })
+
+  it('types the query and headers a route declares', () => {
+    expectTypeOf<IsAny<AugmentedQuery>>().toEqualTypeOf<false>()
+    expectTypeOf<IsAny<AugmentedHeaders>>().toEqualTypeOf<false>()
+
+    $fetch('/api/augmented-request', {
+      method: 'post',
+      body: { title: 'a' },
+      query: { page: '2' },
+      headers: { 'x-token': 'a', 'x-extra': 'b' },
+    })
+
+    // @ts-expect-error `page` is not a number
+    $fetch('/api/augmented-request', { method: 'post', body: { title: 'a' }, query: { page: 2 } })
+    // @ts-expect-error `x-token` is not a number
+    $fetch('/api/augmented-request', { method: 'post', body: { title: 'a' }, headers: { 'x-token': 2 } })
+  })
+
+  it('types the body a route declares through `useFetch`', () => {
+    const title = ref('a')
+
+    expectTypeOf(useFetch('/api/augmented-request', { method: 'post', body: { title: 'a' } }).data).toEqualTypeOf<Ref<{ created: true } | DefaultAsyncDataValue>>()
+    useFetch('/api/augmented-request', { method: 'post', body: ref({ title: 'a' }) })
+    useFetch('/api/augmented-request', { method: 'post', body: () => ({ title: 'a' }) })
+    useFetch('/api/augmented-request', { method: 'post', body: { title } })
+    useLazyFetch('/api/augmented-request', { method: 'post', body: { title: 'a' } })
+
+    // @ts-expect-error `title` is not a number
+    useFetch('/api/augmented-request', { method: 'post', body: { title: 1 } })
+    // @ts-expect-error `title` is not a number, even behind a getter
+    useFetch('/api/augmented-request', { method: 'post', body: () => ({ title: 1 }) })
+
+    // @ts-expect-error the route declares a body, so it cannot be omitted
+    useFetch('/api/augmented-request', { method: 'post' })
+    // @ts-expect-error the route declares a body, so it cannot be omitted
+    useLazyFetch('/api/augmented-request', { method: 'post' })
+  })
+
+  it('leaves a route as permissive as ofetch where any of its methods declares nothing', () => {
+    // the options are checked against every method the route registers, so one that declares no
+    // body is enough for the option to keep accepting anything
+    $fetch('/api/augmented-mixed', { method: 'post', body: { title: 'a' } })
+    // narrowed by the method the call passes: POST declares a body, so it is typed and required
+    // @ts-expect-error POST declares `{ title: string }`
+    $fetch('/api/augmented-mixed', { method: 'post', body: 'a raw string' })
+    // @ts-expect-error POST declares a body, so it cannot be omitted
+    $fetch('/api/augmented-mixed', { method: 'post' })
+    $fetch('/api/augmented-mixed', { method: 'post', body: { title: 'a' } })
+    // GET declares nothing, so it stays as permissive as ofetch
+    $fetch('/api/augmented-mixed', { body: 'a raw string' })
+  })
+
+  it('leaves routes that validate nothing as permissive as ofetch', () => {
+    $fetch('/api/hello', { body: { anything: true }, query: { page: 2 }, headers: { 'x-foo': 'bar' } })
+    $fetch('/api/hey', { method: 'post', body: 'a raw string' })
+    $fetch('/api/hey', { method: 'post', body: new FormData() })
+    $fetch('/api/hello', { method: 'PATCH', body: { anything: true } })
+    $fetch<TestResponse>('/api/hello', { method: 'post', body: { anything: true } })
+    useFetch('/api/hey', { method: 'post', body: { anything: true } })
+  })
+
+  it('types the body a validating handler declares', () => {
+    type ValidatedBody = NonNullable<OptionsFor<'/api/validated', 'post'>['body']>
+    expectTypeOf<IsAny<ValidatedBody>>().toEqualTypeOf<false>()
+    expectTypeOf<{ title: string, count: number }>().toExtend<ValidatedBody>()
+
+    $fetch('/api/validated', { method: 'post', body: { title: 'a', count: 1 } })
+    useFetch('/api/validated', { method: 'post', body: { title: 'a', count: 1 } })
+    // @ts-expect-error `count` is not a string
+    $fetch('/api/validated', { method: 'post', body: { title: 'a', count: 'one' } })
+    // @ts-expect-error the route declares a body, so it cannot be omitted
+    $fetch('/api/validated', { method: 'post' })
+    // @ts-expect-error the route declares a body, so it cannot be omitted
+    useFetch('/api/validated', { method: 'post' })
+
+    // `defineValidatedHandler` returns a handler whose type drops the query it validated and
+    // exposes validated headers only as a `Headers` instance, so neither can be read back from it.
+    // Enable once https://github.com/h3js/h3/pull/1538 ships.
+    $fetch('/api/validated', { method: 'post', body: { title: 'a', count: 1 }, query: { page: 2 }, headers: { 'x-anything': 'b' } })
+  })
+})
+
 describe('nitro compatible APIs', () => {
   it('useRuntimeConfig', () => {
     useRuntimeConfig()
@@ -223,8 +426,14 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    expectTypeOf(useRouter).toEqualTypeOf<typeof vueUseRouter>()
+    expectTypeOf(useRouter().push).toEqualTypeOf<ReturnType<typeof vueUseRouter>['push']>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
+  })
+})
+
+describe('layers', () => {
+  it('exposes shared declarations from local layers', () => {
+    expectTypeOf<BarLayerSharedType>().toEqualTypeOf<{ layer: 'bar' }>()
   })
 })
 
@@ -267,7 +476,7 @@ describe('middleware', () => {
     addRouteMiddleware('example', (to, from) => {
       expectTypeOf(to).toEqualTypeOf<RouteLocationNormalized>()
       expectTypeOf(from).toEqualTypeOf<RouteLocationNormalized>()
-      expectTypeOf(navigateTo).toEqualTypeOf<(to: RouteLocationRaw | null | undefined, options?: NavigateToOptions) => RouteLocationRaw | void | false | Promise<void | NavigationFailure | false>>()
+      expectTypeOf(navigateTo).toEqualTypeOf<(to: RouteLocationRaw | null | undefined, options?: NavigateToOptions) => void | false | Promise<void | NavigationFailure | false>>()
       navigateTo('/')
       abortNavigation()
       abortNavigation('error string')
@@ -275,6 +484,7 @@ describe('middleware', () => {
       // @ts-expect-error Must return error or string
       abortNavigation(true)
     }, { global: true })
+    expectTypeOf(addRouteMiddleware(() => {})).toEqualTypeOf<() => void>()
   })
   it('handles return types of validate', () => {
     definePageMeta({
@@ -307,6 +517,13 @@ describe('typed router integration', () => {
     router.push({ name: 'param' })
     // @ts-expect-error this is an invalid route
     router.push({ name: '/param' })
+  })
+
+  it('removes the methods that change the route table', () => {
+    const router = useRouter()
+    expectTypeOf(router.addRoute).toBeNever()
+    expectTypeOf(router.removeRoute).toBeNever()
+    expectTypeOf(router.clearRoutes).toBeNever()
   })
 
   it('correctly reads custom names typed in `definePageMeta`', () => {
@@ -424,6 +641,9 @@ describe('layouts', () => {
     setPageLayout('pascal-case')
     setPageLayout('override')
     setPageLayout('with-props', { aProp: 42 })
+    setPageLayout(false)
+    // @ts-expect-error No props when disabling the layout
+    setPageLayout(false, { aProp: 42 })
     // @ts-expect-error Invalid layout
     setPageLayout('invalid-layout')
     // @ts-expect-error Invalid layout props
@@ -475,6 +695,13 @@ describe('runtimeConfig', () => {
     expectTypeOf(injectedConfig.privateConfig).toEqualTypeOf<string>()
     expectTypeOf(injectedConfig.public.ids).toEqualTypeOf<(1 | 2 | 3)[]>()
     expectTypeOf(injectedConfig.unknown).toEqualTypeOf<unknown>()
+  })
+
+  it('reaches the payload and SSR context types', () => {
+    const payloadConfig = useNuxtApp().payload.config!
+    expectTypeOf(payloadConfig.public.ids).toEqualTypeOf<(1 | 2 | 3)[]>()
+    expectTypeOf(payloadConfig.public.testConfig).toEqualTypeOf<number>()
+    expectTypeOf<NonNullable<NuxtSSRContext['runtimeConfig']>['public']['ids']>().toEqualTypeOf<(1 | 2 | 3)[]>()
   })
 })
 
@@ -545,6 +772,33 @@ describe('components', () => {
     })
   })
 
+  it('only accepts serializable props on island components', () => {
+    interface Item { id: number, tags?: readonly string[] }
+    const Comp = defineComponent({
+      __typeProps: {} as {
+        item: Item
+        date?: Date
+        dates?: Date[]
+        onboarding?: Date
+        nested?: { at: Date }
+        format?: (value: number) => string
+      },
+    })
+    const IslandComp = Comp as unknown as IslandComponent<typeof Comp>
+    const tags: readonly string[] = ['a']
+    h(IslandComp, { item: { id: 1, tags } })
+    // @ts-expect-error array items are serialized too
+    h(IslandComp, { item: { id: 1 }, dates: [new Date()] })
+    // @ts-expect-error only `on` followed by an uppercase letter is an event listener
+    h(IslandComp, { item: { id: 1 }, onboarding: new Date() })
+    // @ts-expect-error a Date is sent as a string
+    h(IslandComp, { item: { id: 1 }, date: new Date() })
+    // @ts-expect-error nested values are serialized too
+    h(IslandComp, { item: { id: 1 }, nested: { at: new Date() } })
+    // @ts-expect-error functions are dropped
+    h(IslandComp, { item: { id: 1 }, format: (value: number) => String(value) })
+  })
+
   it('correctly includes event types with lazy components', () => {
     const Comp = defineComponent({
       __typeProps: {} as {
@@ -577,11 +831,11 @@ describe('components', () => {
     expectTypeOf(ServerComponent.slots).toEqualTypeOf<SlotsType<{ fallback: { error: unknown } }> | undefined>()
   })
 
-  it('types preloadComponents/prefetchComponents against global component names', () => {
-    expectTypeOf(preloadComponents).parameter(0).toEqualTypeOf<'GlobalComponent' | 'LazyGlobalComponent' | Array<'GlobalComponent' | 'LazyGlobalComponent'>>()
-    expectTypeOf(prefetchComponents).parameter(0).toEqualTypeOf<'GlobalComponent' | 'LazyGlobalComponent' | Array<'GlobalComponent' | 'LazyGlobalComponent'>>()
-    // @ts-expect-error not a global component
-    void preloadComponents('WithTypes')
+  it('suggests global component names to preloadComponents/prefetchComponents', () => {
+    type GlobalComponentName = 'GlobalComponent' | 'LazyGlobalComponent' | (string & {})
+    expectTypeOf(preloadComponents).parameter(0).toEqualTypeOf<GlobalComponentName | Array<GlobalComponentName>>()
+    expectTypeOf(prefetchComponents).parameter(0).toEqualTypeOf<GlobalComponentName | Array<GlobalComponentName>>()
+    void preloadComponents('RegisteredInAPlugin')
   })
 
   it('types NuxtIsland name against island component names', () => {
@@ -596,53 +850,206 @@ describe('composables', () => {
     expectTypeOf(useState('test', () => ref('hello'))).toEqualTypeOf<Ref<string>>()
     expectTypeOf(useState('test', () => 'hello')).toEqualTypeOf<Ref<string>>()
 
-    expectTypeOf(useCookie('test', { default: () => ref(500) })).toEqualTypeOf<Ref<number>>()
-    expectTypeOf(useCookie('test', { default: () => 500 })).toEqualTypeOf<Ref<number>>()
-    useCookie<number | null>('test').value = null
+    const csvSerializer: CookieSerializer<string[]> = {
+      encode: v => v.join(','),
+      decode: v => v ? v.split(',') : [],
+    }
+
+    expectTypeOf(useCookie('test', { default: () => ref('500') })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { default: () => '500' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => ref(500) })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { decode: Number })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(useCookie<number>('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: csvSerializer })).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(useCookie('test', { serializer: csvSerializer, default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    useCookie<string | null>('test').value = null
+
+    expectTypeOf(createUseCookie()('test')).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test')).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { serializer: 'string' })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })('test', { serializer: 'string', default: () => 'ok' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(createUseCookie({ serializer: csvSerializer })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ decode: v => v ? v.split(',') : [] })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test')).toEqualTypeOf<CookieRef<unknown>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test', { default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(createUseCookie<unknown>({ serializer: 'json' })('test', { readonly: true })).toEqualTypeOf<Readonly<CookieRef<unknown>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test')).toEqualTypeOf<Readonly<CookieRef<string | null | undefined>>>()
+    expectTypeOf(createUseCookie({ readonly: true })('test', { readonly: false })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+
+    expectTypeOf($cookie.get('test')).toEqualTypeOf<string | null | undefined>()
+    expectTypeOf($cookie.get('test', { default: () => '500' })).toEqualTypeOf<string>()
+    expectTypeOf($cookie.get('test', { decode: Number, default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.get('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<{ a: number }>()
+    expectTypeOf($cookie.get('test', { serializer: 'json' })).toEqualTypeOf<any>()
+    expectTypeOf($cookie.get<number>('test', { serializer: 'json' })).toEqualTypeOf<number | undefined>()
+    expectTypeOf($cookie.get('test', { serializer: csvSerializer })).toEqualTypeOf<string[] | undefined>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test')).toEqualTypeOf<any>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test', { serializer: 'string' })).toEqualTypeOf<string | null | undefined>()
+    const listCookie = $cookie.create({ serializer: csvSerializer })
+    expectTypeOf(listCookie.get('test')).toEqualTypeOf<string[] | undefined>()
+    expectTypeOf(listCookie.getAll()).toEqualTypeOf<Record<string, string[] | undefined>>()
+    expectTypeOf(listCookie.create({ maxAge: 60 }).get('test')).toEqualTypeOf<string[] | undefined>()
+    // @ts-expect-error decodes to string[]
+    listCookie.get<number>('test')
+    listCookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string[] | undefined>())
+    $cookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string[] | undefined>(), { serializer: csvSerializer })
+    expectTypeOf($cookie.onChange('test', () => {})).toEqualTypeOf<() => void>()
+    listCookie.set('test', ['a'])
+    listCookie.set('test', null)
+    // @ts-expect-error not a string[]
+    listCookie.set('test', 1)
+    // @ts-expect-error not a string
+    $cookie.set('test', 1)
+    // @ts-expect-error not a string without encode
+    $cookie.set<number>('test', 1)
+    $cookie.set('test', 1, { encode: String })
+    $cookie.set('test', { a: 1 }, { serializer: 'json' })
+    $cookie.set('test', ['a'], { serializer: csvSerializer })
+    // @ts-expect-error not a string[] for csvSerializer
+    $cookie.set('test', 1, { serializer: csvSerializer })
+    const typedCookie = $cookie.create<unknown>({ serializer: 'json' })
+    expectTypeOf(typedCookie.get('test')).toEqualTypeOf<unknown>()
+
+    const $prefs = $cookie.create({ maxAge: 60, expires: () => new Date() })
+    const $jsonCookie = $cookie.create({ serializer: 'json' })
+    expectTypeOf(useCookie('test', { $cookie })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, default: () => 'light' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(useCookie<'light' | 'dark'>('test', { $cookie: $prefs })).toEqualTypeOf<CookieRef<'light' | 'dark' | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $prefs, encode: (v: number) => String(v), decode: v => Number(v), default: () => 0 })).toEqualTypeOf<CookieRef<number>>()
+    expectTypeOf(useCookie('test', { $cookie: $jsonCookie, default: () => ({ score: -1 }) })).toEqualTypeOf<CookieRef<{ score: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $jsonCookie, serializer: 'string' })).toEqualTypeOf<CookieRef<string | null | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie })).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+    expectTypeOf(useCookie('test', { $cookie: typedCookie })).toEqualTypeOf<CookieRef<unknown>>()
+    expectTypeOf(useCookie('test', { $cookie: listCookie, readonly: true })).toEqualTypeOf<Readonly<CookieRef<string[] | undefined>>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test')).toEqualTypeOf<CookieRef<string[] | undefined>>()
+    expectTypeOf(createUseCookie({ $cookie: listCookie })('test', { default: () => ['a'] })).toEqualTypeOf<CookieRef<string[]>>()
+
+    const stringCookieOpts: CookieOptions<string> = {}
+    const stringUseCookieOpts: UseCookieOptions<string> = {}
+    expectTypeOf($cookie.get('test', stringCookieOpts)).toEqualTypeOf<string | undefined>()
+    expectTypeOf($cookie.getAll(stringCookieOpts)).toEqualTypeOf<Record<string, string | undefined>>()
+    $cookie.set('test', 'val', stringCookieOpts)
+    $cookie.onChange('test', value => expectTypeOf(value).toEqualTypeOf<string | undefined>(), stringCookieOpts)
+    expectTypeOf($cookie.create(stringCookieOpts).get('test')).toEqualTypeOf<string | undefined>()
+    expectTypeOf(useCookie('test', stringUseCookieOpts)).toEqualTypeOf<CookieRef<string | undefined>>()
+    expectTypeOf(createUseCookie(stringUseCookieOpts)('test')).toEqualTypeOf<CookieRef<string | undefined>>()
 
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => ref(500) }).data).toEqualTypeOf<Ref<number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve(500), { default: () => 500 }).data).toEqualTypeOf<Ref<number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve('500'), { default: () => ref(500) }).data).toEqualTypeOf<Ref<string | number>>()
     expectTypeOf(useAsyncData('test', () => Promise.resolve('500'), { default: () => 500 }).data).toEqualTypeOf<Ref<string | number>>()
 
-    expectTypeOf(useFetch('/test', { default: () => ref(500) }).data).toEqualTypeOf<Ref<unknown>>()
-    expectTypeOf(useFetch('/test', { default: () => 500 }).data).toEqualTypeOf<Ref<unknown>>()
+    expectTypeOf(useFetch('/api/hello', { default: () => ref(500) }).data).toEqualTypeOf<Ref<string | number>>()
+    expectTypeOf(useFetch('/api/hello', { default: () => 500 }).data).toEqualTypeOf<Ref<string | number>>()
+  })
+
+  it('only allows non-string cookie values with a matching decoder', () => {
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => ref(500) })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test')
+    // @ts-expect-error read back as a string
+    useCookie<{ a: number }>('test', { default: () => ({ a: 1 }) })
+    // @ts-expect-error read back as a string
+    useCookie('test', { default: () => 500, readonly: true })
+    // @ts-expect-error read back as a string
+    useCookie('test', { encode: (value: number) => String(value), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie('test', { $cookie: $cookie.create({ maxAge: 60 }), default: () => 500 })
+    // @ts-expect-error read back as a string
+    useCookie<number>('test', { $cookie: $cookie.create({ maxAge: 60 }) })
+
+    // @ts-expect-error explicit string serializer rejects number default
+    useCookie('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error explicit string serializer rejects number generic
+    useCookie<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a json composable back to string rejects number default
+    createUseCookie({ serializer: 'json' })('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error opting a json composable back to string rejects number generic
+    createUseCookie({ serializer: 'json' })<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a json $cookie back to string rejects number default
+    $cookie.create({ serializer: 'json' }).get('test', { serializer: 'string', default: () => 500 })
+    // @ts-expect-error opting a json $cookie back to string rejects number write
+    $cookie.create({ serializer: 'json' }).set('test', 500, { serializer: 'string' })
+    const numericCookie = $cookie.create({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number read
+    numericCookie.get<number>('test', { serializer: 'string' })
+    // @ts-expect-error opting a numeric $cookie back to string rejects number write
+    numericCookie.set('test', 42, { serializer: 'string' })
+    const useNumericCookie = createUseCookie({ decode: Number, encode: String })
+    // @ts-expect-error opting a numeric composable back to string rejects number generic
+    useNumericCookie<number>('test', { serializer: 'string' })
+
+    expectTypeOf(useCookie<'a' | 'b'>('test')).toEqualTypeOf<CookieRef<'a' | 'b' | undefined>>()
+    expectTypeOf(useCookie('test', { default: () => '500', readonly: true })).toEqualTypeOf<Readonly<CookieRef<string>>>()
+    expectTypeOf(useCookie('test', { decode: Number, default: () => 500, readonly: true })).toEqualTypeOf<Readonly<CookieRef<number>>>()
+    expectTypeOf(useCookie<number>('test', { serializer: 'json' })).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(useCookie<{ a: number }>('test', { serializer: 'json', default: () => ({ a: 1 }) })).toEqualTypeOf<CookieRef<{ a: number }>>()
+    expectTypeOf(useCookie('test', { $cookie: $cookie.create({ decode: Number }), default: () => 500 })).toEqualTypeOf<CookieRef<number>>()
+
+    // @ts-expect-error read back as a string
+    createUseCookie()('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    createUseCookie({ maxAge: 60 })<number>('test')
+    expectTypeOf(createUseCookie({ decode: Number })('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+    expectTypeOf(createUseCookie({ serializer: 'json' })<number>('test')).toEqualTypeOf<CookieRef<number | undefined>>()
+
+    // @ts-expect-error read back as a string
+    $cookie.get('test', { default: () => 500 })
+    // @ts-expect-error read back as a string
+    $cookie.get<number>('test')
+    // @ts-expect-error read back as a string
+    $cookie.create({ maxAge: 60 }).get('test', { default: () => 500 })
+    expectTypeOf($cookie.create({ decode: Number }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+    expectTypeOf($cookie.create({ serializer: 'json' }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
   })
 
   it('enforces readonly cookies', () => {
     // @ts-expect-error readonly cookie
     useCookie('test', { readonly: true }).value = 'thing'
+    // @ts-expect-error readonly cookie from factory
+    createUseCookie({ readonly: true })('test').value = 'thing'
   })
 
   it('correct types when using ResT type-assertion with default function', () => {
     // @ts-expect-error default type should match generic type
-    useFetch<string>('/test', { default: () => 0 })
+    useFetch<string>('/api/hello', { default: () => 0 })
     // @ts-expect-error default type should match generic type
-    useLazyFetch<string>('/test', { default: () => 0 })
+    useLazyFetch<string>('/api/hello', { default: () => 0 })
     // @ts-expect-error default type should match generic type
-    useAsyncData<string>(() => $fetch('/test'), { default: () => 0 })
+    useAsyncData<string>(() => $fetch('/api/hello'), { default: () => 0 })
     // @ts-expect-error default type should match generic type
-    useLazyAsyncData<string>(() => $fetch('/test'), { default: () => 0 })
+    useLazyAsyncData<string>(() => $fetch('/api/hello'), { default: () => 0 })
 
-    expectTypeOf(useFetch<string>('/test', { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useLazyFetch<string>('/test', { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useAsyncData<string>(() => $fetch('/test'), { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/test'), { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useFetch<string>('/api/hello', { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useLazyFetch<string>('/api/hello', { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useAsyncData<string>(() => $fetch('/api/hello'), { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/api/hello'), { default: () => 'test' }).data).toEqualTypeOf<Ref<string>>()
 
     // transform must match the explicit generic because of typescript limitations microsoft/TypeScript#14400
-    expectTypeOf(useFetch<string>('/test', { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useLazyFetch<string>('/test', { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useAsyncData<string>(() => $fetch('/test'), { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
-    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/test'), { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useFetch<string>('/api/hello', { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyFetch<string>('/api/hello', { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useAsyncData<string>(() => $fetch('/api/hello'), { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/api/hello'), { transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
 
-    expectTypeOf(useFetch<string>('/test', { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useLazyFetch<string>('/test', { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useAsyncData<string>(() => $fetch('/test'), { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
-    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/test'), { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useFetch<string>('/api/hello', { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useLazyFetch<string>('/api/hello', { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useAsyncData<string>(() => $fetch('/api/hello'), { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
+    expectTypeOf(useLazyAsyncData<string>(() => $fetch('/api/hello'), { default: () => 'test', transform: () => 'transformed' }).data).toEqualTypeOf<Ref<string>>()
   })
 
   it('supports asynchronous transform', () => {
-    const { data } = useAsyncData('test', () => $fetch('/test') as Promise<{ foo: 'bar' }>, {
+    const { data } = useAsyncData('test', () => $fetch<{ foo: 'bar' }>('/api/hello'), {
       async transform (data) {
         await Promise.resolve()
         return data.foo
@@ -656,7 +1063,7 @@ describe('composables', () => {
     const dynamicStringUrl = 'https://example.com/api'
     expectTypeOf(useFetch(dynamicStringUrl).data).toEqualTypeOf<Ref<unknown>>()
 
-    // TODO: https://github.com/nitrojs/nitro/issues/2758
+    // TODO: as above, blocked on handler return types resolving in this program
     // request param should infer string literal type / show auto-complete hint base on server routes, ex: '/api/hello'
     // expectTypeOf(useFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
     // expectTypeOf(useLazyFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
@@ -695,7 +1102,7 @@ describe('composables', () => {
     expectTypeOf(useAsyncData('test', () => Promise.resolve({ foo: { bar: 500 } }), { default: () => ({ bar: 500 }), transform: v => v.foo }).data).toEqualTypeOf<Ref<{ bar: number } | { bar: number }>>()
     expectTypeOf(useLazyAsyncData('test', () => Promise.resolve({ foo: { bar: 500 } }), { default: () => ({ bar: 500 }), transform: v => v.foo }))
       .toEqualTypeOf(useLazyAsyncData(() => Promise.resolve({ foo: { bar: 500 } }), { default: () => ({ bar: 500 }), transform: v => v.foo }))
-      // TODO: https://github.com/nitrojs/nitro/issues/2758
+      // TODO: as above, blocked on handler return types resolving in this program
     // expectTypeOf(useFetch('/api/hey', { default: () => 1, transform: v => v.foo }).data).toEqualTypeOf<Ref<string | number>>()
     // expectTypeOf(useLazyFetch('/api/hey', { default: () => 'bar', transform: v => v.foo }).data).toEqualTypeOf<Ref<string>>()
   })
@@ -709,6 +1116,12 @@ describe('composables', () => {
     })
     const { test } = useRequestHeaders(['test'])
     expectTypeOf(test).toEqualTypeOf<string | undefined>()
+  })
+
+  it('returns the prehydrate id from onPrehydrate', () => {
+    expectTypeOf(onPrehydrate((el) => { console.log(el) })).toEqualTypeOf<string | undefined>()
+    // @ts-expect-error string callbacks are not part of the public API
+    onPrehydrate('(()=>{})', 'key')
   })
 
   it('allows passing reactive values in useFetch', () => {
@@ -825,6 +1238,50 @@ describe('composables', () => {
     expectTypeOf(r4.data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
   })
 
+  it('resolves a client against the route set it declares', () => {
+    interface Pet { id: number, name: string }
+
+    /** The shape a generator would emit for a third-party API - here written by hand. */
+    interface PetStore {
+      '/pets': {
+        [Endpoint]: {
+          GET: { response: Pet[], query: { limit?: number } }
+          POST: { response: Pet, body: { name: string } }
+        }
+        [DynamicParam]: {
+          [Endpoint]: { GET: { response: Pet } }
+        }
+      }
+    }
+
+    const useApi = createUseFetch({ baseURL: 'https://api.example.com', routes: {} as PetStore })
+
+    // the declared paths are the ones the API documents, matched as written: the base is transport
+    expectTypeOf(useApi('/pets').data).toEqualTypeOf<Ref<Pet[] | DefaultAsyncDataValue>>()
+    expectTypeOf(useApi('/pets/42').data).toEqualTypeOf<Ref<Pet | DefaultAsyncDataValue>>()
+    expectTypeOf(useApi('/pets', { method: 'post', body: { name: 'Rex' } }).data).toEqualTypeOf<Ref<Pet | DefaultAsyncDataValue>>()
+    expectTypeOf(useApi('/pets', { query: { limit: 2 } }).data).toEqualTypeOf<Ref<Pet[] | DefaultAsyncDataValue>>()
+    expectTypeOf(useApi('/pets', { transform: pets => pets.length }).data).toEqualTypeOf<Ref<number | DefaultAsyncDataValue>>()
+
+    // @ts-expect-error no GET route matches '/pats'
+    useApi('/pats')
+    // @ts-expect-error the app's own routes are not this client's
+    useApi('/api/hello')
+    // @ts-expect-error no PUT route matches '/pets'
+    useApi('/pets', { method: 'put' })
+    // @ts-expect-error the declared route validates a body, so it cannot be omitted
+    useApi('/pets', { method: 'post' })
+    // @ts-expect-error `name` is not a number
+    useApi('/pets', { method: 'post', body: { name: 42 } })
+
+    // a path built at runtime resolves to `unknown`, as it does against the app's own routes
+    const runtime: string = '/pets'
+    expectTypeOf(useApi(runtime).data).toEqualTypeOf<Ref<unknown>>()
+
+    // and the app's own composable is unaffected by a client declaring its own set
+    expectTypeOf(useFetch('/api/hello').data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+  })
+
   it('propagates factory `default` / `pick` types through createUseAsyncData / createUseFetch (#35128)', () => {
     interface Foo { a: number, b: string }
 
@@ -861,6 +1318,159 @@ describe('composables', () => {
     const f2 = useFetchBoth<Foo>('/api/foo')
     expectTypeOf(f2.data.value).toEqualTypeOf<{ count: number }>()
   })
+
+  it('types addon options and extensions on created composables', () => {
+    const tenant = defineUseFetchAddon({
+      setup: (options: UseFetchAddonOptions<{ tenant?: string }>) => {
+        options.tenant ??= 'default'
+        return asyncData => ({ isSuccess: computed(() => asyncData.status.value === 'success') })
+      },
+      key: options => options.tenant,
+    })
+    const retries = defineUseFetchAddon({
+      setup: (options: UseFetchAddonOptions<{ retries?: number }>) => {
+        options.middleware.push(next => next())
+        return () => ({ attempts: ref(0) })
+      },
+    })
+
+    const useApi = createUseFetch({ addons: [tenant, retries] })
+    const r1 = useApi('/api/hello', { tenant: 'a', retries: 2 })
+    expectTypeOf(r1.data).toEqualTypeOf<Ref<string | DefaultAsyncDataValue>>()
+    expectTypeOf(r1.isSuccess).toEqualTypeOf<ComputedRef<boolean>>()
+    expectTypeOf(r1.attempts).toEqualTypeOf<Ref<number>>()
+    // @ts-expect-error `tenant` is a string
+    useApi('/api/hello', { tenant: 1 })
+    // @ts-expect-error not an option any addon declares
+    useApi('/api/hello', { unknownOption: true })
+
+    const { isSuccess } = useApi('/api/hello')
+    expectTypeOf(isSuccess).toEqualTypeOf<ComputedRef<boolean>>()
+    expectTypeOf(useApi('/api/hello').then(r => r.isSuccess)).toEqualTypeOf<Promise<ComputedRef<boolean>>>()
+
+    const useBare = createUseFetch({})
+    expectTypeOf(useBare).toEqualTypeOf<UseFetch<any, KeysOf<any>>>()
+    // @ts-expect-error `tenant` is not declared for this composable
+    useBare('/api/hello', { tenant: 'a' })
+    // @ts-expect-error nor is the extension present
+    void useBare('/api/hello').isSuccess
+
+    interface Pet { id: number, name: string }
+    interface PetStore {
+      '/pets': { [Endpoint]: { GET: { response: Pet[] } } }
+    }
+    const usePetStore = createUseFetch({ routes: {} as PetStore, addons: [tenant] })
+    expectTypeOf(usePetStore).toEqualTypeOf<DeclaredUseFetch<PetStore, unknown, KeysOf<unknown>, undefined, { tenant?: string }, MergedAddonsExtensions<[typeof tenant]>>>()
+    const p1 = usePetStore('/pets', { tenant: 'a' })
+    expectTypeOf(p1.data).toEqualTypeOf<Ref<Pet[] | DefaultAsyncDataValue>>()
+    expectTypeOf(p1.isSuccess).toEqualTypeOf<ComputedRef<boolean>>()
+    // @ts-expect-error `tenant` is a string
+    usePetStore('/pets', { tenant: 1 })
+    // @ts-expect-error no GET route matches '/pats'
+    usePetStore('/pats', { tenant: 'a' })
+
+    const polling = defineUseAsyncDataAddon({
+      setup: (options: UseAsyncDataAddonOptions<{ pollEvery?: number }>) => {
+        options.middleware.push(next => next())
+        return () => ({ polling: ref(Boolean(options.pollEvery)) })
+      },
+    })
+    const usePolled = createUseAsyncData({ addons: [polling] })
+    expectTypeOf(usePolled).toEqualTypeOf<UseAsyncData<unknown, unknown, KeysOf<unknown>, undefined, { pollEvery?: number }, MergedAddonsExtensions<[typeof polling]>>>()
+    const a1 = usePolled('k', () => Promise.resolve(1), { pollEvery: 1000 })
+    expectTypeOf(a1.data.value).toEqualTypeOf<number | DefaultAsyncDataValue>()
+    expectTypeOf(a1.polling).toEqualTypeOf<Ref<boolean>>()
+    expectTypeOf(a1).toEqualTypeOf<AsyncDataWithExtensions<number | DefaultAsyncDataValue, NuxtError | DefaultAsyncDataErrorValue, { polling: Ref<boolean> }>>()
+    expectTypeOf<AugmentedAsyncData<number, NuxtError, MergedAddonsExtensions<[typeof polling]>>>().toEqualTypeOf<AsyncDataWithExtensions<number, NuxtError, { polling: Ref<boolean> }>>()
+    // @ts-expect-error `pollEvery` is a number
+    usePolled('k', () => Promise.resolve(1), { pollEvery: '1s' })
+
+    const optionsOnlyFetch = defineUseFetchAddon({
+      setup: (options: UseFetchAddonOptions<{ enabled?: boolean }>) => { options.middleware.push(next => next()) },
+    })
+    const optionsOnlyAsyncData = defineUseAsyncDataAddon({
+      setup: (options: UseAsyncDataAddonOptions<{ enabled?: boolean }>) => { options.middleware.push(next => next()) },
+    })
+    type Plain = AsyncData<string | DefaultAsyncDataValue, NuxtError | DefaultAsyncDataErrorValue>
+    expectTypeOf(createUseFetch({ addons: [optionsOnlyFetch] })('/api/hello')).toEqualTypeOf<Plain>()
+    expectTypeOf(createUseAsyncData({ addons: [optionsOnlyAsyncData] })(() => Promise.resolve('hello'))).toEqualTypeOf<Plain>()
+  })
+
+  it('keeps the options and extensions of each addon on composables created with `createUseAsyncData`', () => {
+    const withExtension = defineUseAsyncDataAddon({
+      setup: () => () => ({ extension: 'extension' }),
+    })
+    const withOption = defineUseAsyncDataAddon({
+      setup: (options: UseAsyncDataAddonOptions<{ custom?: string }>) => { options.middleware.push(next => next()) },
+    })
+    const withNeither = defineUseAsyncDataAddon({
+      setup: () => {},
+    })
+    const handler = () => Promise.resolve('hello')
+
+    const useExtensionAndNeither = createUseAsyncData({ addons: [withExtension, withNeither] })
+    expectTypeOf(useExtensionAndNeither('k', handler).extension).toEqualTypeOf<string>()
+    expectTypeOf(useExtensionAndNeither('k', handler).then(r => r.extension)).toEqualTypeOf<Promise<string>>()
+    // @ts-expect-error `custom` is not declared for this composable
+    useExtensionAndNeither('k', handler, { custom: 'a' })
+
+    const useOptionAndNeither = createUseAsyncData({ addons: [withOption, withNeither] })
+    useOptionAndNeither('k', handler, { custom: 'a' })
+    // @ts-expect-error `custom` is a string
+    useOptionAndNeither('k', handler, { custom: 1 })
+    // @ts-expect-error not an option any addon declares
+    useOptionAndNeither('k', handler, { unknownOption: true })
+    // @ts-expect-error nor is the extension present
+    void useOptionAndNeither('k', handler).extension
+
+    const useExtensionAndOption = createUseAsyncData({ addons: [withExtension, withOption] })
+    expectTypeOf(useExtensionAndOption).toEqualTypeOf<UseAsyncData<unknown, unknown, KeysOf<unknown>, undefined, { custom?: string }, MergedAddonsExtensions<[typeof withExtension]>>>()
+    expectTypeOf(useExtensionAndOption('k', handler, { custom: 'a' }).extension).toEqualTypeOf<string>()
+    expectTypeOf(useExtensionAndOption('k', handler, { custom: 'a' }).then(r => r.extension)).toEqualTypeOf<Promise<string>>()
+
+    const useNeitherFirst = createUseAsyncData({ addons: [withNeither, withOption, withExtension] })
+    expectTypeOf(useNeitherFirst).toEqualTypeOf<typeof useExtensionAndOption>()
+
+    type Plain = AsyncData<string | DefaultAsyncDataValue, NuxtError | DefaultAsyncDataErrorValue>
+    expectTypeOf(createUseAsyncData({ addons: [withOption, withNeither] })(handler)).toEqualTypeOf<Plain>()
+  })
+
+  it('keeps the options and extensions of each addon on composables created with `createUseFetch`', () => {
+    const withExtension = defineUseFetchAddon({
+      setup: () => () => ({ extension: 'extension' }),
+    })
+    const withOption = defineUseFetchAddon({
+      setup: (options: UseFetchAddonOptions<{ custom?: string }>) => { options.middleware.push(next => next()) },
+    })
+    const withNeither = defineUseFetchAddon({
+      setup: () => {},
+    })
+
+    const useExtensionAndNeither = createUseFetch({ addons: [withExtension, withNeither] })
+    expectTypeOf(useExtensionAndNeither('/api/hello').extension).toEqualTypeOf<string>()
+    expectTypeOf(useExtensionAndNeither('/api/hello').then(r => r.extension)).toEqualTypeOf<Promise<string>>()
+    // @ts-expect-error `custom` is not declared for this composable
+    useExtensionAndNeither('/api/hello', { custom: 'a' })
+
+    const useOptionAndNeither = createUseFetch({ addons: [withOption, withNeither] })
+    useOptionAndNeither('/api/hello', { custom: 'a' })
+    // @ts-expect-error `custom` is a string
+    useOptionAndNeither('/api/hello', { custom: 1 })
+    // @ts-expect-error not an option any addon declares
+    useOptionAndNeither('/api/hello', { unknownOption: true })
+    // @ts-expect-error nor is the extension present
+    void useOptionAndNeither('/api/hello').extension
+
+    const useExtensionAndOption = createUseFetch({ addons: [withExtension, withOption] })
+    expectTypeOf(useExtensionAndOption('/api/hello', { custom: 'a' }).extension).toEqualTypeOf<string>()
+    expectTypeOf(useExtensionAndOption('/api/hello', { custom: 'a' }).then(r => r.extension)).toEqualTypeOf<Promise<string>>()
+
+    const useNeitherFirst = createUseFetch({ addons: [withNeither, withOption, withExtension] })
+    expectTypeOf(useNeitherFirst).toEqualTypeOf<typeof useExtensionAndOption>()
+
+    type Plain = AsyncData<string | DefaultAsyncDataValue, NuxtError | DefaultAsyncDataErrorValue>
+    expectTypeOf(createUseFetch({ addons: [withOption, withNeither] })('/api/hello')).toEqualTypeOf<Plain>()
+  })
 })
 
 describe('app config', () => {
@@ -874,12 +1484,47 @@ describe('app config', () => {
         val: number
       }
       userConfig: 123 | 456
-      someThing?: {
-        value?: string | false
+      someThing: {
+        value: string | false
+      }
+      theme: {
+        primary: string
+        dark: boolean
+      }
+      hookAugmentingModule?: { enabled: boolean }
+      themed: {
+        colors: { primary: string, neutral: string }
+        slots: { root: string, body: string }
+        variants: string[]
+        format: (value: string) => string
       }
       [key: string]: unknown
     }
     expectTypeOf<AppConfig>().toEqualTypeOf<ExpectedMergedAppConfig>()
+  })
+  it('does not recurse into function and array values', () => {
+    expectTypeOf<AppConfig['themed']['format']>().toEqualTypeOf<(value: string) => string>()
+    expectTypeOf<AppConfig['themed']['variants']>().toEqualTypeOf<string[]>()
+  })
+  it('accepts partial overrides of module-provided app config', () => {
+    expectTypeOf<AppConfigInput['themed']>().toEqualTypeOf<{
+      colors?: { primary?: string, neutral?: string }
+      slots?: { root?: string, body?: string }
+      variants?: string[]
+      format?: (value: string) => string
+    } | undefined>()
+  })
+  it('types `app.config` values declared with a schema', () => {
+    expectTypeOf<AppConfigInput['userConfig']>().toEqualTypeOf<123 | 456 | undefined>()
+    expectTypeOf<AppConfigInput['theme']>().toEqualTypeOf<{ primary?: string, dark?: boolean } | undefined>()
+    defineAppConfig({ theme: { dark: true } })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ userConfig: 789 })
+    // @ts-expect-error not allowed by the schema
+    defineAppConfig({ theme: { dark: 'yes' } })
+  })
+  it('resolves the same input type through `nuxt/schema` and `@nuxt/schema`', () => {
+    expectTypeOf<AppConfigInputFromNuxt['themed']>().toEqualTypeOf<AppConfigInput['themed']>()
   })
 })
 
@@ -971,5 +1616,31 @@ describe('error typing', () => {
     const error = useError()
     expectTypeOf(error.value?.fatal).toEqualTypeOf<boolean | undefined>()
     expectTypeOf(error.value?.__nuxt_error).toEqualTypeOf<true | undefined>()
+  })
+
+  it('stays structurally compatible with the error h3 reads during SSR', () => {
+    expectTypeOf<NuxtError>().toExtend<HTTPError>()
+  })
+})
+
+describe('request event typing', () => {
+  it('resolves the event to the one contributed by `@nuxt/nitro-server`', () => {
+    expectTypeOf(useRequestEvent()).toEqualTypeOf<H3Event | undefined>()
+    expectTypeOf<NuxtSSRContext['event']>().toEqualTypeOf<H3Event>()
+    expectTypeOf<NuxtRequestEvent>().toEqualTypeOf<H3Event>()
+  })
+})
+
+describe('route rules typing', () => {
+  it('resolves the rules contributed by `@nuxt/nitro-server`', () => {
+    const rules = getRouteRules(useRequestEvent()!)
+    expectTypeOf(rules.redirect).toEqualTypeOf<string | undefined>()
+    expectTypeOf(rules.prerender).toEqualTypeOf<boolean | undefined>()
+    expectTypeOf(rules.appMiddleware).toEqualTypeOf<Record<string, boolean> | undefined>()
+    expectTypeOf(rules.payload).toEqualTypeOf<boolean | undefined>()
+    expectTypeOf(rules.appLayout).toEqualTypeOf<LayoutKey | false | undefined>()
+    // rules the app layer does not describe are read through the index signature
+    expectTypeOf(rules.swr).toBeUnknown()
+    expectTypeOf(rules.headers).toBeUnknown()
   })
 })

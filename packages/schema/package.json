@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/schema",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -11,32 +11,34 @@
   "license": "MIT",
   "type": "module",
   "types": "./src/index.ts",
+  "typesVersions": {
+    "*": {
+      "internal": [
+        "./dist/internal.d.mts"
+      ]
+    }
+  },
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
     "./builder-env": "./src/builder-env.ts",
+    "./internal": "./src/internal.ts",
     "./package.json": "./package.json"
   },
   "files": [
     "dist",
-    "schema",
-    "builder-env.d.ts",
-    "env.d.ts"
+    "builder-env.d.ts"
   ],
   "scripts": {
-    "prepack": "tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "prepack": "node ../../scripts/prepack.ts && tsdown",
+    "build": "tsdown"
   },
   "dependencies": {
-    "@vue/shared": "catalog:build",
-    "defu": "catalog:build",
-    "nostics": "catalog:build",
-    "pathe": "catalog:build",
-    "pkg-types": "catalog:build",
-    "std-env": "catalog:build"
+    "pkg-types": "catalog:build"
   },
   "devDependencies": {
+    "@rsbuild/core": "catalog:webpack",
+    "@rsbuild/plugin-vue": "catalog:vue",
     "@types/pug": "catalog:dev",
     "@types/webpack-bundle-analyzer": "catalog:dev",
     "@types/webpack-hot-middleware": "catalog:dev",
@@ -62,7 +64,6 @@
     "tsdown": "catalog:dev",
     "unctx": "catalog:build",
     "unimport": "catalog:build",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev",
     "vue": "catalog:app-runtime",
@@ -79,6 +80,7 @@
     "exports": {
       ".": "./dist/index.mjs",
       "./builder-env": "./dist/builder-env.mjs",
+      "./internal": "./dist/internal.mjs",
       "./package.json": "./package.json"
     },
     "types": "./dist/index.d.mts"

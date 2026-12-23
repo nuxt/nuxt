@@ -1,12 +1,64 @@
 import { Transition, createStaticVNode, h } from 'vue'
-import type { RendererNode, TransitionProps, VNode } from 'vue'
+import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
-// eslint-disable-next-line
-import { isString, isPromise, isArray, isObject } from '@vue/shared'
 import type { RouteLocationNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
-import { MAX_VFOR_LENGTH } from './vfor'
+import { toArray } from '../utils'
+import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
+import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
+import { VUE_SCOPE_ID_RE } from './island-shared'
+
+// Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
+const ISLAND_SCOPE_ID_RE = /^<[a-z][\w:-]*/i
+
+/**
+ * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
+ * A root comment, such as a fragment or a marker, is left untouched as it has no tag.
+ */
+export function withIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId) { return html }
+  if (!VUE_SCOPE_ID_RE.test(scopeId)) {
+    if (import.meta.dev) {
+      renderDiagnostics.NUXT_E4019({ scopeId })
+    }
+    return html
+  }
+  if (!html.startsWith('<') || html.startsWith('<!--')) { return html }
+  return html.replace(ISLAND_SCOPE_ID_RE, full => full + ' ' + scopeId)
+}
+
+/**
+ * Remove a parent's scope id from an island's root opening tag before caching the HTML across instances.
+ */
+const HTML_ATTR_RE = /(\s+)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g
+
+export function stripIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId || !VUE_SCOPE_ID_RE.test(scopeId) || !html.startsWith('<') || html.startsWith('<!--')) {
+    return html
+  }
+  const tagEnd = openTagEnd(html)
+  if (tagEnd === -1) { return html }
+  const openTag = html.slice(0, tagEnd + 1)
+  const stripped = openTag.replace(HTML_ATTR_RE, (attribute, _space, name: string) => name === scopeId ? '' : attribute)
+  return stripped === openTag ? html : stripped + html.slice(tagEnd + 1)
+}
+
+// The `>` closing the opening tag, skipping any inside a quoted attribute value.
+function openTagEnd (html: string): number {
+  let quote: string | undefined
+  for (let i = 1; i < html.length; i++) {
+    const char = html[i]
+    if (quote) {
+      if (char === quote) { quote = undefined }
+    } else if (char === '"' || char === '\'') {
+      quote = char
+    } else if (char === '>') {
+      return i
+    }
+  }
+  return -1
+}
 
 /**
  * Internal utility
@@ -16,17 +68,9 @@ export const _wrapInTransition = (props: any, children: any): { default: () => V
   return { default: () => import.meta.client && props ? h(Transition, props === true ? {} : props, children) : children.default?.() }
 }
 
-const ROUTE_KEY_PARENTHESES_RE = /(:\w+)\([^)]+\)/g
-const ROUTE_KEY_SYMBOLS_RE = /(:\w+)[?+*]/g
-const ROUTE_KEY_NORMAL_RE = /:\w+/g
-// TODO: consider refactoring into single utility
-// See https://github.com/nuxt/nuxt/blob/main/packages/nuxt/src/pages/runtime/utils.ts#L8-L19
-function generateRouteKey (route: RouteLocationNormalized) {
-  const source = route?.meta.key ?? route.path
-    .replace(ROUTE_KEY_PARENTHESES_RE, '$1')
-    .replace(ROUTE_KEY_SYMBOLS_RE, '$1')
-    .replace(ROUTE_KEY_NORMAL_RE, r => (route.params as Record<string, unknown>)[r.slice(1)]?.toString() || '')
-  return typeof source === 'function' ? source(route) : source
+function getRouteKey (route: RouteLocationNormalized) {
+  const key = route.meta.key ?? route.path
+  return typeof key === 'function' ? key(route) : key
 }
 
 /**
@@ -37,28 +81,24 @@ export function isChangingPage (to: RouteLocationNormalized, from: RouteLocation
   if (to === from || from === START_LOCATION) { return false }
 
   // If route keys are different then it will result in a rerender
-  if (generateRouteKey(to) !== generateRouteKey(from)) { return true }
+  if (getRouteKey(to) !== getRouteKey(from)) { return true }
 
-  const areComponentsSame = to.matched.every((comp, index) =>
+  return !to.matched.every((comp, index) =>
     comp.components && comp.components.default === from.matched[index]?.components?.default,
   )
-  if (areComponentsSame) {
-    return false
-  }
-  return true
 }
 
 /**
  * Detect a vapor slot function passed into a vdom component via interop.
  *
- * Vapor slots register `__vapor`/`__vs` markers on the slot function itself, so
- * we can recognise them without invoking the slot. Calling a vapor slot to
+ * Vapor slots carry Vue's `rawVaporSlotKey` on the slot function itself, so
+ * they can be recognised without invoking the slot. Calling a vapor slot to
  * inspect the shape of its returned VNodes is not a safe dry run (its content is
  * not expressed as a VNode tree), so callers use this to skip VNode-shape
  * heuristics rather than silently make a wrong decision.
  */
 export function isVaporSlot (slot: ((...args: any[]) => any) | undefined | null): boolean {
-  return !!slot && (!!(slot as any).__vapor || !!(slot as any).__vs)
+  return !!rawVaporSlotKey && !!slot && !!(slot as any)[rawVaporSlotKey]
 }
 
 const VALID_TAG_RE = /^[a-z][a-z0-9-]*$/i
@@ -67,110 +107,50 @@ export function sanitizeTag (tag: string | undefined, fallback: string): string 
   return tag && VALID_TAG_RE.test(tag) ? tag : fallback
 }
 
-export type SSRBuffer = SSRBufferItem[] & { hasAsync?: boolean }
-export type SSRBufferItem = string | SSRBuffer | Promise<SSRBuffer>
+type UseIdScope = [prefix: string, id: number, asyncBoundary: number]
 
 /**
- * create buffer retrieved from @vue/server-renderer
- * @see https://github.com/vuejs/core/blob/9617dd4b2abc07a5dc40de6e5b759e851b4d0da1/packages/server-renderer/src/render.ts#L57
+ * Give a component its own `useId()` scope, as Vue does for a component with async setup, so the
+ * ids generated by its descendants do not affect those of its siblings. Returns the scope prefix,
+ * which can be passed to `resetIdScope` to render a different subtree with the same ids.
  * @private
  */
-export function createBuffer (): { getBuffer: () => SSRBuffer, push: (item: SSRBufferItem) => void } {
-  let appendable = false
-  const buffer: SSRBuffer = []
-  return {
-    getBuffer (): SSRBuffer {
-      return buffer
-    },
-    push (item: SSRBufferItem) {
-      const isStringItem = isString(item)
-      if (appendable && isStringItem) {
-        buffer[buffer.length - 1] += item as string
-      } else {
-        buffer.push(item)
-      }
-      appendable = isStringItem
-      if (isPromise(item) || (isArray(item) && item.hasAsync)) {
-        buffer.hasAsync = true
-      }
-    },
-  }
+export function createIdScope (vm: ComponentInternalInstance): string {
+  const instance = vm as ComponentInternalInstance & { ids: UseIdScope }
+  const prefix = instance.ids[0] + instance.ids[2]++ + '-'
+  instance.ids = [prefix, 0, 0]
+  return prefix
 }
 
-/**
- * helper for NuxtIsland to generate a correct array for scoped data
- */
-export function vforToArray (source: any): any[] {
-  if (isArray(source)) {
-    return source
-  } else if (isString(source)) {
-    return source.split('')
-  } else if (typeof source === 'number') {
-    if (import.meta.dev && !Number.isInteger(source)) {
-      renderDiagnostics.NUXT_E4013({ source })
-    }
-    if (import.meta.dev && source > MAX_VFOR_LENGTH) {
-      renderDiagnostics.NUXT_E4017({ source, max: MAX_VFOR_LENGTH })
-    }
-    const length = source > MAX_VFOR_LENGTH ? MAX_VFOR_LENGTH : source
-    const array: number[] = []
-    for (let i = 0; i < length; i++) {
-      array[i] = i
-    }
-    return array
-  } else if (isObject(source)) {
-    if (source[Symbol.iterator as any]) {
-      return Array.from(source as Iterable<any>, item =>
-        item,
-      )
-    } else {
-      const keys = Object.keys(source)
-      const array = new Array(keys.length)
-      for (let i = 0, l = keys.length; i < l; i++) {
-        const key = keys[i]!
-        array[i] = source[key]
-      }
-      return array
-    }
-  }
-  return []
+/** @private */
+export function resetIdScope (vm: ComponentInternalInstance, prefix: string): void {
+  (vm as ComponentInternalInstance & { ids: UseIdScope }).ids = [prefix, 0, 0]
 }
 
 /**
  * Retrieve the HTML content from an element
  * Handles `<!--[-->` Fragment elements
  * @param element the element to retrieve the HTML
- * @param withoutSlots purge all slots from the HTML string retrieved
  * @returns {string[]|undefined} An array of string which represent the content of each element. Use `.join('')` to retrieve a component vnode.el HTML
  */
-export function getFragmentHTML (element: RendererNode | null, withoutSlots = false): string[] | undefined {
+export function getFragmentHTML (element: RendererNode | null): string[] | undefined {
   if (element) {
     if (element.nodeName === '#comment' && element.nodeValue === '[') {
-      return getFragmentChildren(element, [], withoutSlots)
+      return getFragmentChildren(element)
     }
-    return [getElementHTML(element, withoutSlots)]
+    return [element.outerHTML]
   }
 }
 
-function getFragmentChildren (element: RendererNode | null, blocks: string[] = [], withoutSlots = false) {
+function getFragmentChildren (element: RendererNode | null, blocks: string[] = []) {
   let current = element
   while (current?.nodeName && !isEndFragment(current)) {
     if (!isStartFragment(current)) {
-      blocks.push(getElementHTML(current, withoutSlots))
+      blocks.push(current.outerHTML)
     }
     current = current.nextSibling
   }
   return blocks
-}
-
-function getElementHTML (element: RendererNode, withoutSlots: boolean) {
-  if (!withoutSlots || !element.querySelector?.('[data-island-slot]')) {
-    return element.outerHTML
-  }
-  const template = element.ownerDocument.createElement('template')
-  template.innerHTML = element.outerHTML
-  template.content.querySelectorAll('[data-island-slot]').forEach((n: Element) => { n.innerHTML = '' })
-  return template.innerHTML
 }
 
 /**
@@ -187,16 +167,12 @@ export function elToStaticVNode (el: RendererNode | null, staticNodeFallback?: s
   return h('div')
 }
 
-export function isStartFragment (element: RendererNode): boolean {
+function isStartFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === '['
 }
 
-export function isEndFragment (element: RendererNode): boolean {
+function isEndFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === ']'
-}
-
-export function toArray<T> (value: T | T[]): T[] {
-  return Array.isArray(value) ? value : [value]
 }
 
 /**
@@ -214,4 +190,16 @@ export function _mergeTransitionProps (routeProps: TransitionProps[]): Transitio
     })
   }
   return defu(..._props as [TransitionProps, TransitionProps])
+}
+
+export function _startTransition (nuxtApp: NuxtApp): void {
+  nuxtApp['~transitionPromise'] ||= new Promise((resolve) => {
+    nuxtApp['~transitionFinish'] = resolve
+  })
+}
+
+export function _finishTransition (nuxtApp: NuxtApp): void {
+  nuxtApp['~transitionFinish']?.()
+  delete nuxtApp['~transitionFinish']
+  delete nuxtApp['~transitionPromise']
 }

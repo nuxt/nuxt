@@ -1,18 +1,21 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setFlagsFromString } from 'node:v8'
+import { runInNewContext } from 'node:vm'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { defineEventHandler } from 'h3'
 
 import { mountSuspended, registerEndpoint } from '@nuxt/test-utils/runtime'
 
 import { flushPromises } from '@vue/test-utils'
-import { Transition } from 'vue'
+import { Transition, createSSRApp, isShallow, triggerRef, watch, watchSyncEffect } from 'vue'
 
 import type { NuxtApp } from '#app/nuxt'
 import * as idleCallback from '#app/compat/idle-callback'
 import { clearNuxtData, refreshNuxtData, useAsyncData, useLazyAsyncData, useNuxtData } from '#app/composables/asyncData'
 import type { AsyncDataRefreshCause } from '#app/composables/asyncData'
 import { NuxtPage } from '#components'
+import { captureConsole, withDiagnostics } from '../capture-console.ts'
 
 registerEndpoint('/api/test', defineEventHandler(event => ({
   method: event.req.method,
@@ -79,8 +82,44 @@ describe('useAsyncData', () => {
     expect(res.data.value).toBe('test')
   })
 
+  it('should expose shallow data as a shallow ref', async () => {
+    const { data } = await useAsyncData(uniqueKey, () => Promise.resolve({ nested: { value: 'test' } }), { deep: false })
+
+    expect(isShallow(data)).toBe(true)
+  })
+
+  it('should expose shallow data as a shallow ref with a reactive key', async () => {
+    const key = shallowRef(`${uniqueKey}-a`)
+    const { data } = await useAsyncData(key, () => Promise.resolve({ nested: { value: key.value } }), { deep: false })
+    const onChange = vi.fn()
+    const stop = watch(data, onChange)
+    onTestFinished(stop)
+
+    expect(isShallow(data)).toBe(true)
+    expect(data.value.nested.value).toBe(`${uniqueKey}-a`)
+
+    data.value.nested.value = 'mutated'
+    await nextTick()
+    expect(onChange).not.toHaveBeenCalled()
+
+    triggerRef(data)
+    await nextTick()
+    expect(onChange).toHaveBeenCalledOnce()
+
+    data.value = { nested: { value: 'assigned' } }
+    expect(data.value.nested.value).toBe('assigned')
+
+    key.value = `${uniqueKey}-b`
+    await nextTick()
+    await flushPromises()
+
+    expect(data.value.nested.value).toBe(`${uniqueKey}-b`)
+  })
+
   it('should throw TypeError when key is empty', () => {
-    expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot(`[NUXT_E3008: https://nuxt.com/docs/4.x/errors/e3008]`)
+    withDiagnostics(() => {
+      expect(() => useAsyncData('', () => Promise.resolve('test'))).toThrowErrorMatchingInlineSnapshot(`[NUXT_E3008: https://nuxt.com/docs/5.x/errors/e3008]`)
+    }, 'NUXT_E3008')
   })
 
   it('should keep promise methods after destructuring', async () => {
@@ -110,8 +149,8 @@ describe('useAsyncData', () => {
 
   it('should capture errors', async () => {
     vi.stubGlobal('__TEST_DEV__', true)
-
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const { data, error, status, pending } = await useAsyncData(uniqueKey, () => Promise.reject(new Error('test')), { default: () => 'default' })
     expect(data.value).toMatchInlineSnapshot('"default"')
@@ -126,6 +165,7 @@ describe('useAsyncData', () => {
     expect(syncedError.value).toBe(error.value)
     expect(syncedStatus.value).toBe(status.value)
     expect(syncedPending.value).toBe(false)
+    expect(logs.codes().sort()).toEqual(['NUXT_E3003', 'NUXT_E3003', 'NUXT_E3004'])
   })
 
   // https://github.com/nuxt/nuxt/issues/23411
@@ -143,6 +183,23 @@ describe('useAsyncData', () => {
     clearNuxtData(uniqueKey)
     expect(data.data.value).toBeUndefined()
     expect(useNuxtData(uniqueKey).data.value).toBeUndefined()
+  })
+
+  it('should not treat inherited object properties as shared data', async () => {
+    const nuxtApp = useNuxtApp()
+    const data = useNuxtData('valueOf')
+    const values: unknown[] = []
+    const stop = watchSyncEffect(() => { values.push(data.data.value) })
+    onTestFinished(stop)
+
+    expect(values).toEqual([undefined])
+
+    nuxtApp.payload.data.valueOf = 'value'
+    await nextTick()
+
+    expect(values).toEqual([undefined, 'value'])
+    expect(data.data.value).toBe('value')
+    clearNuxtData('valueOf')
   })
 
   it('should be usable _after_ a useNuxtData call', async () => {
@@ -326,6 +383,10 @@ describe('useAsyncData', () => {
     expect(uniqueKey in nuxtApp._asyncDataPromises).toBe(false)
   })
 
+  it('should not throw when clearing a key named after an inherited object property', () => {
+    expect(() => clearNuxtData('constructor')).not.toThrow()
+  })
+
   it('should have correct status for previously fetched requests', async () => {
     vi.useFakeTimers()
 
@@ -441,6 +502,26 @@ describe('useAsyncData', () => {
     expect(data.value).toBe('watch')
   })
 
+  it('should not serve extracted payload data to a watch-triggered refresh', async () => {
+    const nuxtApp = useNuxtApp()
+    const locale = ref('en')
+    const handler = vi.fn(() => Promise.resolve(`data-${locale.value}`))
+
+    const { data } = await useAsyncData(uniqueKey, handler, { watch: [locale] })
+    expect(data.value).toBe('data-en')
+
+    nuxtApp.static.data[uniqueKey] = 'stale-from-extracted-payload'
+
+    locale.value = 'fr'
+    await nextTick()
+    await flushPromises()
+
+    expect(handler).toHaveBeenCalledTimes(2)
+    expect(data.value).toBe('data-fr')
+
+    delete nuxtApp.static.data[uniqueKey]
+  })
+
   it('should use default while pending', async () => {
     const promise = useAsyncData(() => Promise.resolve('test'), { default: () => 'default' })
     const { data, pending } = promise
@@ -464,6 +545,15 @@ describe('useAsyncData', () => {
     useAsyncData(uniqueKey, promiseFn, { dedupe: 'defer' })
 
     expect(promiseFn).toHaveBeenCalledTimes(1)
+  })
+
+  it('should execute the handler for an inherited object property when dedupe option is "defer"', async () => {
+    const promiseFn = vi.fn(() => Promise.resolve('test'))
+    const { data } = await useAsyncData('isPrototypeOf', promiseFn, { dedupe: 'defer' })
+
+    expect(promiseFn).toHaveBeenCalledTimes(1)
+    expect(data.value).toBe('test')
+    clearNuxtData('isPrototypeOf')
   })
 
   it('should watch params deeply in a non synchronous way', async () => {
@@ -672,7 +762,7 @@ describe('useAsyncData', () => {
     expect(useNuxtData(firstKey).data.value).toBeUndefined()
     expect(useNuxtData(secondKey).data.value).toBe(secondKey)
 
-    expect(useNuxtApp()._asyncData[firstKey]!.data.value).toBe(undefined)
+    expect(useNuxtApp()._asyncData[firstKey]).toBeUndefined()
     expect(useNuxtApp()._asyncData[secondKey]!.data.value).toBe(secondKey)
 
     comp.unmount()
@@ -808,6 +898,219 @@ describe('useAsyncData', () => {
 
     resultA.clear()
     scopeB.stop()
+  })
+
+  it('should not reset a newer entry when a `useNuxtData` consumer of an old entry is disposed', async () => {
+    const key = `stale-nuxt-data-${++counter}`
+    const nuxtApp = useNuxtApp()
+
+    // a page loads the key and is left, so its entry is taken off
+    const firstPage = effectScope()
+    await firstPage.run(() => useAsyncData(key, () => Promise.resolve('first')))
+    firstPage.stop()
+    await nextTick()
+
+    // the next page only reads the key and keeps the old entry
+    const readingPage = effectScope()
+    readingPage.run(() => useNuxtData(key))
+
+    // the first page opens again before the reading page is disposed
+    let resolveHandler: ((value: string) => void) | undefined
+    const secondPage = effectScope()
+    let result!: ReturnType<typeof useAsyncData>
+    secondPage.run(() => {
+      result = useAsyncData(key, () => new Promise<string>((resolve) => {
+        resolveHandler = resolve
+      }))
+    })
+
+    readingPage.stop()
+    await nextTick()
+
+    resolveHandler!('second')
+    await flushPromises()
+
+    expect(nuxtApp._asyncData[key]!._init).toBe(true)
+    expect(result.status.value).toBe('success')
+    expect(result.data.value).toBe('second')
+
+    secondPage.stop()
+  })
+
+  it('should remove purged entries from `nuxtApp._asyncData`', async () => {
+    const key = `purged-entry-${++counter}`
+    const nuxtApp = useNuxtApp()
+
+    const page = effectScope()
+    const result = await page.run(() => useAsyncData(key, () => Promise.resolve('value')))!
+    expect(nuxtApp._asyncData[key]).toBeDefined()
+
+    page.stop()
+    await nextTick()
+
+    expect(key in nuxtApp._asyncData).toBe(false)
+    expect(result.data.value).toBeUndefined()
+    expect(result.status.value).toBe('idle')
+    expect(result.pending.value).toBe(false)
+  })
+
+  it('should keep the entry in `nuxtApp._asyncData` until `useNuxtData` releases it', async () => {
+    const key = `purged-entry-nuxt-data-${++counter}`
+    const nuxtApp = useNuxtApp()
+
+    const page = effectScope()
+    await page.run(() => useAsyncData(key, () => Promise.resolve('value')))
+    const reader = effectScope()
+    const { data } = reader.run(() => useNuxtData(key))!
+
+    page.stop()
+    await nextTick()
+    expect(nuxtApp._asyncData[key]).toBeDefined()
+    expect(data.value).toBe('value')
+
+    reader.stop()
+    await nextTick()
+    expect(key in nuxtApp._asyncData).toBe(false)
+  })
+
+  it('should not purge an entry picked up by `useNuxtData` before the purge runs', async () => {
+    const key = `purged-entry-late-nuxt-data-${++counter}`
+    const nuxtApp = useNuxtApp()
+
+    const page = effectScope()
+    await page.run(() => useAsyncData(key, () => Promise.resolve('value')))
+    page.stop()
+
+    const reader = effectScope()
+    const { data } = reader.run(() => useNuxtData(key))!
+    await nextTick()
+    expect(data.value).toBe('value')
+    expect(nuxtApp._asyncData[key]).toBeDefined()
+
+    reader.stop()
+    await nextTick()
+    expect(key in nuxtApp._asyncData).toBe(false)
+    expect(key in nuxtApp.payload.data).toBe(false)
+  })
+
+  it('should not purge a newer entry for the same key from an older entry', async () => {
+    const key = `purged-entry-replaced-${++counter}`
+    const nuxtApp = useNuxtApp()
+
+    const firstPage = effectScope()
+    firstPage.run(() => useAsyncData(key, () => Promise.resolve('first')))
+    firstPage.stop()
+
+    const secondPage = effectScope()
+    const second = secondPage.run(() => useAsyncData(key, () => Promise.resolve('second')))!
+    second.data.value = 'second'
+    secondPage.stop()
+
+    const reader = effectScope()
+    const { data } = reader.run(() => useNuxtData(key))!
+    await nextTick()
+    expect(data.value).toBe('second')
+    expect(nuxtApp._asyncData[key]).toBeDefined()
+
+    reader.stop()
+    await nextTick()
+    expect(key in nuxtApp._asyncData).toBe(false)
+  })
+
+  it('should not refresh a released entry kept alive by `useNuxtData`', async () => {
+    const handler = vi.fn(() => Promise.resolve('value'))
+
+    const page = effectScope()
+    await page.run(() => useAsyncData(uniqueKey, handler))
+    page.stop()
+    const reader = effectScope()
+    reader.run(() => useNuxtData(uniqueKey))
+    const nextPage = effectScope()
+    await nextPage.run(() => useAsyncData(uniqueKey, handler))
+
+    handler.mockClear()
+    await refreshNuxtData(uniqueKey)
+    expect(handler).toHaveBeenCalledTimes(1)
+
+    reader.stop()
+    nextPage.stop()
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should only refresh an entry rebuilt by `refresh()` once it has a subscriber', async () => {
+    const handler = vi.fn(() => Promise.resolve('value'))
+
+    const page = effectScope()
+    const { refresh } = await page.run(() => useAsyncData(uniqueKey, handler))!
+    page.stop()
+    await flushPromises()
+    await refresh()
+
+    handler.mockClear()
+    await refreshNuxtData(uniqueKey)
+    expect(handler).not.toHaveBeenCalled()
+
+    const nextPage = effectScope()
+    await nextPage.run(() => useAsyncData(uniqueKey, handler))
+    handler.mockClear()
+    await refreshNuxtData(uniqueKey)
+    expect(handler).toHaveBeenCalledTimes(1)
+
+    nextPage.stop()
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should not add a key to the payload when reading data that has not been fetched', () => {
+    const nuxtApp = useNuxtApp()
+
+    const { data } = useNuxtData(uniqueKey)
+    expect(Object.keys(nuxtApp.payload.data)).not.toContain(uniqueKey)
+    expect(data.value).toBeUndefined()
+
+    const seen: unknown[] = []
+    const stop = watchSyncEffect(() => { seen.push(data.value) })
+    nuxtApp.payload.data[uniqueKey] = 'arrived'
+    expect(seen).toEqual([undefined, 'arrived'])
+
+    stop()
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should run middleware around the handler on every execution', async () => {
+    const calls: string[] = []
+    const { data, refresh } = await useAsyncData(uniqueKey, () => {
+      calls.push('handler')
+      return Promise.resolve('value')
+    }, {
+      middleware: [
+        async (next, { signal }) => {
+          calls.push(`outer:${signal instanceof AbortSignal}`)
+          return (await next()) + '!'
+        },
+        (next) => {
+          calls.push('inner')
+          return next()
+        },
+      ],
+    })
+
+    expect(data.value).toBe('value!')
+    expect(calls).toEqual(['outer:true', 'inner', 'handler'])
+
+    await refresh()
+    expect(calls).toEqual(['outer:true', 'inner', 'handler', 'outer:true', 'inner', 'handler'])
+  })
+
+  it('should surface an error thrown by middleware without running the handler', async () => {
+    const handler = vi.fn(() => Promise.resolve('value'))
+    const { data, error, status } = await useAsyncData(uniqueKey, handler, {
+      middleware: [() => { throw new Error('blocked') }],
+    })
+
+    expect(handler).not.toHaveBeenCalled()
+    expect(data.value).toBeUndefined()
+    expect(error.value?.message).toBe('blocked')
+    expect(status.value).toBe('error')
   })
 
   it('should abort the in-flight request when the last subscriber unmounts', () => {
@@ -979,6 +1282,24 @@ describe('useAsyncData', () => {
     vi.useRealTimers()
   })
 
+  it('should resolve immediately when awaiting useLazyAsyncData outside of component setup', async () => {
+    vi.useFakeTimers()
+
+    const promiseFn = vi.fn(() => new Promise(resolve => setTimeout(() => resolve('test'), 10)))
+    const { data, status } = await useLazyAsyncData(uniqueKey, promiseFn)
+    expect(promiseFn).toHaveBeenCalledTimes(1)
+    expect(data.value).toBe(undefined)
+    expect(status.value).toBe('pending')
+
+    vi.advanceTimersByTime(10)
+    await flushPromises()
+
+    expect(data.value).toBe('test')
+    expect(status.value).toBe('success')
+
+    vi.useRealTimers()
+  })
+
   it('should not execute with immediate: false and be executable', async () => {
     const promiseFn = vi.fn(() => Promise.resolve('test'))
     const { data, status, execute } = useAsyncData(promiseFn, { immediate: false })
@@ -1015,6 +1336,348 @@ describe('useAsyncData', () => {
     expect(data.value).toBe('server-renderered')
     expect(status.value).toBe('success')
     useNuxtApp().isHydrating = false
+  })
+
+  // https://github.com/nuxt/nuxt/issues/36111
+  describe('hydration', () => {
+    let previousHydrating: boolean
+    let previousServerRendered: boolean
+
+    beforeEach(() => {
+      const nuxtApp = useNuxtApp()
+      previousHydrating = nuxtApp.isHydrating!
+      previousServerRendered = nuxtApp.payload.serverRendered!
+      nuxtApp.isHydrating = true
+      nuxtApp.payload.serverRendered = true
+    })
+
+    afterEach(() => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = previousHydrating
+      nuxtApp.payload.serverRendered = previousServerRendered
+    })
+
+    /** Records what an `await useAsyncData()` within component setup sees at first synchronous use. */
+    async function mountAwaitingAsyncData (...args: any[]) {
+      const observed: { status?: string, data?: unknown } = {}
+      const wrapper = await mountSuspended(defineComponent({
+        async setup () {
+          const { data, status } = await useAsyncData(...args as [any])
+          observed.status = status.value
+          observed.data = data.value
+          return () => h('div')
+        },
+      }))
+      return { wrapper, observed }
+    }
+
+    it('should reuse the payload without fetching when the server rendered the key', async () => {
+      useNuxtApp().payload.data[uniqueKey] = 'server'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn)
+
+      expect(observed).toMatchObject({ status: 'success', data: 'server' })
+      expect(promiseFn).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('should reuse a cached value without fetching when there is no payload entry', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const getCachedData = vi.fn(() => 'cached')
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, { getCachedData })
+
+      expect(observed).toMatchObject({ status: 'success', data: 'cached' })
+      expect(promiseFn).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('should fetch before resolving when there is no payload entry for the key', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn)
+
+      expect(observed).toMatchObject({ status: 'success', data: 'client' })
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('should fetch before resolving when the key is an inherited object property', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData('toString', promiseFn)
+
+      expect(observed).toMatchObject({ status: 'success', data: 'client' })
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+      clearNuxtData('toString')
+    })
+
+    it('should fetch before resolving when a default is set but there is no payload entry for the key', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, { default: () => null })
+
+      expect(observed).toMatchObject({ status: 'success', data: 'client' })
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('should still defer the fetch to mount for `server: false`', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, { server: false })
+
+      expect(observed).toMatchObject({ status: 'idle', data: undefined })
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('should still defer the fetch to mount for `lazy: true`', async () => {
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, { lazy: true })
+
+      expect(observed).toMatchObject({ status: 'idle', data: undefined })
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('should fetch when custom `getCachedData` returns undefined even with a default value and server payload', async () => {
+      useNuxtApp().payload.data[uniqueKey] = 'server'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const { wrapper, observed } = await mountAwaitingAsyncData(uniqueKey, promiseFn, {
+        default: () => 'fallback',
+        getCachedData: () => undefined,
+      })
+
+      expect(observed).toMatchObject({ status: 'idle', data: 'fallback' })
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client')
+      wrapper.unmount()
+    })
+
+    it('should expose `nuxtApp.isHydrating` to custom `getCachedData` during delayed component hydration', () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const seenHydrating: Array<boolean | undefined> = []
+
+      const observed: { status?: string, data?: unknown } = {}
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server</div>'
+      const app = createSSRApp(defineComponent({
+        setup () {
+          const { data, status } = useAsyncData(uniqueKey, promiseFn, {
+            default: () => 'fallback',
+            getCachedData: (key, app) => {
+              seenHydrating.push(app.isHydrating)
+              return app.isHydrating ? app.payload.data[key] : undefined
+            },
+          })
+          observed.status = status.value
+          observed.data = data.value
+          return () => h('div', data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+
+      expect(seenHydrating).toEqual([true])
+      expect(nuxtApp.isHydrating).toBe(false)
+      expect(observed).toMatchObject({ status: 'success', data: 'server' })
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should reuse payload when a reactive key changes during delayed component hydration', () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      const firstKey = `${uniqueKey}-first`
+      const secondKey = `${uniqueKey}-second`
+      nuxtApp.payload.data[firstKey] = 'server-first'
+      nuxtApp.payload.data[secondKey] = 'server-second'
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      let observedData: unknown
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server-second</div>'
+      const app = createSSRApp(defineComponent({
+        setup () {
+          const activeKey = ref(firstKey)
+          const { data } = useAsyncData(() => activeKey.value, promiseFn)
+          activeKey.value = secondKey
+          observedData = data.value
+          return () => h('div', data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+
+      expect(observedData).toBe('server-second')
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should preserve an SSR error during delayed component hydration without refetching', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload._errors[uniqueKey] = createError({ status: 503, message: 'server failure' })
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+
+      const container = document.createElement('div')
+      container.innerHTML = '<div>server failure</div>'
+      let result!: ReturnType<typeof useAsyncData>
+      const app = createSSRApp(defineComponent({
+        setup () {
+          result = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', result.error.value?.message ?? result.data.value)
+        },
+      }))
+
+      nuxtApp.runWithContext(() => app.mount(container))
+      onTestFinished(() => app.unmount())
+      await flushPromises()
+
+      expect(result.status.value).toBe('error')
+      expect(result.error.value).toMatchObject({ status: 503, message: 'server failure' })
+      expect(result.data.value).toBeUndefined()
+      expect(promiseFn).not.toHaveBeenCalled()
+    })
+
+    it('should consult custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const logs = captureConsole()
+      onTestFinished(logs.restore)
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let count = 0
+      const promiseFn = vi.fn(() => Promise.resolve(`client-${++count}`))
+      const getCachedData = vi.fn(() => undefined)
+
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      const callsAfterFirst = getCachedData.mock.calls.length
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+      await flushPromises()
+
+      expect(getCachedData.mock.calls.length).toBeGreaterThan(callsAfterFirst)
+      expect(promiseFn).toHaveBeenCalledTimes(2)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client-2')
+      logs.expectOnly([/^(?:\[Vue warn\]: Hydration|Hydration completed but contains mismatches\.)/])
+    })
+
+    it('should not overwrite pending status of an active shared request when a subscriber hydrates late', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      nuxtApp.payload.data[uniqueKey] = 'server'
+      let resolveRefresh!: (value: string) => void
+      const promiseFn = vi.fn(() => new Promise<string>((resolve) => { resolveRefresh = resolve }))
+
+      let first!: ReturnType<typeof useAsyncData<string | undefined>>
+      const firstContainer = document.createElement('div')
+      firstContainer.innerHTML = '<div>server</div>'
+      const firstApp = createSSRApp(defineComponent({
+        setup () {
+          first = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', first.data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => firstApp.mount(firstContainer))
+      onTestFinished(() => firstApp.unmount())
+
+      const refreshPromise = first.refresh()
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+
+      const secondContainer = document.createElement('div')
+      secondContainer.innerHTML = '<div>server</div>'
+      const secondApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn)
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => secondApp.mount(secondContainer))
+      onTestFinished(() => secondApp.unmount())
+
+      expect(first.status.value).toBe('pending')
+      expect(first.pending.value).toBe(true)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+
+      resolveRefresh('refreshed')
+      await refreshPromise
+      expect(first.status.value).toBe('success')
+      expect(first.pending.value).toBe(false)
+      expect(first.data.value).toBe('refreshed')
+    })
+
+    it('should expose `nuxtApp.isHydrating` to custom `getCachedData` for a late-hydrating subscriber on a settled shared key', async () => {
+      const nuxtApp = useNuxtApp()
+      nuxtApp.isHydrating = false
+      const promiseFn = vi.fn(() => Promise.resolve('client'))
+      const seenHydrating: Array<boolean | undefined> = []
+      const getCachedData = vi.fn((key: string, app: NuxtApp) => {
+        seenHydrating.push(app.isHydrating)
+        return app.isHydrating ? app.payload.data[key] : undefined
+      })
+
+      const clientSubscriber = await mountSuspended(defineComponent({
+        setup () {
+          useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div')
+        },
+      }))
+      await flushPromises()
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(seenHydrating).toEqual([false])
+
+      const container = document.createElement('div')
+      container.innerHTML = '<div>client</div>'
+      const hydratingApp = createSSRApp(defineComponent({
+        setup () {
+          const { data } = useAsyncData(uniqueKey, promiseFn, { getCachedData })
+          return () => h('div', data.value)
+        },
+      }))
+      nuxtApp.runWithContext(() => hydratingApp.mount(container))
+      onTestFinished(() => {
+        hydratingApp.unmount()
+        clientSubscriber.unmount()
+      })
+      await flushPromises()
+
+      expect(seenHydrating).toEqual([false, true])
+      expect(nuxtApp.isHydrating).toBe(false)
+      expect(promiseFn).toHaveBeenCalledTimes(1)
+      expect(useNuxtData(uniqueKey).data.value).toBe('client')
+    })
   })
 
   it('should retain the old data when a computed key changes', async () => {
@@ -1228,6 +1891,20 @@ describe('useAsyncData', () => {
     vi.useRealTimers()
   })
 
+  it('should settle execute() when the request is aborted by an external signal', async () => {
+    const controller = new AbortController()
+    const { execute, status } = useAsyncData(uniqueKey, () => new Promise(resolve => setTimeout(() => resolve('value'), 1000)), { immediate: false })
+
+    const promise = execute({ signal: controller.signal })
+    controller.abort(new DOMException('Aborted', 'AbortError'))
+
+    await Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('execute() never settled')), 500)),
+    ])
+    expect(status.value).toBe('idle')
+  })
+
   it('should be cancellable via abort', async () => {
     vi.useFakeTimers()
     let count = 0
@@ -1256,6 +1933,149 @@ describe('useAsyncData', () => {
     await flushPromises()
     expect(_signal!.aborted).toBe(true)
     vi.useRealTimers()
+  })
+
+  it('should not keep a settled call reachable from its handler signal', async () => {
+    // A fetch can hold the signal it was given after the call settles (undici's `Request` does).
+    // That signal must not keep the call's scope alive.
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    let signal: AbortSignal | undefined
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signal = ctx.signal
+      return Promise.resolve('done')
+    }, { immediate: false })
+    // the options object only lives in the call's scope, so it tracks whether that scope is collected
+    const run = async () => {
+      const opts = { dedupe: 'cancel' as const }
+      await execute(opts)
+      return new WeakRef(opts)
+    }
+    const optsRef = await run()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    gc()
+    expect(signal!.aborted).toBe(false)
+    expect(optsRef.deref()).toBeUndefined()
+  })
+
+  it('should not keep a settled call reachable from an external signal when AbortSignal.any is unavailable', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    setFlagsFromString('--expose-gc')
+    const gc = runInNewContext('gc') as () => void
+    const externalController = new AbortController()
+    let handlerSignalRef: WeakRef<AbortSignal> | undefined
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      handlerSignalRef = new WeakRef(ctx.signal)
+      return Promise.resolve('done')
+    }, { immediate: false })
+
+    await execute({ signal: externalController.signal })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    gc()
+
+    expect(externalController.signal.aborted).toBe(false)
+    expect(handlerSignalRef?.deref()).toBeUndefined()
+  })
+
+  it('should not abort a completed handler signal on subsequent refresh', async () => {
+    const signals: AbortSignal[] = []
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signals.push(ctx.signal)
+      return Promise.resolve(signals.length)
+    }, { immediate: false })
+
+    await execute()
+    await execute()
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]!.aborted).toBe(false)
+    expect(signals[1]!.aborted).toBe(false)
+  })
+
+  it('should not abort a completed handler signal on subsequent refresh when AbortSignal.any is unavailable', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const externalController = new AbortController()
+    const signals: AbortSignal[] = []
+    const { execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      signals.push(ctx.signal)
+      return Promise.resolve(signals.length)
+    }, { immediate: false })
+
+    await execute({ signal: externalController.signal })
+    await execute()
+    externalController.abort()
+
+    expect(signals).toHaveLength(2)
+    expect(signals[0]!.aborted).toBe(false)
+    expect(signals[1]!.aborted).toBe(false)
+  })
+
+  it('should not reject a settled execute() when signal cleanup throws', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const signal = {
+      aborted: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(() => {
+        throw new Error('remove failed')
+      }),
+    } as unknown as AbortSignal
+
+    const { data, pending, status, execute } = useAsyncData(uniqueKey, (_, ctx) => {
+      vi.spyOn(ctx.signal, 'removeEventListener').mockImplementation(() => {
+        throw new Error('handler signal remove failed')
+      })
+      return Promise.resolve('ok')
+    }, { immediate: false })
+
+    await expect(execute({ signal })).resolves.toBeUndefined()
+    expect(data.value).toBe('ok')
+    expect(status.value).toBe('success')
+    expect(pending.value).toBe(false)
+    expect(signal.removeEventListener).toHaveBeenCalledTimes(1)
+  })
+
+  it('should preserve the original error when signal addEventListener throws in polyfill', async () => {
+    const originalAbortSignalAny = AbortSignal.any
+    onTestFinished(() => {
+      AbortSignal.any = originalAbortSignalAny
+    })
+    // @ts-expect-error - testing polyfill path
+    AbortSignal.any = undefined
+
+    const signal = {
+      aborted: false,
+      addEventListener: vi.fn(() => {
+        throw new Error('add failed')
+      }),
+      removeEventListener: vi.fn(() => {
+        throw new Error('remove failed')
+      }),
+    } as unknown as AbortSignal
+
+    const { error, status, execute } = useAsyncData(uniqueKey, () => Promise.resolve('ok'), { immediate: false })
+
+    await execute({ signal })
+    expect(status.value).toBe('error')
+    expect(error.value?.message).toBe('add failed')
+    expect(signal.removeEventListener).not.toHaveBeenCalled()
   })
 
   it('should accept timeout', async () => {
@@ -1507,7 +2327,7 @@ describe('useAsyncData', () => {
   })
 
   // https://github.com/nuxt/nuxt/issues/32154
-  it.fails('should not cause error with v-once after navigation', async () => {
+  it('should not cause error with v-once after navigation', async () => {
     const router = useRouter()
 
     const WrapperComponent = defineComponent({
@@ -1650,6 +2470,113 @@ describe('useAsyncData', () => {
 
     late.unmount()
     persistent.unmount()
+  })
+
+  it('should cancel an in-flight request when a cache hit supersedes it', async () => {
+    let resolveHandler!: (value: string) => void
+    let signal!: AbortSignal
+    const handler = vi.fn((_nuxtApp: NuxtApp, ctx: { signal: AbortSignal }) => {
+      signal = ctx.signal
+      return new Promise<string>((resolve) => { resolveHandler = resolve })
+    })
+    let cached: string | undefined = undefined
+
+    const { data, execute, status } = useAsyncData(uniqueKey, handler, {
+      immediate: false,
+      getCachedData: () => cached,
+    })
+
+    execute()
+    await nextTick()
+    expect(status.value).toBe('pending')
+
+    cached = 'from-cache'
+    await execute()
+    expect(signal.aborted).toBe(true)
+    expect(data.value).toBe('from-cache')
+    expect(status.value).toBe('success')
+
+    resolveHandler('from-network')
+    await flushPromises()
+
+    expect(data.value).toBe('from-cache')
+    expect(status.value).toBe('success')
+
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should not let a request superseded by a cache hit during its transform overwrite the cached value', async () => {
+    let resolveTransform!: (value: string) => void
+    let cached: string | undefined = undefined
+
+    const { data, execute, status } = useAsyncData(uniqueKey, () => Promise.resolve('from-network'), {
+      immediate: false,
+      getCachedData: () => cached,
+      transform: () => new Promise<string>((resolve) => { resolveTransform = resolve }),
+    })
+
+    execute()
+    await flushPromises()
+    expect(resolveTransform).toBeDefined()
+
+    cached = 'from-cache'
+    await execute()
+    expect(data.value).toBe('from-cache')
+
+    resolveTransform('transformed')
+    await flushPromises()
+
+    expect(data.value).toBe('from-cache')
+    expect(status.value).toBe('success')
+
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should not let a later subscriber cancel a refresh with the initial cache lookup', async () => {
+    let resolveHandler!: (value: string) => void
+    const handler = vi.fn(() => new Promise<string>((resolve) => { resolveHandler = resolve }))
+    const getCachedData = (_key: string, _nuxtApp: NuxtApp, ctx: { cause: AsyncDataRefreshCause }) => ctx.cause === 'initial' ? 'from-cache' : undefined
+
+    const scope = effectScope()
+    const first = scope.run(() => useAsyncData(uniqueKey, handler, { getCachedData }))!
+    expect(first.data.value).toBe('from-cache')
+
+    const refreshed = first.refresh()
+    expect(first.status.value).toBe('pending')
+
+    const second = scope.run(() => useAsyncData(uniqueKey, handler, { getCachedData }))!
+    resolveHandler('from-network')
+    await refreshed
+    await flushPromises()
+
+    expect(first.data.value).toBe('from-network')
+    expect(second.data.value).toBe('from-network')
+    scope.stop()
+    clearNuxtData(uniqueKey)
+  })
+
+  it('should not let a subscriber switching key cancel a refresh with its initial cache lookup', async () => {
+    let resolveHandler!: (value: string) => void
+    const handler = vi.fn(() => new Promise<string>((resolve) => { resolveHandler = resolve }))
+    const getCachedData = (_key: string, _nuxtApp: NuxtApp, ctx: { cause: AsyncDataRefreshCause }) => ctx.cause === 'initial' ? 'from-cache' : undefined
+
+    const scope = effectScope()
+    const first = scope.run(() => useAsyncData(uniqueKey, handler, { getCachedData }))!
+    const key = shallowRef(`${uniqueKey}-other`)
+    const second = scope.run(() => useAsyncData(key, handler, { getCachedData }))!
+
+    const refreshed = first.refresh()
+    expect(first.status.value).toBe('pending')
+
+    key.value = uniqueKey
+    resolveHandler('from-network')
+    await refreshed
+    await flushPromises()
+
+    expect(first.data.value).toBe('from-network')
+    expect(second.data.value).toBe('from-network')
+    scope.stop()
+    clearNuxtData([uniqueKey, `${uniqueKey}-other`])
   })
 
   it('should not execute when enabled is false', async () => {
@@ -1826,6 +2753,16 @@ describe('useAsyncData', () => {
     expect(status.value).toBe('idle')
   })
 
+  it('should not treat inherited object properties as cached data', async () => {
+    const handler = vi.fn(() => Promise.resolve('value'))
+    const { data, error } = await useAsyncData('constructor', handler)
+
+    expect(handler).toHaveBeenCalledTimes(1)
+    expect(data.value).toBe('value')
+    expect(error.value).toBeUndefined()
+    clearNuxtData('constructor')
+  })
+
   it('does not cross-pollute cache slots when the reactive key changes (#32836)', async () => {
     const keyA = `${uniqueKey}-a`
     const keyB = `${uniqueKey}-b`
@@ -1854,5 +2791,320 @@ describe('useAsyncData', () => {
     expect(nuxtDataB.value).toBe(`hello ${keyB}`)
     expect(data.value).toBe(`hello ${keyB}`)
     expect(handler).toHaveBeenCalledTimes(2)
+  })
+
+  describe('scope disposal during parent render', () => {
+    it('should not cause recursive parent re-renders when a child with useAsyncData remounts', async () => {
+      const key = `remount-child-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await nextTick()
+      await nextTick()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not cause recursive parent re-renders when a child with an in-flight useAsyncData remounts', async () => {
+      const key = `remount-pending-async-${++counter}`
+      const aborted = ref(0)
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, (_nuxtApp, { signal }) => new Promise<string>(() => {
+            signal.addEventListener('abort', () => {
+              aborted.value = aborted.value + 1
+            })
+          }))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await nextTick()
+      await nextTick()
+
+      expect(parentRenders).toBe(2)
+      expect(aborted.value).toBe(1)
+    })
+
+    it('should not re-render parent after unmounting a child with useAsyncData', async () => {
+      const key = `unmount-child-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', show.value ? [h(Child)] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      show.value = false
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not track reactive key or cause recursive parent re-renders when a child with reactive-key useAsyncData unmounts', async () => {
+      const nuxtApp = useNuxtApp()
+      const id = ref(1)
+      const keyPrefix = `remount-reactive-async-${++counter}`
+      const Child = defineComponent({
+        setup () {
+          useAsyncData(() => `${keyPrefix}-${id.value}`, () => Promise.resolve('ok'))
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, show.value ? [h(() => h(Child))] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      count.value++
+      await flushPromises()
+      expect(parentRenders).toBe(2)
+
+      id.value = 2
+      await flushPromises()
+      expect(parentRenders).toBe(2)
+
+      show.value = false
+      await flushPromises()
+      expect(parentRenders).toBe(3)
+      expect(nuxtApp._asyncData[`${keyPrefix}-2`]).toBeUndefined()
+
+      id.value = 3
+      await flushPromises()
+      expect(parentRenders).toBe(3)
+    })
+
+    it('should not re-render parent when a child with useNuxtData unmounts', async () => {
+      const key = `dispose-nuxt-data-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => Promise.resolve('ok'))
+      })
+      await flushPromises()
+
+      const Child = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const show = ref(true)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', show.value ? [h(Child)] : [])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      show.value = false
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not re-render parent when a child with useNuxtData disposes while request is in flight', async () => {
+      const key = `dispose-pending-nuxt-data-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => new Promise<string>(() => {}))
+      })
+
+      const Child = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'child')
+        },
+      })
+
+      let parentRenders = 0
+      const count = ref(0)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', { 'data-count': count.value }, [
+              h(() => h(Child)),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      count.value++
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+
+    it('should not re-render parent when a child with useNuxtData is replaced by useAsyncData', async () => {
+      const key = `replace-nuxt-data-with-async-${++counter}`
+      const seedScope = effectScope()
+      seedScope.run(() => {
+        useAsyncData(key, () => Promise.resolve('ok'))
+      })
+      await flushPromises()
+
+      const NuxtDataChild = defineComponent({
+        setup () {
+          useNuxtData(key)
+          return () => h('p', 'nuxt-data')
+        },
+      })
+
+      const AsyncDataChild = defineComponent({
+        setup () {
+          useAsyncData(key, () => Promise.resolve('ok'))
+          return () => h('p', 'async-data')
+        },
+      })
+
+      let parentRenders = 0
+      const useAsync = ref(false)
+      const Parent = defineComponent({
+        setup () {
+          return () => {
+            parentRenders++
+            return h('div', [
+              useAsync.value ? h(AsyncDataChild) : h(NuxtDataChild),
+            ])
+          }
+        },
+      })
+
+      const wrapper = await mountSuspended(Parent)
+      onTestFinished(() => wrapper.unmount())
+      expect(parentRenders).toBe(1)
+
+      seedScope.stop()
+
+      useAsync.value = true
+      await flushPromises()
+
+      expect(parentRenders).toBe(2)
+    })
+  })
+
+  it('should preserve the active registration when getCachedData changes a reactive key', async () => {
+    const nuxtApp = useNuxtApp()
+    const prefix = `nested-key-change-${++counter}`
+    const keyRef = ref(`${prefix}-a`)
+    let resolveC!: (value: string) => void
+    const handler = vi.fn(() => {
+      if (keyRef.value === `${prefix}-c`) {
+        return new Promise<string>((resolve) => { resolveC = resolve })
+      }
+      return Promise.resolve(keyRef.value)
+    })
+
+    const scope = effectScope()
+    let res!: ReturnType<typeof useAsyncData>
+    scope.run(() => {
+      res = useAsyncData(keyRef, handler, {
+        getCachedData (key) {
+          if (key === `${prefix}-b`) {
+            keyRef.value = `${prefix}-c`
+          }
+          return undefined
+        },
+      })
+    })
+    await flushPromises()
+    expect(res.data.value).toBe(`${prefix}-a`)
+
+    keyRef.value = `${prefix}-b`
+    expect(keyRef.value).toBe(`${prefix}-c`)
+    expect(res.status.value).toBe('pending')
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(1)
+
+    resolveC('from-c')
+    await flushPromises()
+    expect(res.status.value).toBe('success')
+    expect(res.data.value).toBe('from-c')
+
+    scope.stop()
+    await flushPromises()
+    expect(nuxtApp._asyncData[`${prefix}-c`]?._deps).toBe(0)
   })
 })

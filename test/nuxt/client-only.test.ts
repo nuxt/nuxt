@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { ComponentOptions } from 'vue'
 import { Suspense, createSSRApp, defineComponent, h, ref, toDisplayString, useAttrs, vShow, withDirectives } from 'vue'
 import { renderToString } from 'vue/server-renderer'
+import { SlotFlags } from '@vue/shared'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises, mount } from '@vue/test-utils'
 
@@ -9,6 +10,7 @@ import { createClientOnly } from '../../packages/nuxt/src/app/components/client-
 import { createClientPage } from '../../packages/nuxt/src/components/runtime/client-component'
 import ServerPlaceholder from '../../packages/nuxt/src/app/components/server-placeholder'
 import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
+import { clearNuxtData, useAsyncData } from '#app/composables/asyncData'
 import { useNuxtApp } from '#app/nuxt'
 import { ClientOnly } from '#components'
 
@@ -80,6 +82,14 @@ describe('client-only', () => {
     })
     const wrapper = await mountSuspended(component)
     expect(wrapper.html()).toMatchInlineSnapshot(`"<div class="test" id="test">client-only</div>"`)
+  })
+
+  it('should render a fallback slot that accepts ssr render arguments on the server', async () => {
+    const fallback = (_props: unknown, push?: unknown) => push ? (push as (html: string) => void)('<b>push</b>') : [h('i', 'vnode')]
+    const app = createSSRApp(defineComponent({
+      setup: () => () => h(ClientOnly, {}, { fallback, _: SlotFlags.STABLE }),
+    }))
+    expect(await renderToString(app)).toBe('<!--[--><i>vnode</i><!--]-->')
   })
 })
 
@@ -229,6 +239,75 @@ describe('createClientOnly - placeholder during hydration', () => {
       expect(wrapper.html()).toBe('<div id="real">real content</div>')
     } finally {
       nuxtApp.isHydrating = false
+    }
+  })
+})
+
+describe('createClientOnly - useAsyncData during hydration', () => {
+  it('should immediately fetch awaited useAsyncData with server: false during hydration', async () => {
+    const nuxtApp = useNuxtApp()
+    const prevHydrating = nuxtApp.isHydrating
+    const prevServerRendered = nuxtApp.payload.serverRendered
+    nuxtApp.isHydrating = true
+    nuxtApp.payload.serverRendered = true
+
+    let wrapper: ReturnType<typeof mount> | undefined
+    try {
+      let valueAfterAwait: string | undefined
+      const comp = defineComponent({
+        async setup () {
+          const { data } = await useAsyncData('client-only-hydration-test', () => Promise.resolve('fetched'), { server: false })
+          valueAfterAwait = data.value
+          return () => h('div', { id: 'data' }, data.value ?? '')
+        },
+      })
+
+      const ClientComp = createClientOnly(comp as ComponentOptions)
+      wrapper = mount(defineComponent({
+        setup: () => () => h(Suspense, null, { default: () => h(ClientComp) }),
+      }))
+      await flushPromises()
+
+      expect(valueAfterAwait).toBe('fetched')
+    } finally {
+      wrapper?.unmount()
+      clearNuxtData('client-only-hydration-test')
+      nuxtApp.isHydrating = prevHydrating
+      nuxtApp.payload.serverRendered = prevServerRendered
+    }
+  })
+
+  it('should immediately fetch awaited useAsyncData with server: false in a descendant during hydration', async () => {
+    const nuxtApp = useNuxtApp()
+    const prevHydrating = nuxtApp.isHydrating
+    const prevServerRendered = nuxtApp.payload.serverRendered
+    nuxtApp.isHydrating = true
+    nuxtApp.payload.serverRendered = true
+
+    let wrapper: ReturnType<typeof mount> | undefined
+    try {
+      let valueAfterAwait: string | undefined
+      const Child = defineComponent({
+        async setup () {
+          const { data } = await useAsyncData('client-only-descendant-hydration-test', () => Promise.resolve('fetched'), { server: false })
+          valueAfterAwait = data.value
+          return () => h('div', { id: 'data' }, data.value ?? '')
+        },
+      })
+
+      const ClientParent = createClientOnly(defineComponent({
+        setup: () => () => h(Suspense, null, { default: () => h(Child) }),
+      }) as ComponentOptions)
+
+      wrapper = mount(ClientParent)
+      await flushPromises()
+
+      expect(valueAfterAwait).toBe('fetched')
+    } finally {
+      wrapper?.unmount()
+      clearNuxtData('client-only-descendant-hydration-test')
+      nuxtApp.isHydrating = prevHydrating
+      nuxtApp.payload.serverRendered = prevServerRendered
     }
   })
 })

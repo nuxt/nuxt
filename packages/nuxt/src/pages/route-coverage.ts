@@ -1,9 +1,74 @@
-import type { Nitro, NitroRouteConfig } from 'nitro/types'
-import type { NuxtPage } from 'nuxt/schema'
+import type { NitroInstance, Nuxt, NuxtPage, RouteRuleConfig } from 'nuxt/schema'
+import { relative } from 'pathe'
 import { defu } from 'defu'
-import { joinURL } from 'ufo'
 import { vueRouterToRou3 } from 'unrouting'
-import { toArray } from '../utils.ts'
+import { getRouteRulesMatching, pageDiagnostics } from '@nuxt/kit/internal'
+import type { RouteRulesMatching } from '@nuxt/kit/internal'
+import { resolvePageRoutes } from './route-patterns.ts'
+
+/**
+ * Find the pages that `noScripts` or `ssr: false` route rules restrict to a single environment,
+ * and record their source files in `nuxt.options._noScriptsPageSources` and
+ * `nuxt.options._spaOnlyPageSources`.
+ */
+export function markPagesForRouteRules (nuxt: Nuxt, pages: NuxtPage[], nitro: NitroInstance | undefined) {
+  const restrictedPages = new Map<NuxtPage, 'noScripts' | 'spaOnly'>()
+  if (!nitro) { return restrictedPages }
+
+  const matching = getRouteRulesMatching(nuxt)
+  markPagesCoveredByRouteRule(pages, nitro, {
+    matching,
+    isCovered: rules => !!rules.noScripts,
+    mark: (page, covered) => {
+      if (covered) { restrictedPages.set(page, 'noScripts') }
+    },
+  })
+
+  // server components render on the server by definition, whatever `ssr` says
+  const conflicting: string[] = []
+  markPagesCoveredByRouteRule(pages, nitro, {
+    matching,
+    isCovered: rules => rules.ssr === false,
+    filter: page => page.mode !== 'server',
+    mark: (page, covered, resolvedPath) => {
+      if (!covered) { return }
+      if (restrictedPages.get(page) === 'noScripts') {
+        conflicting.push(resolvedPath)
+        return
+      }
+      restrictedPages.set(page, 'spaOnly')
+    },
+  })
+
+  if (conflicting.length) {
+    pageDiagnostics.NUXT_B4021({ paths: conflicting.map(path => `\`${path}\``).join(', ') })
+  }
+
+  nuxt.options._noScriptsPageSources = [...restrictedPages]
+    .filter(([page, stub]) => stub === 'noScripts' && page.file)
+    .map(([page]) => relative(nuxt.options.srcDir, page.file!))
+  // several routes can share a page file (`pages:extend`), so a file is only
+  // client-only when none of the routes using it is server-rendered
+  const getPageFiles = (page: NuxtPage) => [page.file, ...Object.values(page.components || {})]
+    .filter((file): file is string => !!file)
+  const ssrPageFiles = new Set<string>()
+  const collectSSRPageFiles = (pages: NuxtPage[]) => {
+    for (const page of pages) {
+      if (restrictedPages.get(page) !== 'spaOnly') {
+        for (const file of getPageFiles(page)) { ssrPageFiles.add(file) }
+      }
+      if (page.children?.length) { collectSSRPageFiles(page.children) }
+    }
+  }
+  collectSSRPageFiles(pages)
+  nuxt.options._spaOnlyPageSources = [...new Set([...restrictedPages]
+    .filter(([, stub]) => stub === 'spaOnly')
+    .flatMap(([page]) => getPageFiles(page))
+    .filter(file => !ssrPageFiles.has(file))
+    .map(file => relative(nuxt.options.srcDir, file)))]
+
+  return restrictedPages
+}
 
 const UNESCAPE_RE = /\\(.)/g
 
@@ -25,7 +90,6 @@ function createProbeSegment (routes: readonly { route: string }[]): string {
   return probe
 }
 
-const ROU3_PARAM_RE = /^:[\w-]+/
 const ROU3_MODIFIER_RE = /^[?+*]/
 
 /** Length of the `(...)` group starting at `index`, or `0` if there is none. */
@@ -44,9 +108,10 @@ function groupLength (segment: string, index: number): number {
  * dynamic token. Escapes are honoured in both directions: `\:` is a literal `:` rather than a
  * param, and the backslash is dropped because rou3 matches against the unescaped path.
  */
-function segmentToProbe (segment: string, probeSegment: string): { probe: string, dynamic: boolean } {
+function segmentToProbe (segment: string, probeSegment: string, paramRE: RegExp): { probe: string, dynamic: boolean, constrained: boolean } {
   let probe = ''
   let dynamic = false
+  let constrained = false
   let index = 0
   while (index < segment.length) {
     const char = segment[index]!
@@ -58,9 +123,9 @@ function segmentToProbe (segment: string, probeSegment: string): { probe: string
     let length = 0
     if (char === '*') {
       length = segment.startsWith('**', index) ? 2 : 1
-      length += ROU3_PARAM_RE.exec(segment.slice(index + length))?.[0].length ?? 0
+      length += paramRE.exec(segment.slice(index + length))?.[0].length ?? 0
     } else if (char === ':') {
-      length = ROU3_PARAM_RE.exec(segment.slice(index))?.[0].length ?? 0
+      length = paramRE.exec(segment.slice(index))?.[0].length ?? 0
     } else if (char === '(') {
       length = groupLength(segment, index)
     }
@@ -71,21 +136,24 @@ function segmentToProbe (segment: string, probeSegment: string): { probe: string
     }
     dynamic = true
     probe += probeSegment
+    const constraintLength = char === '(' ? 0 : groupLength(segment, index + length)
+    if (constraintLength > 2 || (char === '(' && length > 2)) { constrained = true }
     index += length
-    index += groupLength(segment, index)
+    index += constraintLength
     index += ROU3_MODIFIER_RE.exec(segment.slice(index))?.[0].length ?? 0
   }
-  return { probe, dynamic }
+  return { probe, dynamic, constrained }
 }
 
-function patternToProbePath (pattern: string, probeSegment: string): string {
-  return pattern.split('/').map(segment => segmentToProbe(segment, probeSegment).probe).join('/')
+function patternToProbePath (pattern: string, probeSegment: string, paramRE: RegExp): string {
+  return pattern.split('/').map(segment => segmentToProbe(segment, probeSegment, paramRE).probe).join('/')
 }
 
 const TRAILING_SLASH_RE = /\/$/
 
 export interface RouteRuleCoverageOptions {
-  isCovered: (rules: NitroRouteConfig) => boolean
+  matching: RouteRulesMatching
+  isCovered: (rules: RouteRuleConfig) => boolean
   /** `resolvedPath` is the full route the page is reachable by, unlike the possibly relative `page.path`. */
   mark: (page: NuxtPage, covered: boolean, resolvedPath: string) => void
   /** Excluded pages count as uncovered, which also keeps every ancestor that renders them. */
@@ -100,20 +168,23 @@ export interface RouteRuleCoverageOptions {
  * canonical path, each alias, and the whole subtree below it. Anything that
  * cannot be proven statically counts as uncovered.
  */
-export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: Nitro, options: RouteRuleCoverageOptions): boolean {
-  if (!('routing' in nitro)) { return false }
+export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInstance, options: RouteRuleCoverageOptions): boolean {
+  const { matching } = options
+  const { paramRE } = matching
+  const routes = matching.resolveServerRoutes(nitro)
+  if (!routes) { return false }
 
-  const routeRules = nitro.routing.routeRules
+  const routeRules = matching.createRawRouter(routes)
   const PROBE_SEGMENT = createProbeSegment(routeRules.routes)
   const isPathCovered = (path: string) =>
-    options.isCovered(defu({} as NitroRouteConfig, ...routeRules.matchAll('', path).reverse()))
+    options.isCovered(defu({} as RouteRuleConfig, ...routeRules.matchAll('', path).reverse()))
 
   // A dynamic pattern serves a subset of the region below its first dynamic
   // segment (`/products/*` and `/products/*/reviews` both live under
   // `/products`), so it only counts when that whole region is covered with no
   // more specific rule carving out an exception.
   function patternIsCovered (pattern: string): boolean {
-    const segments = pattern.split('/').map(segment => segmentToProbe(segment, PROBE_SEGMENT))
+    const segments = pattern.split('/').map(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE))
     const dynamicAt = segments.findIndex(segment => segment.dynamic)
     if (dynamicAt === -1) {
       const path = segments.map(segment => segment.probe).join('/')
@@ -127,7 +198,8 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: Nitro, op
     const within = rawPrefix === '/' ? '/' : rawPrefix + '/'
     for (const { route } of routeRules.routes) {
       if (route !== rawPrefix && !route.startsWith(within)) { continue }
-      if (!isPathCovered(patternToProbePath(route, PROBE_SEGMENT))) { return false }
+      if (route.split('/').some(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE).constrained)) { return false }
+      if (!isPathCovered(patternToProbePath(route, PROBE_SEGMENT, paramRE))) { return false }
     }
     return true
   }
@@ -136,26 +208,24 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: Nitro, op
   // alternations, and all of them have to be covered.
   function pathIsCovered (path: string): boolean {
     const { patterns } = vueRouterToRou3(path, { collapse: true })
-    return patterns.length > 0 && patterns.every(patternIsCovered)
+    return patterns.length > 0 && patterns.every(pattern => patternIsCovered(matching.encodeRoutePattern(pattern)))
   }
 
-  function markPages (pages: NuxtPage[], prefix: string): boolean {
+  function markPages (pages: NuxtPage[], prefixes: string[]): boolean {
     let allCovered = true
     for (const page of pages) {
-      // child paths are relative to their parent unless declared absolute
-      const path = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
-      const aliases = toArray(page.alias || []).map(alias => alias.startsWith('/') ? alias : joinURL(prefix, alias))
+      const allPaths = [...resolvePageRoutes(page, prefixes)]
       let covered = options.filter?.(page) === false
         ? false
-        : [path, ...aliases].every(pathIsCovered)
+        : allPaths.every(pathIsCovered)
       if (page.children?.length) {
-        covered = markPages(page.children, path) && covered
+        covered = markPages(page.children, allPaths) && covered
       }
-      options.mark(page, covered, path)
+      options.mark(page, covered, allPaths[0]!)
       allCovered &&= covered
     }
     return allCovered
   }
 
-  return markPages(pages, '/')
+  return markPages(pages, ['/'])
 }

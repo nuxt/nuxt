@@ -10,14 +10,14 @@ links:
 
 ## Usage
 
-`navigateTo` is available on both server side and client side. It can be used within the [Nuxt context](/docs/4.x/guide/going-further/nuxt-app#the-nuxt-context), or directly, to perform page navigation.
+`navigateTo` is available on both server side and client side. It can be used within the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context), or directly, to perform page navigation.
 
 ::warning
 Make sure to always use `await` or `return` on result of `navigateTo` when calling it.
 ::
 
 ::note
-`navigateTo` cannot be used within Nitro routes. To perform a server-side redirect in Nitro routes, use [`sendRedirect`](https://h3.dev/utils/response#redirectlocation-status-statustext) instead.
+`navigateTo` cannot be used in server routes. To redirect from a server route, return the result of [`sendRedirect`](/docs/api/server/response#sendredirect) from `nuxt/server`, which sets the redirect status and returns the body to send.
 ::
 
 ### Within a Vue Component
@@ -40,6 +40,10 @@ await navigateTo({
 })
 </script>
 ```
+
+::note
+Calling `navigateTo` does not stop execution of the rest of your `<script setup>` code. If you want a successful navigation to return early from `setup()`, enable [`experimental.navigateToEarlyReturn`](/docs/guide/going-further/experimental-features#navigatetoearlyreturn).
+::
 
 ### Within Route Middleware
 
@@ -68,7 +72,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 In this case, `navigateTo` will be executed but not returned, which may lead to unexpected behavior.
 
-:read-more{to="/docs/4.x/directory-structure/app/middleware"}
+:read-more{to="/docs/directory-structure/app/middleware"}
 
 ### Navigating to an External URL
 
@@ -103,6 +107,7 @@ await navigateTo('https://nuxt.com', {
 <script setup lang="ts">
 // will open 'https://nuxt.com' in a new tab
 await navigateTo('https://nuxt.com', {
+  external: true,
   open: {
     target: '_blank',
     windowFeatures: {
@@ -120,7 +125,7 @@ await navigateTo('https://nuxt.com', {
 export function navigateTo (
   to: RouteLocationRaw | undefined | null,
   options?: NavigateToOptions,
-): Promise<void | NavigationFailure | false> | false | void | RouteLocationRaw
+): Promise<void | NavigationFailure | false> | false | void
 
 interface NavigateToOptions {
   replace?: boolean
@@ -200,7 +205,7 @@ An object accepting the following properties:
 - `open`
 
   - **Type**: `OpenOptions`
-  - Allows navigating to the URL using the [open()](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) method of the window. This option is only applicable on the client side and will be ignored on the server side.
+  - Allows navigating to the URL using the [open()](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) method of the window. This is only supported on the client side; on the server, `navigateTo` with `open` is a no-op, though script-protocol URLs are still rejected. As with a normal navigation, opening an external URL requires `external: true`.
 
     An object accepting the following properties:
 
@@ -228,3 +233,16 @@ An object accepting the following properties:
       | `noreferrer`              | `boolean` | Prevents the Referer header from being sent and implicitly enables `noopener`.                 |
 
       Refer to the [documentation](https://developer.mozilla.org/en-US/docs/Web/API/Window/open#windowfeatures) for more detailed information on the **windowFeatures** properties.
+
+      ::note
+      `noopener` is enabled by default, so the opened page cannot access your application through `window.opener` unless you disable it for that call or app-wide. A named `target` other than `_self`, `_parent` and `_top` then always opens a new window instead of reusing an existing one. Set it to `false` for a page that needs `window.opener`, such as an OAuth popup that posts its result back, or to reuse a named window:
+
+      ```ts
+      await navigateTo('https://auth.example.com/authorize', {
+        external: true,
+        open: { target: '_blank', windowFeatures: { popup: true, noopener: false } },
+      })
+      ```
+
+      To change the default for your whole application, set [`experimental.defaults.navigateTo.noopener`](/docs/guide/going-further/experimental-features#defaults).
+      ::

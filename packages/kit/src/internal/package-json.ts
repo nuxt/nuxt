@@ -3,7 +3,8 @@ import { statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { dirname, isAbsolute, join, normalize, resolve } from 'pathe'
-import { resolveModulePath } from 'exsolve'
+import { getPackageScope, resolveModulePath } from 'exsolve'
+import type { PackageScope, PackageScopeOptions } from 'exsolve'
 import type { PackageJson } from 'pkg-types'
 
 interface ResolveOptions {
@@ -23,7 +24,7 @@ function isFile (path: string) {
   }
 }
 
-function resolveStartPath (id: string | URL, options: ResolveOptions) {
+function resolveStartPath (id: string | URL, options: ResolveOptions): string | undefined {
   if (id instanceof URL || id.startsWith('file://')) {
     return normalize(fileURLToPath(id))
   }
@@ -52,19 +53,25 @@ function findUp (start: string, filenames: string[], furthest?: boolean) {
   }
 }
 
+/** Find the nearest `package.json` scope for `url`, returning `undefined` when unreadable or invalid. */
+export function tryGetPackageScope (url: string | URL, options?: PackageScopeOptions): PackageScope | undefined {
+  try {
+    // exsolve caches globally by default, which hides edited manifests during dev or across Nuxt instances
+    return getPackageScope(url, { ...options, cache: options?.cache ?? false })
+  } catch {
+    return undefined
+  }
+}
+
 /** Find the `package.json` nearest to `id`, which may be a path, a URL or a module id. */
 export function resolvePackageJSON (id: string | URL = process.cwd(), options: ResolveOptions = {}): string | undefined {
-  const path = findUp(resolveStartPath(id, options), ['package.json'])
+  // `resolveStartPath` returns `undefined` for an unresolvable module id when `try` is set
+  const start = resolveStartPath(id, options)
+  const path = start ? findUp(start, ['package.json']) : undefined
   if (!path && !options.try) {
     throw new Error(`Cannot find matching package.json in ${id} or parent directories.`)
   }
   return path
-}
-
-/** Find the directory containing the `package.json` nearest to `id`. */
-export function resolvePackageDir (id: string | URL, options: ResolveOptions = {}): string | undefined {
-  const path = resolvePackageJSON(id, options)
-  return path ? dirname(path) : undefined
 }
 
 /** Read the `package.json` nearest to `id`, which may be a path, a URL or a module id. */
@@ -86,6 +93,9 @@ export function findWorkspaceDir (id: string | URL = process.cwd(), options: Res
 
 function resolveWorkspaceDir (id: string | URL, options: ResolveOptions): string {
   const start = resolveStartPath(id, options)
+  if (!start) {
+    throw new Error(`Cannot detect workspace root from ${id}.`)
+  }
 
   const workspaceFile = findUp(start, WORKSPACE_FILES, true)
   if (workspaceFile) {

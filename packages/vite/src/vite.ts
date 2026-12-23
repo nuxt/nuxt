@@ -1,85 +1,93 @@
 import { existsSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { performance } from 'node:perf_hooks'
-import { createBuilder, createServer, mergeConfig } from 'vite'
+import { createBuilder, createServer, mergeConfig, resolveConfig } from 'vite'
 import type * as vite from 'vite'
-import { basename, dirname, join, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtBuilder, ViteConfig } from '@nuxt/schema'
-import { createIsIgnored, getLayerDirectories, logger, recoverThrottledChanges, resolvePath, useNitro } from '@nuxt/kit'
+import { createIsIgnored, getLayerDirectories, logger, recoverThrottledChanges, resolvePath, tryUseNitro } from '@nuxt/kit'
 import type { PreRenderedAsset } from 'rolldown'
-import vuePlugin from '@vitejs/plugin-vue'
-import { joinURL, withTrailingSlash, withoutLeadingSlash } from 'ufo'
+import { joinURL, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
 import { filename } from 'pathe/utils'
 import { resolveModulePath } from 'exsolve'
+import type { Plugin as PostcssPlugin } from 'postcss'
+import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
 
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
-import { resolveCSSOptions } from './css.ts'
 import { createViteLogger, logLevelMap } from './utils/logger.ts'
-import { sanitizeFilePath } from './utils/index.ts'
+import { DevErrorsDevToolsPlugin, DevErrorsPlugin, DevRequestErrorsPlugin, createDevErrorReporter, isTransformError } from './dev-errors.ts'
+import { createSourcemapIgnoreList, getAncestorModulesDirs, removeNestedDirs, sanitizeFilePath } from './utils/index.ts'
+import { resolveViteOptions } from './utils/options.ts'
 import { OptimizeDepsHintPlugin, optimizerCallbacks, userOptimizeDepsInclude } from './plugins/optimize-deps-hint.ts'
+import { resolveVueIntegration } from './vue.ts'
 
-import { VueJsxPlugin } from './plugins/vue-jsx.ts'
 import { SSRStylesPlugin } from './plugins/ssr-styles.ts'
+import { ParallelBuildPlugin } from './plugins/parallel-build.ts'
 import { PublicDirsPlugin } from './plugins/public-dirs.ts'
 import { ReplacePlugin } from './plugins/replace.ts'
-import { LayerDepOptimizePlugin } from './plugins/layer-dep-optimize.ts'
+import { OptimizeDepsPlugin } from './plugins/optimize-deps.ts'
 import { distDir } from './dirs.ts'
-import { SourcemapPreserverPlugin } from './plugins/sourcemap-preserver.ts'
 import { DevStyleSSRPlugin } from './plugins/dev-style-ssr.ts'
 import { DecoratorsPlugin } from './plugins/decorators.ts'
 import { RuntimePathsPlugin } from './plugins/runtime-paths.ts'
-import { TypeCheckPlugin } from './plugins/type-check.ts'
-import { ModulePreloadPolyfillPlugin } from './plugins/module-preload-polyfill.ts'
+import { ModulePreloadPolyfillPlugin } from './plugins/client-entry-import.ts'
 import { StableEntryPlugin } from './plugins/stable-entry.ts'
+import { CompileHintsPlugin } from './plugins/compile-hints.ts'
+import { ClientChunksPlugin } from './plugins/client-chunks.ts'
 import { VitePluginCheckerPlugin } from './plugins/vite-plugin-checker.ts'
 import { AnalyzePlugin } from './plugins/analyze.ts'
-import { DevServerPlugin } from './plugins/dev-server.ts'
+import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
-import { ViteNodePlugin } from './plugins/vite-node.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
+import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { PerfPlugin } from './plugins/perf.ts'
+import { BuildReportPlugin } from './plugins/build-report.ts'
+import { TransformCachePlugin } from './plugins/transform-cache.ts'
 import { isNavigationRequest, warmupViteServer } from './utils/warmup.ts'
 
 export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
-  const useAsyncEntry = nuxt.options.experimental.asyncEntry || nuxt.options.dev
-  const entry = await resolvePath(resolve(nuxt.options.appDir, useAsyncEntry ? 'entry.async' : 'entry'))
-
   nuxt.options.modulesDir.push(distDir)
 
-  // Register Nitro plugin to fix SSR error stacktraces in dev mode
-  if (nuxt.options.dev) {
-    const nitro = useNitro()
-    nitro.options.virtual['#internal/nitro/ssr-stacktrace'] = `export { default } from ${JSON.stringify(resolve(distDir, 'fix-stacktrace'))}`
-    nitro.options.plugins.push('#internal/nitro/ssr-stacktrace')
-    nitro.options.alias['#vite-node'] = resolve(distDir, 'vite-node')
-    nitro.options.virtual['#internal/nuxt/vite-node-runner.mjs'] = () => `export { default } from ${JSON.stringify(resolve(distDir, 'vite-node-runner'))}`
-  }
+  const nitro = nuxt.options.dev ? tryUseNitro() : undefined
 
-  let allowDirs = [
-    nuxt.options.appDir,
-    nuxt.options.workspaceDir,
-    ...nuxt.options.modulesDir,
-    ...getLayerDirectories(nuxt).map(d => d.root),
-    ...Object.values(nuxt.apps).flatMap(app => [
-      ...app.components.map(c => dirname(c.filePath)),
-      ...app.plugins.map(p => dirname(p.src)),
-      ...app.middleware.map(m => dirname(m.path)),
-      ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
-      dirname(nuxt.apps.default!.rootComponent!),
-      dirname(nuxt.apps.default!.errorComponent!),
-    ]),
-  ].filter(d => d && existsSync(d))
+  const allowDirs = nuxt.options.dev
+    ? removeNestedDirs([
+        nuxt.options.appDir,
+        nuxt.options.workspaceDir,
+        ...nuxt.options.modulesDir,
+        ...getAncestorModulesDirs(nuxt.options.rootDir),
+        ...getLayerDirectories(nuxt).map(d => d.root),
+        ...Object.values(nuxt.apps).flatMap(app => [
+          ...app.components.map(c => dirname(c.filePath)),
+          ...app.plugins.map(p => dirname(p.src)),
+          ...app.middleware.map(m => dirname(m.path)),
+          ...Object.values(app.layouts || {}).map(l => dirname(l.file)),
+          dirname(nuxt.apps.default!.rootComponent!),
+          dirname(nuxt.apps.default!.errorComponent!),
+        ]),
+      ]).filter(d => existsSync(d))
+    : []
 
-  allowDirs = allowDirs.filter(d =>
-    !allowDirs.some(other => other !== d && d.startsWith(other + '/')),
-  )
+  const { $client, $server } = nuxt.options.vite
+  const viteConfig = resolveViteOptions(nuxt)
 
-  const { $client, $server, ...viteConfig } = nuxt.options.vite
+  const [entry, vue, postcssPlugins, fsDeny] = await Promise.all([
+    resolvePath(resolveAppEntry(nuxt)),
+    resolveVueIntegration(nuxt, viteConfig),
+    resolvePostcssPlugins<PostcssPlugin>(nuxt),
+    nuxt.options.dev
+      ? (async () => {
+          // a configured `server.fs.deny` replaces Vite's defaults
+          const defaultDeny = viteConfig.server?.fs?.deny ? [] : (await resolveConfig({ configFile: false, envDir: false, logLevel: 'silent' }, 'serve')).server.fs.deny
+          return [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
+        })()
+      : Promise.resolve(undefined),
+  ])
 
   const mockEmpty = resolveModulePath('mocked-exports/empty', { from: import.meta.url })
 
@@ -93,12 +101,16 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     ? undefined
     : (chunk: PreRenderedAsset) => withoutLeadingSlash(join(nuxt.options.app.buildAssetsDir, `${sanitizeFilePath(filename(chunk.names[0]!))}.[hash].[ext]`))
 
+  // production bundles are reported through the `build:environment:*` hooks, so Vite only
+  // prints warnings and errors unless the project sets a level itself
+  const reportsBuild = !nuxt.options.dev && nuxt.options.logLevel !== 'silent' && !viteConfig.logLevel
+
   const config: vite.InlineConfig = mergeConfig(
-    {
+    mergeConfig({
       base: nuxt.options.dev
         ? joinURL(nuxt.options.app.baseURL.replace(/^\.\//, '/') || '/', nuxt.options.app.buildAssetsDir)
         : undefined,
-      logLevel: logLevelMap[nuxt.options.logLevel] ?? logLevelMap.info,
+      logLevel: reportsBuild ? 'warn' : logLevelMap[nuxt.options.logLevel] ?? logLevelMap.info,
       experimental: {
         renderBuiltUrl: (filename, { type, hostType, ssr }) => {
           if (hostType !== 'js') {
@@ -121,7 +133,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         },
       },
       // `nitro/vite`'s plugin runs the build process, including prerendering + asset copying
-      ...nuxt.options.experimental.nitroViteEnvironment
+      ...!useServerBuild(nuxt).buildsSeparately
         ? {}
         : {
             builder: {
@@ -129,11 +141,11 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
                 // run serially to preserve the order of client, server builds
                 const environments = Object.values(builder.environments)
                 for (const environment of environments) {
-                  logger.restoreAll()
-                  nuxt._perf?.startPhase(`vite:${environment.name}`)
+                  const { input, build } = environment.config
+                  if (!input && !build.rolldownOptions.input && !build.lib && typeof build.ssr !== 'string') {
+                    continue
+                  }
                   await builder.build(environment)
-                  nuxt._perf?.endPhase(`vite:${environment.name}`)
-                  logger.wrapAll()
                   await nuxt.callHook('vite:compiled')
                 }
               },
@@ -146,14 +158,14 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           dev: {
             warmup: warmupEntries(nuxt, entry),
           },
-          ...clientEnvironment(nuxt, entry),
+          ...clientEnvironment(nuxt, entry, viteConfig),
         },
         ssr: {
           consumer: 'server',
           dev: {
             warmup: warmupEntries(nuxt, serverEntry),
           },
-          ...ssrEnvironment(nuxt, serverEntry),
+          ...ssrEnvironment(nuxt, serverEntry, viteConfig),
         },
       },
       ssr: ssr(nuxt),
@@ -166,23 +178,26 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           // Cannot destructure property 'AbortController' of ..
           'abort-controller': mockEmpty,
         },
-        dedupe: [
-          'vue',
-        ],
       },
-      // TODO: devSourcemap
-      css: await resolveCSSOptions(nuxt),
+      css: {
+        postcss: {
+          plugins: postcssPlugins,
+        },
+      },
       define: {
         __NUXT_VERSION__: JSON.stringify(nuxt._version),
         __NUXT_ASYNC_CONTEXT__: nuxt.options.experimental.asyncContext,
       },
       build: {
         copyPublicDir: false,
+        reportCompressedSize: reportsBuild ? false : undefined,
+        // TODO: drop once https://github.com/vitejs/vite-plugin-vue/pull/906 is released
+        ...(!nuxt.options.dev && !useServerBuild(nuxt).buildsSeparately && nuxt.options.sourcemap.server
+          ? { sourcemap: nuxt.options.sourcemap.server === 'nosource' ? true : nuxt.options.sourcemap.server }
+          : {}),
         rolldownOptions: {
           output: {
-            sourcemapIgnoreList: (relativeSourcePath) => {
-              return relativeSourcePath.includes('node_modules') || relativeSourcePath.includes(nuxt.options.buildDir)
-            },
+            sourcemapIgnoreList: createSourcemapIgnoreList(nuxt.options.buildDir),
             sanitizeFileName: sanitizeFilePath,
             assetFileNames,
           },
@@ -203,15 +218,15 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       plugins: [
         // per-plugin timing when profiling is enabled
         PerfPlugin(nuxt),
+        BuildReportPlugin(nuxt),
         // add resolver for modules used in virtual files
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
-        vuePlugin(viteConfig.vue),
-        ...VueJsxPlugin(nuxt, viteConfig.vueJsx),
+        SSRExternalResolvePlugin(nuxt),
+        ...vue.plugins,
         ClientManifestPlugin(nuxt),
-        // After ClientManifestPlugin so its dev `clientManifest` override wins.
-        ViteNodePlugin(nuxt),
-        ServerEntryPlugin(nuxt, entry),
+        ServerEntryPlugin(nuxt, serverEntry),
+        DevListenerPlugin(nuxt),
         DevServerPlugin(nuxt),
         TemplateHMRPlugin(nuxt),
         // lower decorators after Vue SFC compilation and TypeScript stripping
@@ -222,44 +237,49 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           baseURL: nuxt.options.app.baseURL,
         }),
         ReplacePlugin(),
-        LayerDepOptimizePlugin(nuxt),
+        OptimizeDepsPlugin(nuxt),
         SSRStylesPlugin(nuxt),
         EnvironmentsPlugin(nuxt),
         // Add type-checking
         VitePluginCheckerPlugin(nuxt),
-        // tell rollup's nitro build about the original sources of the generated vite server build
-        SourcemapPreserverPlugin(nuxt),
         // client-only plugins
         DevStyleSSRPlugin({
           srcDir: nuxt.options.srcDir,
           buildAssetsURL: joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir),
         }),
         RuntimePathsPlugin(),
-        // Type checking client panel
-        TypeCheckPlugin(nuxt),
         ModulePreloadPolyfillPlugin(),
         // ensure changes in chunks do not invalidate whole build
         StableEntryPlugin(nuxt),
+        CompileHintsPlugin(nuxt),
+        ClientChunksPlugin(nuxt),
         AnalyzePlugin(nuxt),
         OptimizeDepsHintPlugin(nuxt),
+        TransformCachePlugin(nuxt),
+        ParallelBuildPlugin(nuxt),
       ],
       appType: 'custom',
       server: {
         middlewareMode: true,
+        allowedHosts: nuxt.options.devServer.allowedHosts,
         watch: { ...nuxt.options.watchers.chokidar, ignored: [isIgnored, /[\\/]node_modules[\\/]/] },
         fs: {
-          allow: [...new Set(allowDirs)],
+          allow: allowDirs,
+          deny: fsDeny,
         },
       },
-    } satisfies ViteConfig,
-    {
-      ...viteConfig,
+    } satisfies ViteConfig, vue.config),
+    mergeConfig(viteConfig, {
       environments: {
         ssr: $server,
         client: $client,
       },
-    },
+    }),
   )
+
+  if (Array.isArray(config.server?.allowedHosts)) {
+    config.server.allowedHosts = [...new Set(config.server.allowedHosts)]
+  }
 
   // In build mode we explicitly override any vite options that vite is relying on
   // to detect whether to inject production or development code (such as HMR code)
@@ -268,14 +288,32 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
     config.build!.watch = undefined
   }
 
-  userOptimizeDepsInclude.set(nuxt, [...((config.optimizeDeps?.include as string[]) || [])])
+  userOptimizeDepsInclude.set(nuxt, [...(config.optimizeDeps?.include || [])])
 
   const ctx = { nuxt, entry, config: config as ViteConfig }
   await nuxt.callHook('vite:extend', ctx)
 
   const callbacks = optimizerCallbacks.get(nuxt)
-  config.customLogger = createViteLogger(config, { onNewDeps: callbacks?.onNewDeps, onStaleDep: callbacks?.onStaleDep })
+  const devErrors = nuxt.options.dev ? createDevErrorReporter(nuxt, { print: rendered => logger.log(rendered) }) : undefined
+  config.customLogger = createViteLogger(config, {
+    onNewDeps: callbacks?.onNewDeps,
+    onStaleDep: callbacks?.onStaleDep,
+    onTransformError: devErrors
+      ? (error) => {
+          if (!isTransformError(error)) {
+            return false
+          }
+          devErrors.report(error).catch(() => {})
+          return true
+        }
+      : undefined,
+  })
   config.configFile = false
+  if (devErrors) {
+    const { CheckerBridgePlugin } = await import('./checker-bridge.ts')
+    config.plugins!.push(DevErrorsPlugin(devErrors), DevRequestErrorsPlugin(devErrors), await DevErrorsDevToolsPlugin(nuxt, devErrors), CheckerBridgePlugin(devErrors))
+    config.plugins!.push(...await vue.problemPlugins(config.plugins!, devErrors))
+  }
 
   for (const environment of ['client', 'ssr']) {
     const environments = { [environment]: config.environments![environment]! }
@@ -300,24 +338,27 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       return server.close()
     })
     await server.environments.ssr.pluginContainer.buildStart({})
-    startClientWarmup(nuxt, server, entry)
+    startWarmup(nuxt, server, entry, serverEntry)
   }, 'Vite dev server built')
   nuxt._perf?.endPhase('vite:dev-server')
 }
 
 const WARMUP_MAX_MODULES = 5000
 const WARMUP_MAX_DURATION = 20_000
+// the part of that budget kept for the client crawl, so a slow server graph does not leave the client graph cold.
+// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms.
+const WARMUP_CLIENT_MIN_DURATION = 2_000
 
 function warmupEntries (nuxt: Nuxt, entry: string) {
   return nuxt.options.vite.warmupEntry === false ? [] : [entry]
 }
 
-function startClientWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string) {
+function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, serverEntry: string) {
   if (nuxt.options.test || nuxt.options.vite.warmupEntry === false) { return }
 
   let stop = false
   let inFlight = 0
-  const observer = {
+  const observer: vite.Connect.ServerStackItem = {
     route: '',
     handle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => {
       if (isNavigationRequest(req)) {
@@ -328,24 +369,38 @@ function startClientWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: strin
       }
       next()
     },
-  } as (typeof server.middlewares.stack)[number]
+  }
   server.middlewares.stack.unshift(observer)
 
   nuxt.hook('close', () => { stop = true })
 
-  const run = async () => {
+  const crawl = async (label: string, environment: vite.DevEnvironment, entries: string[], maxDuration: number) => {
     try {
-      const { modules, visited, duration, stopped } = await warmupViteServer(server.environments.client as vite.DevEnvironment, [entry], {
+      const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
         root: server.config.root,
         base: server.config.base,
         maxModules: WARMUP_MAX_MODULES,
-        maxDuration: WARMUP_MAX_DURATION,
+        maxDuration,
         shouldStop: () => stop,
         shouldPause: () => inFlight > 0,
       })
-      logger.debug(`Vite client warmed up ${modules} of ${visited} modules in ${Math.round(duration)}ms${stopped ? ' (abandoned)' : ''}`)
+      logger.debug(`Vite ${label} warmed up ${modules} of ${visited} modules in ${Math.round(duration)}ms${stopped ? ' (abandoned)' : ''}`)
     } catch (error) {
-      logger.debug('Vite client warmup failed with:', error)
+      logger.debug(`Vite ${label} warmup failed with:`, error)
+    }
+  }
+
+  const run = async () => {
+    // both crawls share one budget so speculative work cannot outlive it twice over
+    const deadline = performance.now() + WARMUP_MAX_DURATION
+    try {
+      // the first visitor waits on the document before the browser asks for any
+      // client module, so the server graph is warmed first
+      await crawl('server', server.environments.ssr, [serverEntry], WARMUP_MAX_DURATION - WARMUP_CLIENT_MIN_DURATION)
+      if (!stop) {
+        // transforms still in flight when the server crawl stops can overrun it, and do not count against the client's part
+        await crawl('client', server.environments.client, [entry], Math.max(WARMUP_CLIENT_MIN_DURATION, deadline - performance.now()))
+      }
     } finally {
       const index = server.middlewares.stack.indexOf(observer)
       if (index !== -1) {
@@ -354,17 +409,50 @@ function startClientWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: strin
     }
   }
 
-  // we hook to avoid blocking nitro's build, and do not await crawl so we don't block the dev server
-  if (nuxt.options.experimental.nitroViteEnvironment) {
-    nuxt.hooks.hookOnce('build:done', () => { void run() })
-  } else {
-    useNitro().hooks.hookOnce('compiled', () => { void run() })
-  }
+  // we do not await the crawl so we don't block the dev server
+  nuxt.hooks.hookOnce('build:done', () => { void run() })
 }
 
-async function withLogs (fn: () => Promise<unknown>, message: string, enabled = true) {
-  if (!enabled) { return fn() }
+/**
+ * Globs matching server bundles written by Nitro, which can inline private runtime config.
+ */
+function getServerOutputDeny (nuxt: Nuxt, output?: { dir?: string, serverDir?: string }) {
+  const deny: string[] = []
+  const configured = nuxt.options.nitro.output
+  const dirs = [
+    '.output',
+    configured?.dir,
+    configured?.serverDir,
+    output?.dir,
+    output?.serverDir,
+    resolve(nuxt.options.buildDir, 'prerender'),
+    'node_modules/.cache/nuxt/.nuxt/prerender',
+  ]
+  const projectDirs = [nuxt.options.rootDir, nuxt.options.srcDir, nuxt.options.buildDir]
+  for (const dir of dirs) {
+    if (!dir || dir.includes('{{')) {
+      continue
+    }
+    const resolved = resolve(nuxt.options.rootDir, dir)
+    if (!projectDirs.some(d => isPathInside(d, resolved))) {
+      deny.push(`${escapeGlob(withoutTrailingSlash(resolved))}/**`)
+    }
+  }
+  return [...new Set(deny)]
+}
 
+function isPathInside (path: string, dir: string) {
+  const rel = relative(dir, path)
+  return !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+const GLOB_SPECIAL_CHARS_RE = /[\\*?[\]{}()!+@|]/g
+
+function escapeGlob (path: string) {
+  return path.replace(GLOB_SPECIAL_CHARS_RE, '\\$&')
+}
+
+async function withLogs (fn: () => Promise<unknown>, message: string) {
   const start = performance.now()
   await fn()
   const duration = performance.now() - start

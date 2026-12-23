@@ -1,16 +1,31 @@
 import { existsSync } from 'node:fs'
-import { useNitro } from '@nuxt/kit'
-import { withLeadingSlash, withTrailingSlash } from 'ufo'
+import { getLayerDirectories, tryUseNitro, tryUseNuxt } from '@nuxt/kit'
+import { joinURL, withLeadingSlash, withTrailingSlash } from 'ufo'
 import { dirname, relative } from 'pathe'
 import { generateTransform, rolldownString } from 'rolldown-string'
-import { isCSSRequest } from 'vite'
+import jsTokens from 'js-tokens'
+import type { Token } from 'js-tokens'
 import type { Plugin } from 'vite'
+
+import { isInlineStyleId } from '../utils/inline-styles.ts'
 
 const PREFIX = '\0virtual:public?'
 const PREFIX_RE = /^\0virtual:public\?/
 const CSS_URL_RE = /url\((\/[^)]+)\)/g
 const CSS_URL_SINGLE_RE = /url\(\/[^)]+\)/
-const RENDER_CHUNK_RE = /(?<= = )['"`]/
+const CSS_REQUEST_RE = /\.(?:css|less|sass|scss|styl|stylus|pcss|postcss|sss)(?:$|\?)/
+
+function stringDelimiter (token: Token) {
+  switch (token.type) {
+    case 'StringLiteral':
+      return token.value[0]!
+    case 'NoSubstitutionTemplate':
+    case 'TemplateHead':
+    case 'TemplateMiddle':
+    case 'TemplateTail':
+      return '`'
+  }
+}
 
 interface VitePublicDirsPluginOptions {
   dev?: boolean
@@ -26,17 +41,19 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
       apply () {
         return !!options.dev && !!options.baseURL && options.baseURL !== '/'
       },
-      transform (code, id, meta?: unknown) {
-        if (!isCSSRequest(id) || !CSS_URL_SINGLE_RE.test(code)) { return }
-
-        const s = rolldownString(code, id, meta)
-        for (const [full, url] of code.matchAll(CSS_URL_RE)) {
-          if (url && resolveFromPublicAssets(url)) {
-            s.replace(full, `url(${options.baseURL}${url})`)
+      transform: {
+        filter: { id: CSS_REQUEST_RE, code: CSS_URL_SINGLE_RE },
+        handler (code, id, meta?: unknown) {
+          const s = rolldownString(code, id, meta)
+          for (const match of code.matchAll(CSS_URL_RE)) {
+            const [full, url] = match
+            if (url && resolveFromPublicAssets(url)) {
+              s.update(match.index, match.index + full.length, `url(${joinURL(options.baseURL!, url)})`)
+            }
           }
-        }
 
-        return generateTransform(s, id)
+          return generateTransform(s, id)
+        },
       },
     },
     {
@@ -63,21 +80,37 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
           }
         },
       },
-      renderChunk (code, chunk) {
-        if (!chunk.facadeModuleId?.includes('?inline&used')) { return }
+      renderChunk: {
+        // only chunks with a root-relative `url()` can reference a public asset
+        filter: { code: CSS_URL_SINGLE_RE },
+        handler (code, chunk, outputOptions, meta?: unknown) {
+          if (!isInlineStyleId(chunk.facadeModuleId)) { return }
 
-        const s = rolldownString(code, chunk.fileName)
-        const q = code.match(RENDER_CHUNK_RE)?.[0] || '"'
-        for (const [full, url] of code.matchAll(CSS_URL_RE)) {
-          if (url && resolveFromPublicAssets(url)) {
-            s.replace(full, `url(${q} + publicAssetsURL(${q}${url}${q}) + ${q})`)
+          const s = rolldownString(code, chunk.fileName, meta)
+          let offset = 0
+          for (const token of jsTokens(code)) {
+            const start = offset
+            offset += token.value.length
+            const q = stringDelimiter(token)
+            if (!q) { continue }
+            for (const match of token.value.matchAll(CSS_URL_RE)) {
+              const [full, url] = match
+              if (url && resolveFromPublicAssets(url)) {
+                const index = start + match.index
+                s.update(index, index + full.length, `url(${q} + publicAssetsURL(${q}${url}${q}) + ${q})`)
+              }
+            }
           }
-        }
 
-        if (s.hasChanged()) {
+          if (!s.hasChanged()) {
+            return
+          }
           s.prepend(`import { publicAssetsURL } from '#internal/nuxt/paths';`)
-        }
-        return generateTransform(s, chunk.fileName)
+          if (!outputOptions?.sourcemap) {
+            return { code: s.toString(), map: null }
+          }
+          return generateTransform(s, chunk.fileName)
+        },
       },
       generateBundle (_outputOptions, bundle) {
         for (const [file, chunk] of Object.entries(bundle)) {
@@ -103,10 +136,12 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
 
 const PUBLIC_ASSETS_RE = /[?#].*$/
 export function useResolveFromPublicAssets () {
-  const nitro = useNitro()
+  const nitro = tryUseNitro()
+  const nuxt = nitro ? undefined : tryUseNuxt()
+  const layerPublicAssets = nuxt ? getLayerDirectories(nuxt).map(dirs => ({ dir: dirs.public, baseURL: '/' })) : []
 
   function resolveFromPublicAssets (id: string) {
-    for (const dir of nitro.options.publicAssets) {
+    for (const dir of nitro?.options.publicAssets || layerPublicAssets) {
       if (!id.startsWith(withTrailingSlash(dir.baseURL || '/'))) { continue }
       const path = id.replace(PUBLIC_ASSETS_RE, '').replace(withTrailingSlash(dir.baseURL || '/'), withTrailingSlash(dir.dir))
       if (existsSync(path)) {
