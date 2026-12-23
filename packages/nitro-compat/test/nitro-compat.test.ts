@@ -95,6 +95,16 @@ describe('createNitroCompat', () => {
     expect(active.runtimeEntry()).toMatch(/runtime[\\/]entry\.ts$/)
     expect(active.isActive()).toBe(true)
   })
+
+  it('returns legacy-only import presets only when `nitroLegacy.imports` is off', () => {
+    const names = (presets: ReturnType<ReturnType<typeof createCompat>['legacyOnlyImportsPresets']>) =>
+      presets.flatMap(preset => preset.imports.map(entry => typeof entry === 'string' ? entry : entry.as ?? entry.name)).sort()
+
+    expect(names(createCompat(false).legacyOnlyImportsPresets())).toEqual(['defineRenderHandler', 'useEvent'])
+    expect(names(createCompat({ h3: true, imports: false }).legacyOnlyImportsPresets())).toEqual(['defineRenderHandler', 'useEvent'])
+    expect(createCompat({ imports: true }).legacyOnlyImportsPresets()).toEqual([])
+    expect(createCompat(true).legacyOnlyImportsPresets()).toEqual([])
+  })
 })
 
 describe('keepCachedQuery', () => {
