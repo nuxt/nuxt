@@ -9,7 +9,6 @@
 declare const anyValue: any
 
 export {
-  anyValue as alwaysRunFetchOnKeyChange,
   anyValue as appBaseURL,
   anyValue as appHead,
   anyValue as appId,
@@ -19,10 +18,8 @@ export {
   anyValue as appPageTransition,
   anyValue as appSpaLoaderAttrs,
   anyValue as appViewTransition,
-  anyValue as asyncCallHook,
   anyValue as asyncDataDefaults,
   anyValue as chunkErrorEvent,
-  anyValue as clientNodePlaceholder,
   anyValue as componentIslands,
   anyValue as cookieStore,
   anyValue as crawlLinks,
@@ -40,7 +37,6 @@ export {
   anyValue as nuxtLinkDefaults,
   anyValue as outdatedBuildInterval,
   anyValue as payloadExtraction,
-  anyValue as pendingWhenIdle,
   anyValue as prefetchPreloadTags,
   anyValue as purgeCachedData,
   anyValue as rawVaporSlotKey,

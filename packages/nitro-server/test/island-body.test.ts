@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { H3Event } from 'nitro/h3'
-import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../src/runtime/utils/island-props.ts'
+import { getIslandHash } from '#app/island-hash'
+import { MAX_ISLAND_PROPS_BYTES, MAX_ISLAND_PROP_DEPTH } from '../src/runtime/utils/island-props.ts'
 
 vi.mock('#internal/nuxt/nitro-config.mjs', () => ({ NUXT_SHARED_DATA: false }))
 vi.mock('#internal/nuxt/dev-client-css', () => ({ getDevClientCss: () => undefined }))
 vi.mock('nitro/kv', () => ({ useKV: () => ({ getItem: () => null, setItem: () => {} }) }))
 
 const ISLAND_URL = 'http://localhost/__nuxt_island/Foo_abc.json'
-const CHUNK_BYTES = 64 * 1024
 
-describe('island handler request body', () => {
+describe('island handler', () => {
   beforeAll(() => {
     vi.stubGlobal('__TEST_PRERENDER__', false)
   })
@@ -18,52 +18,53 @@ describe('island handler request body', () => {
     vi.unstubAllGlobals()
   })
 
-  it('refuses a body declared over the drain cap without reading it', async () => {
-    const body = countedStream(Infinity)
-    const request = new Request(ISLAND_URL, {
-      method: 'POST',
-      body: body.stream,
-      headers: { 'content-length': String(MAX_ISLAND_DRAIN_BYTES + 1) },
-      duplex: 'half',
-    } as RequestInit)
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])('refuses a %s request without reading its body', async (method) => {
+    const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
+    const renderer = vi.spyOn(rendererInstance, 'getSSRRenderer')
+    const body = countedStream()
+    const request = new Request(ISLAND_URL, { method, body: body.stream, duplex: 'half' } as RequestInit)
 
-    await expect(callHandler(request)).rejects.toMatchObject({ status: 413 })
-    expect(body.pulled()).toBe(0)
+    try {
+      const error = await callHandler(request).catch(error => error)
+      expect(error).toMatchObject({ status: 405 })
+      expect(new Headers(error.headers).get('allow')).toBe('GET, HEAD')
+      expect(body.pulled()).toBe(0)
+      expect(request.bodyUsed).toBe(false)
+      expect(renderer).not.toHaveBeenCalled()
+    } finally {
+      renderer.mockRestore()
+    }
   })
 
-  it('drains a chunked body over the body cap, then refuses it', async () => {
-    const chunks = Math.ceil(MAX_ISLAND_BODY_BYTES / CHUNK_BYTES) + 2
-    const body = countedStream(chunks)
-    const request = new Request(ISLAND_URL, { method: 'POST', body: body.stream, duplex: 'half' } as RequestInit)
-
-    await expect(callHandler(request)).rejects.toMatchObject({ status: 413 })
-    expect(body.pulled()).toBe(chunks)
-    expect(body.cancelled()).toBe(false)
+  it.each(['GET', 'HEAD'])('reads the props of a %s request from its query', async (method) => {
+    const { rendererInstance } = await import('../src/runtime/utils/renderer/options.ts')
+    const runtimeConfig = vi.spyOn(rendererInstance.options, 'runtimeConfig').mockReturnValue({ public: {}, app: {} } as any)
+    const callHook = vi.spyOn(rendererInstance.hooks, 'callHook').mockResolvedValue(undefined as never)
+    let props: unknown
+    const renderer = vi.spyOn(rendererInstance, 'getSSRRenderer').mockResolvedValue({
+      renderToString: (context: any) => {
+        props = context.islandContext.props
+        return Promise.resolve({ html: '<p>content</p>' })
+      },
+    } as any)
+    const serialized = JSON.stringify({ count: 1 })
+    const url = `http://localhost/__nuxt_island/Foo_${getIslandHash({ name: 'Foo', props: serialized })}.json?props=${encodeURIComponent(serialized)}`
+    try {
+      const response = await callHandler(new Request(url, { method }))
+      expect(response.status).toBe(200)
+      expect(props).toEqual({ count: 1 })
+    } finally {
+      renderer.mockRestore()
+      callHook.mockRestore()
+      runtimeConfig.mockRestore()
+    }
   })
 
-  it('stops reading a chunked body at the drain cap', async () => {
-    const body = countedStream(Infinity)
-    const request = new Request(ISLAND_URL, { method: 'POST', body: body.stream, duplex: 'half' } as RequestInit)
-
-    await expect(callHandler(request)).rejects.toMatchObject({ status: 413 })
-    expect(body.cancelled()).toBe(true)
-    expect(body.pulled() * CHUNK_BYTES).toBeLessThanOrEqual(MAX_ISLAND_DRAIN_BYTES + 2 * CHUNK_BYTES)
-  })
-
-  it('bounds draining when an oversized content-length understates the actual stream', async () => {
-    const chunks = Math.ceil(MAX_ISLAND_DRAIN_BYTES / CHUNK_BYTES) + 4
-    const body = countedStream(chunks)
-    const request = new Request(ISLAND_URL, {
-      method: 'POST',
-      body: body.stream,
-      headers: { 'content-length': String(MAX_ISLAND_BODY_BYTES + 1) },
-      duplex: 'half',
-    } as RequestInit)
-
-    await expect(callHandler(request)).rejects.toMatchObject({ status: 413 })
-    expect(body.cancelled()).toBe(true)
-    expect(body.pulled()).toBeLessThan(chunks)
-    expect(body.pulled() * CHUNK_BYTES).toBeLessThanOrEqual(MAX_ISLAND_DRAIN_BYTES + 2 * CHUNK_BYTES)
+  it('limits the size and depth of the props in the query', async () => {
+    const large = JSON.stringify('x'.repeat(MAX_ISLAND_PROPS_BYTES))
+    const deep = '['.repeat(MAX_ISLAND_PROP_DEPTH + 1)
+    await expect(callHandler(new Request(`${ISLAND_URL}?props=${encodeURIComponent(large)}`))).rejects.toMatchObject({ status: 413 })
+    await expect(callHandler(new Request(`${ISLAND_URL}?props=${encodeURIComponent(deep)}`))).rejects.toMatchObject({ status: 400, statusText: 'Island request props too deeply nested' })
   })
 
   it('rejects dot-segment urls and detects recursion cycles in renderIslandInProcess', async () => {
@@ -182,22 +183,13 @@ async function callHandler (request: Request): Promise<Response> {
   return handler(new H3Event(request))
 }
 
-function countedStream (chunks: number) {
+function countedStream () {
   let pulled = 0
-  let cancelled = false
-  const chunk = new Uint8Array(CHUNK_BYTES).fill(0x20)
   const stream = new ReadableStream<Uint8Array>({
     pull (controller) {
-      if (pulled >= chunks) {
-        controller.close()
-        return
-      }
       pulled++
-      controller.enqueue(chunk)
-    },
-    cancel () {
-      cancelled = true
+      controller.enqueue(new Uint8Array(64 * 1024))
     },
   }, { highWaterMark: 0 })
-  return { stream, pulled: () => pulled, cancelled: () => cancelled }
+  return { stream, pulled: () => pulled }
 }

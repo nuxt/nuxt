@@ -172,12 +172,12 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, experimental: { viteEnvironmentApi: true, headNext: false, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, serverAppConfig: false, typedPages: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, unhead: { legacy: true } as NuxtConfig['unhead'], experimental: { viteEnvironmentApi: true, clientNodePlaceholder: false, asyncCallHook: true, alwaysRunFetchOnKeyChange: true, pendingWhenIdle: true, clientFallback: true, headNext: false, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, parseErrorData: false, serverAppConfig: false, typedPages: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`, `unhead.legacy`' })
     expect(reportExperimental).toHaveBeenCalledOnce()
-    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.headNext`, `experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.alwaysRunFetchOnKeyChange`, `experimental.asyncCallHook`, `experimental.clientFallback`, `experimental.clientNodePlaceholder`, `experimental.headNext`, `experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.parseErrorData`, `experimental.pendingWhenIdle`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
     reportExperimental.mockRestore()
   })

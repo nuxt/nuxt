@@ -155,7 +155,7 @@ export default withMatrix({
     ],
   },
   optimization: {
-    keyedComposables: [
+    keyedFunctions: [
       {
         name: 'useCustomKeyedComposable',
         source: '~/other-composables-folder/custom-keyed-composable',
@@ -171,7 +171,6 @@ export default withMatrix({
     runtimeBaseURL: true,
     decorators: true,
     typedPages: true,
-    clientFallback: true,
     prerenderErrorPages: true,
     restoreState: true,
     clientNodeCompat: true,

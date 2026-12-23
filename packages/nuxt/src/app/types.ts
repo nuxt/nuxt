@@ -242,27 +242,11 @@ export interface IslandRenderState {
   root?: VNode
 }
 
-export interface NuxtIslandSlotResponse {
-  props: Array<unknown>
-  scopeId?: string
-  fallback?: string
-}
-
-export interface NuxtIslandClientResponse {
-  html: string
-  props: unknown
-  chunk: string
-  slots?: Record<string, string>
-  uid?: string
-}
-
 export interface NuxtIslandContext {
   id?: string
   name: string
   props?: Record<string, any>
   url: string
-  slots: Record<string, Omit<NuxtIslandSlotResponse, 'fallback'>>
-  components: Record<string, Omit<NuxtIslandClientResponse, 'html'>>
 }
 
 /** @internal */
@@ -291,9 +275,6 @@ export interface NuxtIslandResponse {
    */
   chunks?: Record<string, string>
   head: SerializableHead
-  props?: Record<string, Record<string, any>>
-  components?: Record<string, NuxtIslandClientResponse>
-  slots?: Record<string, NuxtIslandSlotResponse>
 }
 
 export interface NuxtRenderHTMLContext {

@@ -155,12 +155,11 @@ function getFragmentChildren (element: RendererNode | null, blocks: string[] = [
 
 /**
  * Return a static vnode from an element
- * Default to a div if the element is not found and if a fallback is not provided
+ * Default to a div if the element is not found
  * @param el renderer node retrieved from the component internal instance
- * @param staticNodeFallback fallback string to use if the element is not found. Must be a valid HTML string
  */
-export function elToStaticVNode (el: RendererNode | null, staticNodeFallback?: string): VNode {
-  const fragment: string[] | undefined = el ? getFragmentHTML(el) : staticNodeFallback ? [staticNodeFallback] : undefined
+export function elToStaticVNode (el: RendererNode | null): VNode {
+  const fragment = getFragmentHTML(el)
   if (fragment) {
     return createStaticVNode(fragment.join(''), fragment.length)
   }

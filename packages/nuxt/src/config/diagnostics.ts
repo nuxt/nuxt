@@ -26,11 +26,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Use one of `silent`, `info`, or `verbose`.',
       docs: false,
     },
-    NUXT_B5013: {
-      why: '`unhead.legacy` is ignored when `future.compatibilityVersion` >= 5.',
-      fix: 'Remove deprecated head patterns (`hid`, `vmid`, `children`, `body: true`, `renderPriority`) and resolve promise values before passing them to `useHead`.',
-      docs: false,
-    },
     NUXT_B5014: {
       why: 'Directly configuring the `vite.publicDir` option is not supported.',
       fix: 'Set `dir.public` instead. You can read more in `https://nuxt.com/docs/5.x/api/nuxt-config#public`.',
@@ -39,11 +34,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5015: {
       why: (p: { preset: string }) => `Unknown PostCSS order preset: \`${p.preset}\`.`,
       fix: 'Use a known preset name, or pass a function to `postcss.order`.',
-      docs: false,
-    },
-    NUXT_B5016: {
-      why: '`experimental.parseErrorData` is ignored. `error.data` is no longer stringified on its way to the error page, so there is nothing to opt out of.',
-      fix: 'Remove the option, and drop any `JSON.parse(error.data)` from your error page.',
       docs: false,
     },
     NUXT_B5020: {
@@ -94,6 +84,11 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5053: {
       why: (p: { option: string }) => `\`experimental.componentIslands\` uses \`${p.option}\`, which is no longer needed. Nuxt 5 has a single component islands implementation, where \`v-load-client\` works without \`selectiveClient\`.`,
       fix: 'Remove it from your `nuxt.config`, or replace `\'v2\'` with `true` to keep component islands enabled. See `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',
+      docs: false,
+    },
+    NUXT_B5054: {
+      why: (p: { option: string, replacement: string }) => `\`${p.option}\` is deprecated.`,
+      fix: (p: { option: string, replacement: string }) => `Use \`${p.replacement}\` instead. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#renamed-keyed-function-options\`.`,
       docs: false,
     },
   },

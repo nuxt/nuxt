@@ -9,7 +9,7 @@ import type { GenerateAppOptions, Nuxt, NuxtHooks, ResolvedNuxtTemplate, WatchEv
 import { createServerAutoImports, resolveNestedServerUtilsDirs, resolveServerImportDirs, watchServerAutoImports } from '../src/auto-imports.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from '../src/auto-imports-plugin.ts'
 import { ALL_NITRO_LEGACY_OPTIONS } from '../../nitro-compat/src/scope.ts'
-import { getServerImportsPresets } from '../../nitro-compat/src/imports.ts'
+import { getLegacyOnlyImportsPreset, getServerImportsPresets } from '../../nitro-compat/src/imports.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { getH3ImportsPreset, nuxtServerImportsPreset, serverImportsBase, v2ImportsPreset } from '../src/imports.ts'
 import { getLayerNodeModulesExcludePattern } from '../src/utils.ts'
@@ -374,6 +374,146 @@ describe('createServerAutoImports', () => {
       imports: '`import { defineEventHandler, getQuery } from \'nuxt/server\'`, `import { definePlugin as defineNitroPlugin } from \'nitro\'`, `import { defineCachedFunction } from \'nitro/cache\'`',
     })
     report.mockRestore()
+  })
+
+  it('reports Nitro v2 auto-imports that only the compat layer provides', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => report.mockRestore())
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true, presets: [nuxtServerImportsPreset, ...v2ImportsPreset] },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+
+    const tool = 'export default defineEventHandler(() => getRequestURL(useEvent()))'
+    const first = await autoImports.injectImports(tool, '/app/server/mcp/tools/search.ts')
+    await autoImports.injectImports(tool, '/app/server/mcp/tools/search.ts')
+    const render = await autoImports.injectImports('export default defineRenderHandler(() => ({ body: useEvent().path }))', '/app/server/routes/render.ts')
+    await autoImports.injectImports('import { useEvent } from \'./event\'\nexport default defineEventHandler(() => useEvent())', '/app/server/api/imported.ts')
+    await autoImports.injectImports('export default (useEvent: () => void) => useEvent()', '/app/server/api/shadowed.ts')
+    await autoImports.injectImports('export default (ctx: any) => ctx.useEvent()', '/app/server/api/property.ts')
+
+    expect(first?.s.toString()).not.toContain('import { useEvent }')
+    expect(render?.s.toString()).toBe('export default defineRenderHandler(() => ({ body: useEvent().path }))')
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalled())
+    expect(report).toHaveBeenCalledTimes(1)
+    expect(report).toHaveBeenCalledWith({
+      count: 2,
+      files: '`server/mcp/tools/search.ts` (`useEvent`)\n  - `server/routes/render.ts` (`defineRenderHandler`, `useEvent`)',
+      hints: 'For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly. For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
+    })
+  })
+
+  it('reports NUXT_B9019 for a call that is spread', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => report.mockRestore())
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+
+    await autoImports.injectImports('export default () => ({ ...useEvent().context })', '/app/server/api/spread.ts')
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalledWith(expect.objectContaining({ files: '`server/api/spread.ts` (`useEvent`)' })))
+  })
+
+  it('drops a pending NUXT_B9019 report once the file is fixed, and reports it again when it comes back', async () => {
+    vi.useFakeTimers()
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => {
+      vi.useRealTimers()
+      report.mockRestore()
+    })
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+    const file = '/app/server/api/fixed.ts'
+    const used = 'export default () => useEvent().path'
+    const imported = 'import { useEvent } from \'./event\'\nexport default () => useEvent().path'
+    const removed = 'export default () => 1'
+
+    for (const fixed of [imported, removed]) {
+      await autoImports.injectImports(used, file)
+      await autoImports.injectImports(fixed, file)
+      vi.runAllTimers()
+      expect(report).not.toHaveBeenCalled()
+    }
+
+    for (const fixed of [imported, removed]) {
+      await autoImports.injectImports(used, file)
+      await autoImports.injectImports(used, file)
+      vi.runAllTimers()
+      expect(report).toHaveBeenCalledTimes(1)
+      report.mockClear()
+      await autoImports.injectImports(fixed, file)
+    }
+  })
+
+  it('caps batched NUXT_B9019 reports at 10 files and scopes hints to reported names', async () => {
+    const report = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => report.mockRestore())
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      { legacyOnlyPresets: getLegacyOnlyImportsPreset() },
+    )
+
+    for (let i = 1; i <= 12; i++) {
+      const n = String(i).padStart(2, '0')
+      await autoImports.injectImports('export default defineRenderHandler(() => ({ body: "ok" }))', `/app/server/routes/render-${n}.ts`)
+    }
+
+    await vi.waitFor(() => expect(report).toHaveBeenCalled())
+    expect(report).toHaveBeenCalledTimes(1)
+    const call = report.mock.calls[0]![0]
+    expect(call.count).toBe(12)
+    expect(call.files.split('\n  - ')).toHaveLength(11)
+    expect(call.files).toContain('and 2 more')
+    expect(call.hints).toBe('For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly.')
+  })
+
+  it('reports NUXT_B9019 alongside NUXT_B9007 when server auto-imports are off', async () => {
+    const presetReport = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9007').mockImplementation(() => ({}) as any)
+    const legacyReport = vi.spyOn(nitroBuildDiagnostics, 'NUXT_B9019').mockImplementation(() => ({}) as any)
+    onTestFinished(() => {
+      presetReport.mockRestore()
+      legacyReport.mockRestore()
+    })
+    const autoImports = createServerAutoImports(
+      mockNuxt(),
+      { autoImport: true },
+      mkdtempSync(join(tmpdir(), 'server-auto-imports-')),
+      {
+        disabledPresets: [nuxtServerImportsPreset, ...v2ImportsPreset],
+        legacyOnlyPresets: getLegacyOnlyImportsPreset(),
+      },
+    )
+
+    const code = 'export default defineEventHandler(() => getRequestURL(useEvent()))'
+    const result = await autoImports.injectImports(code, '/app/server/api/check.ts')
+    expect(result?.s.toString()).toBe(code)
+
+    await vi.waitFor(() => {
+      expect(presetReport).toHaveBeenCalled()
+      expect(legacyReport).toHaveBeenCalled()
+    })
+    expect(presetReport).toHaveBeenCalledWith(expect.objectContaining({
+      count: 1,
+      files: '`server/api/check.ts` (`defineEventHandler`, `getRequestURL`)',
+    }))
+    expect(legacyReport).toHaveBeenCalledWith({
+      count: 1,
+      files: '`server/api/check.ts` (`useEvent`)',
+      hints: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
+    })
   })
 
   it.each([

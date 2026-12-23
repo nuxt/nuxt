@@ -33,7 +33,8 @@ export function useEvent (): H3EventType {
 /**
  * Bring an h3 v2 event up to the shape v1 server code expects: a populated
  * `event.context.nitro`, the private `event.context._nitro.routeRules` slot nitro v2
- * populated from `getRouteRules(event)`, `event.context.matchedRoute.path`, and an
+ * populated from `getRouteRules(event)`, `event.context.matchedRoute.path`,
+ * `event.context.cloudflare` when Cloudflare bindings are present, and an
  * `event.node` whose response forwards header and status writes onto the web response.
  */
 export function prepareLegacyEvent (event: H3EventType, getRouteRules?: RouteRulesResolver): H3EventType {
@@ -73,6 +74,14 @@ export function prepareLegacyEvent (event: H3EventType, getRouteRules?: RouteRul
       legacyRoutes.set(matched, legacy)
     }
     context.matchedRoute = legacy
+  }
+
+  if (!Object.hasOwn(context, 'cloudflare')) {
+    const runtime = event.req.runtime?.cloudflare
+    const env = runtime?.env ?? (globalThis as { __env__?: unknown }).__env__
+    if (env) {
+      context.cloudflare = { request: event.req, env, context: runtime?.context }
+    }
   }
 
   // each v1 handler prepares the event again, and must see the response a request hook wrapped
