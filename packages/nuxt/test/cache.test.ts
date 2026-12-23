@@ -369,10 +369,14 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(restored.sriHashes).toBe(expected.sriHashes)
   })
 
-  it('should refresh `csp:sriHashes` digests in a separately built server when a public script changes', async () => {
+  it.each([
+    ['public script', 'project/public'],
+    ['script in a `nitro.publicAssets` directory', 'vendor'],
+  ])('should refresh `csp:sriHashes` digests in a separately built server when a %s changes', async (_, dir) => {
     const rootDir = join(tmpDir, 'project')
-    const vendor = join(rootDir, 'public/vendor.js')
-    await mkdir(join(rootDir, 'public'))
+    const vendorDir = join(tmpDir, dir)
+    const vendor = join(vendorDir, 'vendor.js')
+    await mkdir(vendorDir)
     const digest = (code: string) => `sha384-${createHash('sha384').update(code).digest('base64')}`
 
     async function buildWith (code: string) {
@@ -382,6 +386,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
         overrides: {
           csp: true,
           server: { builder: '@nuxt/nitropack-server' },
+          ...dir === 'vendor' && { nitro: { publicAssets: [{ dir: vendorDir }] } },
           experimental: { buildCache: true },
           dev: false,
           workspaceDir: tmpDir,
