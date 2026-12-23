@@ -14,19 +14,40 @@ const KEYWORD_RE = /^'(?!nonce-)[a-z-]+'$/i
 const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
 const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
-/** A comment, an element that only contains text, or another opening tag. Only a quote after `=` starts a quoted value. */
-const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:[\s/](?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*)?)>([\s\S]*?)<\/\1(?:[\s/][^>]*)?>|<([a-z][^\s/>]*)((?:[\s/](?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*)?)>/gi
-/** Attributes of a `<meta>` that declares the encoding, skipping what is inside quoted values. */
-const CHARSET_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\s(?:charset\s*=|http-equiv\s*=\s*["']?content-type)/i
-/** Attributes that include `src`, skipping what is inside quoted values. */
-const SRC_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\ssrc\s*=/i
-/** Attributes with a `type` that makes a script a data block, which must not be allowed to run elsewhere. */
-const DATA_TYPE_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\stype\s*=\s*(?:["']\s*)?(?!["'\s]|(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|module|importmap|speculationrules)(?:["'\s;]|$))/i
+const TAG_RE = /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<([a-z][^\s/>]*)/gi
+const ATTR_RE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|((?!["'])[^\s>]*)))?/y
+const TEXT_ELEMENT_RE = /^(?:script|style|title|textarea)$/
+/** The `type` of a script that runs. Others are data blocks, whose contents must not be allowed to run elsewhere. */
+const SCRIPT_TYPE_RE = /^(?:(?:application|text)\/(?:x-)?(?:ecma|java)script(?:;.*)?|module|importmap|speculationrules)?$/i
+
+/** The elements of a document, with the content of those that only contain text. */
+function* scanElements (html: string): Generator<{ name: string, attrs: Map<string, string>, content: string, end: number }> {
+  const tagRe = new RegExp(TAG_RE)
+  for (let tag = tagRe.exec(html); tag; tag = tagRe.exec(html)) {
+    if (!tag[1]) { continue }
+    const name = tag[1].toLowerCase()
+    const attrs = new Map<string, string>()
+    const attrRe = new RegExp(ATTR_RE)
+    let end = attrRe.lastIndex = tagRe.lastIndex
+    for (let attr = attrRe.exec(html); attr; attr = attrRe.exec(html)) {
+      const key = attr[1]!.toLowerCase()
+      if (!attrs.has(key)) { attrs.set(key, attr[2] ?? attr[3] ?? attr[4] ?? '') }
+      end = attrRe.lastIndex
+    }
+    end = html.indexOf('>', end) + 1 || html.length
+    const isText = TEXT_ELEMENT_RE.test(name)
+    const endTag = isText ? new RegExp(`</${name}(?:[\\s/][^>]*)?>`, 'i').exec(html.slice(end)) : undefined
+    yield { name, attrs, content: endTag ? html.slice(end, end + endTag.index) : '', end }
+    // the rest of the document is the text of an element that is not closed
+    if (isText && !endTag) { return }
+    tagRe.lastIndex = endTag ? end + endTag.index + endTag[0].length : end
+  }
+}
 
 function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
-  return Array.from(html.matchAll(HTML_RE))
-    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && (tag === 'style' || (!SRC_RE.test(attrs!) && !DATA_TYPE_RE.test(attrs!))))
-    .map(([, , , content]) => `'sha256-${createHash('sha256').update(content!.replace(/\r\n?/g, '\n')).digest('base64')}'`)
+  return Array.from(scanElements(html))
+    .filter(({ name, attrs, content }) => name === tag && content && (tag === 'style' || (!attrs.has('src') && SCRIPT_TYPE_RE.test((attrs.get('type') ?? '').trim()))))
+    .map(({ content }) => `'sha256-${createHash('sha256').update(content.replace(/\r\n?/g, '\n')).digest('base64')}'`)
 }
 
 function httpOrigin (url: string | undefined): string | undefined {
@@ -133,8 +154,9 @@ export function getStaticCsp (html: string, nuxt: Nuxt): CompiledCSP | undefined
 export function insertStaticCsp (html: string, nuxt: Nuxt): string {
   const policy = getStaticCsp(html, nuxt)?.meta
   if (!policy) { return html }
-  const tags = Array.from(html.matchAll(HTML_RE))
-  const target = tags.find(([, , , , name, attrs]) => name?.toLowerCase() === 'meta' && CHARSET_RE.test(attrs!)) ?? tags.find(([, , , , name]) => name?.toLowerCase() === 'head')
-  const index = target ? target.index + target[0].length : 0
+  const elements = Array.from(scanElements(html))
+  const target = elements.find(({ name, attrs }) => name === 'meta' && (attrs.has('charset') || attrs.get('http-equiv')?.trim().toLowerCase() === 'content-type'))
+    ?? elements.find(({ name }) => name === 'head')
+  const index = target?.end ?? 0
   return `${html.slice(0, index)}<meta http-equiv="Content-Security-Policy" content="${policy}">${html.slice(index)}`
 }

@@ -218,6 +218,10 @@ describe('insertStaticCsp', () => {
     ['type="Text/JavaScript"', true],
     ['type=""', true],
     ['data-a=" type=text/plain"', true],
+    ['src', false],
+    ['src=""', false],
+    ['a=x\'=\' b=\' src=x type=text/plain\'', true],
+    ['a="b"src="/a.js"', false],
   ])('allows a script with %s: %s', (attrs, isAllowed) => {
     const html = `<head></head><script ${attrs}>start()</script>`
     expect(insertStaticCsp(html, createNuxt(true)).includes(sha256('start()'))).toBe(isAllowed)
@@ -234,6 +238,8 @@ describe('insertStaticCsp', () => {
     '<div data-example="<script>"></div>',
     '<div data-example=\'<style>\'></div>',
     '<br/><p title=it\'s>it\'s</p>',
+    '<p a=x\'=\'><b c=\'>\'></b></p>',
+    '<p a = "<script>" b></p><!--><p>--&gt;</p><p a=></p>',
     '<img alt="a > b" data-example="<!--">',
     '<title>a</title/><textarea></textarea\n>',
   ])('hashes the elements after %s', (before) => {
@@ -255,6 +261,8 @@ describe('insertStaticCsp', () => {
     '<meta name="description" content="charset">',
     '<meta name="description" content="a charset=utf-8 b">',
     '<meta name="charset" content=" http-equiv=content-type">',
+    '<meta a=x\'=\' b=\' charset=x\'>',
+    '<title>a <meta charset="utf-8">',
   ])('adds it before any script when only %s mentions a charset', (meta) => {
     expect(insertStaticCsp(`<head><script src="https://a.test/a.js"></script>${meta}</head>`, createNuxt(true))).toMatch(/^<head><meta http-equiv="Content-Security-Policy"/)
   })
