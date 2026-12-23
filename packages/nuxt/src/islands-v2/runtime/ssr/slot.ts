@@ -119,7 +119,8 @@ function renderIslandPlaceholder (
   if (fallbackRenderFn) { fallbackRenderFn(fallbackPush) }
   marker.push(chain(unroll(fallback), (html): SSRBuffer => {
     const normalizedScopeId = slotScopeId?.trim().replace(/\s+/g, ' ') || null
-    const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), normalizedScopeId, html]
+    // A dynamic name can be a number or `undefined`, which Vue uses as a property key.
+    const tuple: IslandSlotMarker = [String(slotName), markerProps(slotProps), normalizedScopeId, html]
     return [writeSlotMarker(markers, tuple)]
   }))
   return true

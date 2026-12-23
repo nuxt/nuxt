@@ -76,10 +76,17 @@ describe('slots forwarded into a nested island', () => {
     ['<Child><slot v-if="true" /></Child>', 'inner'],
     ['<Child><slot v-if="false" /></Child>', 'inner'],
     ['<Child><template v-if="true"><!-- comment --><slot /></template></Child>', 'inner'],
+    ['<Child><slot :name="undefined">outer</slot></Child>', 'outer'],
+    ['<Child><slot :name="1">outer</slot></Child>', 'outer'],
     ['<Child>text <slot /></Child>', 'text'],
   ])('renders the fallback for `%s` when the page passes nothing', async (template, expected) => {
     const page = await renderPage(template, inner('inner'), {})
     expect(page.replace(/<!--.*?-->/g, '')).toBe(`<p>${expected}${expected === 'text' ? ' ' : ''}</p>`)
+  })
+
+  it('fills a forwarded slot with a number as its name', async () => {
+    const page = await renderPage('<Child><slot :name="1">outer</slot></Child>', inner('inner'), { 1: () => [h('b', 'page')] })
+    expect(page.replace(/<!--.*?-->/g, '')).toBe('<p><b>page</b></p>')
   })
 
   it('fills each placeholder of the nested island with the page\'s slot', async () => {
