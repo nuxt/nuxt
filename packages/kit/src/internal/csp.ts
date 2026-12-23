@@ -22,8 +22,6 @@ const REPORTING_EXPECTED = 'Map an endpoint name made of lowercase letters, digi
 
 const OUTER_SLASHES_RE = /^\.?\/+|\/+$/g
 
-const moduleCspSources = new WeakMap<Nuxt, Map<CSPSourceDirective, Set<string>>>()
-const stableCspRuleIds = new WeakMap<Nuxt, Map<string, number>>()
 const warnedCspValues = new WeakMap<Nuxt, Set<string>>()
 
 function warnDroppedCspValue (nuxt: Nuxt, source: string, value: unknown, expected: string): void {
@@ -71,11 +69,7 @@ function warnUnsafeCspOptions (nuxt: Nuxt, source: string, options: { directives
  * @internal
  */
 export function registerModuleCspSources (sources: CSPSourceMap, nuxt: Nuxt): void {
-  let map = moduleCspSources.get(nuxt)
-  if (!map) {
-    map = new Map()
-    moduleCspSources.set(nuxt, map)
-  }
+  const map = nuxt._cspSources ??= new Map()
   for (const [key, raw] of Object.entries(sources) as Array<[CSPSourceDirective, string | readonly string[] | undefined]>) {
     if (!raw) { continue }
     const list = Array.isArray(raw) ? raw : [raw]
@@ -229,11 +223,7 @@ function collectCspRouteRules (nuxt: Nuxt, overrideRouteRules?: Record<string, R
     deduped.set(`${parsed.method} ${normalizedPath}`, { pattern, method: parsed.method, normalizedPath, rule: ruleObj.csp as CSPRouteRule, ruleObj })
   }
 
-  let idMap = stableCspRuleIds.get(nuxt)
-  if (!idMap) {
-    idMap = new Map()
-    stableCspRuleIds.set(nuxt, idMap)
-  }
+  const idMap = nuxt._cspRuleIds ??= new Map()
   const ranks = rankRouteRulePatterns([...new Set([...deduped.values()].map(e => e.normalizedPath))], compareRoutes, 'any')
 
   return [...deduped].map(([key, e]) => {
@@ -312,7 +302,7 @@ export function resolveCspRendererConfig (
   const spaHashes = extra.spaTemplate
     ? extractStaticHtmlHashes(extra.spaTemplate, globalCsp?.hashAlgorithm || 'sha256')
     : undefined
-  const moduleSources = moduleCspSources.get(nuxt)
+  const moduleSources = nuxt._cspSources
 
   return {
     enabled: true,
