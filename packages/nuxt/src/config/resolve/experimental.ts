@@ -132,7 +132,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     localLayerAliases: true,
     appManifest: true,
     checkOutdatedBuildInterval: 1000 * 60 * 60,
-    headNext: true,
     inlineRouteRules: false,
     extraPageMetaExtractionKeys: [],
     cookieStore: true,

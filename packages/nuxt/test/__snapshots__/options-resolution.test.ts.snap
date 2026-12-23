@@ -499,7 +499,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "extractAsyncDataHandlers": false,
       "extractSerializablePageMeta": true,
       "granularCachedData": true,
-      "headNext": true,
       "inlineRouteRules": false,
       "layoutChunk": true,
       "lazyHydration": true,
