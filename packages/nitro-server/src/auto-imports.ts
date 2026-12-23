@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { createIsIgnored, directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
 import { ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
+import escapeRE from 'escape-string-regexp'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import type { Import, InjectImportsOptions, InlinePreset, ScanDirExportsOptions, Unimport } from 'unimport'
@@ -66,7 +67,8 @@ const SOURCE_TYPES_PREFIX = '#internal/server-imports/'
 const GLOBAL_FETCH_IMPORT: Import = { name: '$fetch', from: 'ofetch' }
 /** What to use instead of a Nitro v2 auto-import that only the compat layer provides. */
 const LEGACY_ONLY_IMPORT_HINTS: Record<string, string> = {
-  useEvent: 'Pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough, which needs `experimental.asyncContext`.',
+  defineRenderHandler: 'For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly.',
+  useEvent: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
 }
 
 /** Creates and applies the auto-imports available to the modules the server builder bundles. */
@@ -112,10 +114,14 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       })
   }
   const legacyOnlyPresets = enabled ? context.legacyOnlyPresets ?? [] : []
-  const legacyOnlyCtx = legacyOnlyPresets.length > 0
-    ? createUnimport({ parser: 'oxc', presets: legacyOnlyPresets, imports: [], addons: { addons: [] } })
+  const legacyOnlyNames = collectPresetImportNames(legacyOnlyPresets)
+  const legacyOnlyPattern = legacyOnlyNames.length > 0
+    ? new RegExp(`(?<![\\w$.])(?:${legacyOnlyNames.map(name => escapeRE(name)).join('|')})(?![\\w$])`)
     : undefined
+  let legacyOnlyCtx: Unimport | undefined
   const reportedLegacyOnly = new Set<string>()
+  const pendingLegacyOnlyReports = new Map<string, string[]>()
+  let legacyOnlyReportTimer: ReturnType<typeof setTimeout> | undefined
   const reportedPresetFiles = new Set<string>()
   const pendingPresetReports = new Map<string, Import[]>()
   let presetReportTimer: ReturnType<typeof setTimeout> | undefined
@@ -195,18 +201,36 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
   }
 
   async function reportLegacyOnlyImports (code: string, id: string) {
-    if (!legacyOnlyCtx) { return }
+    if (!legacyOnlyPattern || !legacyOnlyPattern.test(code)) { return }
+    legacyOnlyCtx ??= createUnimport({ parser: 'oxc', presets: legacyOnlyPresets, imports: [], addons: { addons: [] } })
     const { imports } = await legacyOnlyCtx.injectImports(code, id, { autoImport: true, id } as InjectImportsOptions)
     if (imports.length === 0) { return }
     const names = imports.map(i => i.as ?? i.name).sort()
     const key = id + '\0' + names.join('\0')
     if (reportedLegacyOnly.has(key)) { return }
     reportedLegacyOnly.add(key)
+    pendingLegacyOnlyReports.set(id, names)
+    clearTimeout(legacyOnlyReportTimer)
+    legacyOnlyReportTimer = setTimeout(flushLegacyOnlyReports, 100)
+  }
+
+  function flushLegacyOnlyReports () {
+    const reports = [...pendingLegacyOnlyReports].sort(([a], [b]) => a.localeCompare(b))
+    pendingLegacyOnlyReports.clear()
+    const allNames = new Set<string>()
+    for (const [, names] of reports) {
+      for (const name of names) {
+        allNames.add(name)
+      }
+    }
+    const files = reports.slice(0, MAX_REPORTED_FILES).map(([id, names]) => `\`${relative(nuxt.options.rootDir, id)}\` (${names.map(name => `\`${name}\``).join(', ')})`)
+    if (reports.length > MAX_REPORTED_FILES) {
+      files.push(`and ${reports.length - MAX_REPORTED_FILES} more`)
+    }
     nitroBuildDiagnostics.NUXT_B9019({
-      file: relative(nuxt.options.rootDir, id),
-      count: names.length,
-      names: names.map(name => `\`${name}\``).join(', '),
-      hints: names.flatMap(name => LEGACY_ONLY_IMPORT_HINTS[name] ?? []).join(' '),
+      count: reports.length,
+      files: files.join('\n  - '),
+      hints: [...allNames].sort().flatMap(name => LEGACY_ONLY_IMPORT_HINTS[name] ?? []).join(' '),
     })
   }
 
@@ -639,4 +663,22 @@ async function scanExistingDirExports (dirs: string[], rootDir: string, options:
     }
   }
   return dedupeDtsExports(merged)
+}
+
+function collectPresetImportNames (presets: InlinePreset[]): string[] {
+  const names: string[] = []
+  for (const preset of presets) {
+    for (const entry of preset.imports) {
+      if (typeof entry === 'string') {
+        names.push(entry)
+      } else if (Array.isArray(entry)) {
+        names.push(entry[1] ?? entry[0])
+      } else if ('imports' in entry) {
+        names.push(...collectPresetImportNames([entry]))
+      } else {
+        names.push(entry.as ?? entry.name)
+      }
+    }
+  }
+  return names
 }

@@ -50,7 +50,7 @@ export const nitroBuildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B9019: {
-      why: (p: { file: string, count: number, names: string }) => `\`${p.file}\` uses ${p.names} without importing ${p.count === 1 ? 'it' : 'them'}. ${p.count === 1 ? 'It is a Nitro v2 auto-import' : 'They are Nitro v2 auto-imports'} with no Nitro v3 equivalent, only provided while \`nitroLegacy.imports\` is enabled, so the server throws a \`ReferenceError\` when it calls ${p.count === 1 ? 'it' : 'them'}.`,
+      why: (p: { count: number, files: string }) => `${p.count} server file${p.count === 1 ? '' : 's'} use${p.count === 1 ? 's' : ''} Nitro v2 auto-imports without importing them. They have no Nitro v3 equivalent and are only provided while \`nitroLegacy.imports\` is enabled, so the server throws a \`ReferenceError\` when it calls them:\n  - ${p.files}`,
       fix: (p: { hints: string }) => `${p.hints ? p.hints + ' ' : ''}To keep the Nitro v2 behaviour while you migrate, enable \`nitroLegacy.imports\` (included in \`nitroLegacy: true\`).`,
       docs: false,
     },
