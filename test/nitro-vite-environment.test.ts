@@ -1,5 +1,6 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -188,4 +189,40 @@ describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev 
     const res = await fetch(`http://127.0.0.1:${port}/api/string-literals`)
     await expect(res.json()).resolves.toEqual({ vueFlag: 'flag __VUE_PROD_DEVTOOLS__ in a string' })
   }, 120 * 1000)
+})
+
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment noVueServer', () => {
+  const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-no-vue-server')
+  let fetchHandler: (request: Request) => Response | Promise<Response>
+
+  beforeAll(async () => {
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      ready: true,
+      overrides: {
+        buildDir: join(rootDir, 'node_modules/.cache/nuxt/.nuxt-no-vue-server'),
+        experimental: { noVueServer: true },
+        nitro: {
+          preset: 'standard',
+          output: { dir: outputDir },
+        },
+      },
+    })
+    await buildNuxt(nuxt)
+    await nuxt.close()
+
+    const server = await import(pathToFileURL(join(outputDir, 'server/index.mjs')).href) as { default: { fetch: typeof fetchHandler } }
+    fetchHandler = server.default.fetch
+  }, 240 * 1000)
+
+  it('omits the SSR renderer while keeping API routes functional', async () => {
+    expect(existsSync(join(outputDir, 'server/_ssr'))).toBe(false)
+
+    const pageRes = await fetchHandler(new Request('http://localhost/'))
+    expect(pageRes.status).toBe(404)
+
+    const apiRes = await fetchHandler(new Request('http://localhost/api/shared-state'))
+    expect(apiRes.status).toBe(200)
+    await expect(apiRes.json()).resolves.toMatchObject({ sawSsr: false, nitroSeen: 1 })
+  })
 })
