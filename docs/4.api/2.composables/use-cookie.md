@@ -109,7 +109,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 | `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `$Cookie<any>`         | `$cookie`                                                      | Sets the [`$cookie` instance](/docs/api/utils/$cookie) that's used under the hood. Its options are used as defaults for this cookie.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ::warning
-`useCookie` uses the value returned by `default` directly without cloning it. When storing an object or array, return a new instance on each call instead of a shared constant: on the server, mutating a shared object carries one request's changes into the next.
+`useCookie` uses the value returned by `default` directly without cloning it. When storing an object or array, return a new instance on each call, including any nested objects, instead of a shared constant: on the server, mutating a shared object carries one request's changes into the next.
 
 ```ts
 const defaults = { theme: 'light' }
