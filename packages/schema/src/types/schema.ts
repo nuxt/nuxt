@@ -1433,17 +1433,6 @@ export interface ConfigSchema {
     asyncContext: boolean
 
     /**
-     * Use new experimental head optimisations:
-     *
-     * - Add the capo.js head plugin in order to render tags in of the head in a more performant way. - Uses the hash hydration plugin to reduce initial hydration
-     *
-     * @deprecated CAPO sorting is now the default in unhead v3.
-     * @default true
-     * @see [Nuxt Discussion #22632](https://github.com/nuxt/nuxt/discussions/22632)
-     */
-    headNext: boolean
-
-    /**
      * Allow defining `routeRules` directly within your `~/pages` directory using `defineRouteRules`.
      *
      * Rules are converted (based on the path) and applied for server requests. For example, a rule defined in `~/pages/foo/bar.vue` will be applied to `/foo/bar` requests. A rule in `~/pages/foo/[id].vue` will be applied to `/foo/**` requests.
