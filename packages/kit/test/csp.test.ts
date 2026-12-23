@@ -192,6 +192,23 @@ describe('insertStaticCsp', () => {
     expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)
   })
 
+  it.each([
+    ['type="application/json"', false],
+    ['data-a="b" type=text/plain', false],
+    ['type="text/template"', false],
+    ['type="modules"', false],
+    ['type="module"', true],
+    ['type=importmap async', true],
+    ['type="speculationrules"', true],
+    ['type="Text/JavaScript"', true],
+    ['type=""', true],
+    ['data-a=" type=text/plain"', true],
+  ])('allows a script with %s: %s', (attrs, isAllowed) => {
+    const html = `<head></head><script ${attrs}>start()</script>`
+    expect(insertStaticCsp(html, createNuxt(true)).includes(sha256('start()'))).toBe(isAllowed)
+    expect(compileCsp(createNuxt(true), html)!.nonce!.includes(sha256('start()'))).toBe(isAllowed)
+  })
+
   it('allows an apostrophe in an unquoted attribute value', () => {
     const html = insertStaticCsp('<head><meta name=it\'s content=\'a charset=b\'><script data-a=it\'s data-b=\'a src=b\'>start()</script></head>', createNuxt(true))
     expect(html).toMatch(/^<head><meta http-equiv="Content-Security-Policy"/)

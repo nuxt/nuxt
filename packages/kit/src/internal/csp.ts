@@ -20,10 +20,12 @@ const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:[\s/](?:[^>=]
 const CHARSET_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\s(?:charset\s*=|http-equiv\s*=\s*["']?content-type)/i
 /** Attributes that include `src`, skipping what is inside quoted values. */
 const SRC_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\ssrc\s*=/i
+/** Attributes with a `type` that makes a script a data block, which must not be allowed to run elsewhere. */
+const DATA_TYPE_RE = /^(?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*?\stype\s*=\s*(?:["']\s*)?(?!["'\s]|(?:(?:application|text)\/(?:x-)?(?:ecma|java)script|module|importmap|speculationrules)(?:["'\s;]|$))/i
 
 function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
   return Array.from(html.matchAll(HTML_RE))
-    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && !SRC_RE.test(attrs!))
+    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && (tag === 'style' || (!SRC_RE.test(attrs!) && !DATA_TYPE_RE.test(attrs!))))
     .map(([, , , content]) => `'sha256-${createHash('sha256').update(content!.replace(/\r\n?/g, '\n')).digest('base64')}'`)
 }
 
