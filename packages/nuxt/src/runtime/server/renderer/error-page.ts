@@ -1,6 +1,6 @@
 import { NUXT_CSP, NUXT_CSP_POLICY, NUXT_PRERENDER_ERROR_PAGES } from 'nuxt/internal/renderer-config'
 
-import { STATIC_ERROR_CSP } from './csp'
+import { getStaticErrorCsp } from './csp'
 import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
@@ -85,7 +85,7 @@ async function staticErrorResponse (runtime: NuxtRendererOptions, event: Rendere
   }
 
   if (NUXT_CSP) {
-    headers.set(NUXT_CSP_POLICY!.headerName, STATIC_ERROR_CSP)
+    headers.set(NUXT_CSP_POLICY!.headerName, getStaticErrorCsp())
   }
   const { template } = await import('./error-template')
   return runtime.createResponse(template({
