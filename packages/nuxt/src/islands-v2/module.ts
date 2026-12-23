@@ -1,18 +1,16 @@
 import { resolve } from 'pathe'
 import { defineNuxtModule } from '@nuxt/kit'
-import type { Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 import type { Api } from '@vitejs/plugin-vue'
 
 import { distDir } from '../dirs.ts'
-import { isIslandsV2 } from './options.ts'
 
 export default defineNuxtModule({
   meta: {
     name: 'nuxt:islands-v2',
   },
   async setup (_options, nuxt) {
-    if (!isIslandsV2(nuxt.options.experimental.componentIslands)) {
+    if (!nuxt.options.experimental.componentIslands) {
       return
     }
 
@@ -57,8 +55,4 @@ export default defineNuxtModule({
   },
 })
 
-export function resolveNuxtIslandPath (nuxt: Nuxt): string {
-  return isIslandsV2(nuxt.options.experimental.componentIslands)
-    ? resolve(distDir, 'islands-v2/runtime/nuxt-island')
-    : resolve(nuxt.options.appDir, 'components/nuxt-island')
-}
+export const nuxtIslandPath = resolve(distDir, 'islands-v2/runtime/nuxt-island')

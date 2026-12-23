@@ -2,7 +2,6 @@ import { isAbsolute, join, relative } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
 import { hash } from 'ohash'
 import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
-import { isIslandsV2 } from '../islands-v2/options.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -164,14 +163,10 @@ export const componentsIslandsTemplate: NuxtTemplate = {
   },
 }
 
-// Legacy islands keep the server entries in the client so Vite builds their dev module graph.
-// See nuxt/nuxt#24584. Islands v2 refuses those loads on the client, so it gets an empty module.
 export const componentsIslandsClientTemplate: NuxtTemplate = {
   filename: 'components.islands.client.mjs',
   dependsOn: [],
-  getContents: ctx => isIslandsV2(ctx.nuxt.options.experimental.componentIslands)
-    ? emptyComponentsIslands
-    : componentsIslandsTemplate.getContents!(ctx),
+  getContents: () => emptyComponentsIslands,
 }
 
 export const componentsIslandsCompatTemplate: NuxtTemplate = {

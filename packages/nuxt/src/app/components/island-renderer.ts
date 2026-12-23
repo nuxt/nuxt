@@ -65,10 +65,8 @@ const IslandRenderer = defineComponent({
     }
 
     return () => {
-      const islands = ssrContext?.islands
-      // Legacy islands keep attribute fallthrough, which existing apps may rely on.
-      const vnode = createVNode(resolved, islands ? pickDeclaredIslandProps(props.context.props, resolved, globalMixins) : { ...props.context.props, 'data-island-uid': '' })
-      if (islands) { islands.root = vnode }
+      const vnode = createVNode(resolved, pickDeclaredIslandProps(props.context.props, resolved, globalMixins))
+      if (ssrContext?.islands) { ssrContext.islands.root = vnode }
       return vnode
     }
   },

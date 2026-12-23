@@ -11,13 +11,13 @@ const NITROPACK_SERVER: NuxtServerBuilderMeta = { contract: 1, serverApis: ['nit
 
 describe('islands v2 module', () => {
   it.each([
-    ['v2 on nitropack-server', 'v2', '@nuxt/vite-builder', NITROPACK_SERVER],
-    ['v2 as an object on nitropack-server', { version: 'v2' }, '@nuxt/vite-builder', NITROPACK_SERVER],
-    ['v2 on webpack', 'v2', '@nuxt/webpack-builder', NITRO_SERVER],
-    ['v2 on rspack', 'v2', '@nuxt/rspack-builder', NITRO_SERVER],
-    ['v2 on rsbuild', 'v2', '@nuxt/rsbuild-builder', NITRO_SERVER],
-    ['v2 on nitro-server', 'v2', '@nuxt/vite-builder', NITRO_SERVER],
-    ['v2 on a server builder without meta', 'v2', '@nuxt/vite-builder', undefined],
+    ['nitropack-server', true, '@nuxt/vite-builder', NITROPACK_SERVER],
+    ['an object on nitropack-server', { remoteIsland: true }, '@nuxt/vite-builder', NITROPACK_SERVER],
+    ['webpack', true, '@nuxt/webpack-builder', NITRO_SERVER],
+    ['rspack', true, '@nuxt/rspack-builder', NITRO_SERVER],
+    ['rsbuild', true, '@nuxt/rsbuild-builder', NITRO_SERVER],
+    ['nitro-server', true, '@nuxt/vite-builder', NITRO_SERVER],
+    ['a server builder without meta', true, '@nuxt/vite-builder', undefined],
   ] as [string, ComponentIslands, string, NuxtServerBuilderMeta | undefined][])('%s', async (_, componentIslands, builder, meta) => {
     const nuxt = createNuxt(componentIslands, builder, meta)
     await expect(runWithNuxtContext(nuxt, () => islandsV2Module({}, nuxt))).resolves.not.toBe(false)
@@ -25,7 +25,7 @@ describe('islands v2 module', () => {
 
   it('registers vue.compilerOptions on build:before across builders when islands are active', async () => {
     const hooks = new Map<string, (() => void)[]>()
-    const nuxt = createNuxt('v2', '@nuxt/webpack-builder', NITRO_SERVER)
+    const nuxt = createNuxt(true, '@nuxt/webpack-builder', NITRO_SERVER)
     nuxt.hook = vi.fn((name: string, fn: any) => {
       hooks.set(name, [...hooks.get(name) ?? [], fn])
     }) as any
@@ -38,7 +38,7 @@ describe('islands v2 module', () => {
   })
 
   it('patches every vite:vue plugin and inserts the v2 plugins once after the last one', async () => {
-    const nuxt = createNuxt('v2', '@nuxt/vite-builder', NITRO_SERVER)
+    const nuxt = createNuxt(true, '@nuxt/vite-builder', NITRO_SERVER)
     await islandsV2Module({}, nuxt)
     const extend = vi.mocked(nuxt.hook).mock.calls.find(([name]) => name === 'vite:extend')![1] as (ctx: { config: { plugins: unknown[] } }) => void
     const vue = () => ({ name: 'vite:vue', api: { options: {} } })

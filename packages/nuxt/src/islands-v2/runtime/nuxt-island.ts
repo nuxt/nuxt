@@ -75,8 +75,6 @@ const NuxtIsland = defineComponent({
       props,
       uid: id,
       emit,
-      // Separate renders would each get their own nonces, but the payload keeps one set.
-      shareServerFetch: true,
       // The build constant keeps the guard out of builds without remote islands.
       readRemoteResponse: remoteComponentIslands ? readRemoteResponse : undefined,
       toPayload: ({ html, chunks, nonce, nonces, ...rest }) => {

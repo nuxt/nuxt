@@ -1,13 +1,12 @@
 import type { IslandRenderState, NuxtIslandResponse } from '#app/types'
-import { islandsV2Enabled } from '#internal/nuxt.config.mjs'
 import { createMarkerNonce, createMarkerSet } from '../../../islands-v2/runtime/utils/markers'
 
 /**
- * Create the state of an island render with markers of a fresh nonce, when islands v2 is enabled.
+ * Create the state of an island render with markers of a fresh nonce.
  * Island handlers set it as `ssrContext.islands` before rendering.
  */
-export function createIslandRenderState (): IslandRenderState | undefined {
-  return islandsV2Enabled ? { markers: createMarkerSet(createMarkerNonce()), nested: new Set<string>(), chunks: {} } : undefined
+export function createIslandRenderState (): IslandRenderState {
+  return { markers: createMarkerSet(createMarkerNonce()), nested: new Set<string>(), chunks: {} }
 }
 
 /**

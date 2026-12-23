@@ -121,6 +121,19 @@ exports[`options resolution > resolves compiler scan disabled 1`] = `
 }
 `;
 
+exports[`options resolution > resolves component islands deprecated keys 1`] = `
+{
+  "changes": {
+    "experimental.componentIslands": "<removed>",
+    "experimental.componentIslands.remoteIsland": true,
+  },
+  "diagnostics": [
+    "NUXT_B5053",
+    "NUXT_B5053",
+  ],
+}
+`;
+
 exports[`options resolution > resolves component islands local 1`] = `
 {
   "changes": {
@@ -137,6 +150,17 @@ exports[`options resolution > resolves component islands local and remote 1`] = 
     "experimental.componentIslands.remoteIsland": true,
   },
   "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves component islands v2 1`] = `
+{
+  "changes": {
+    "experimental.componentIslands": true,
+  },
+  "diagnostics": [
+    "NUXT_B5053",
+  ],
 }
 `;
 
