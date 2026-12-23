@@ -47,13 +47,13 @@ describe('cspHeadPlugin', () => {
     expect(document.adoptedStyleSheets.map(sheet => sheet.cssRules[0]!.cssText)).toEqual([expect.stringContaining('green'), expect.stringContaining('blue')])
   })
 
-  it('applies a repeated style where it is last used', async () => {
+  it('applies a repeated style each time it is used', async () => {
     const head = createHead({ document, plugins: [cspHeadPlugin(true)] })
     for (const [key, css] of [['1', '.a{color:red}'], ['2', '.a{color:blue}'], ['3', '.a{color:red}']]) {
       head.push({ style: [{ key, innerHTML: css }] })
     }
     await vi.runAllTimersAsync()
-    expect(document.adoptedStyleSheets.map(sheet => sheet.cssRules[0]!.cssText)).toEqual([expect.stringContaining('blue'), expect.stringContaining('red')])
+    expect(document.adoptedStyleSheets.map(sheet => sheet.cssRules[0]!.cssText)).toEqual([expect.stringContaining('red'), expect.stringContaining('blue'), expect.stringContaining('red')])
   })
 
   it('leaves styles to a policy that does not list hashes', async () => {
