@@ -60,8 +60,6 @@ export type { RouteRuleWriter } from './route-rules-update.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
 
-export { ignoreAmbientTypeReExportImports } from './type-reexports.ts'
-
 export { resolveModuleExportNames } from './exports.ts'
 export type { ResolveModuleExportNamesOptions } from './exports.ts'
 
