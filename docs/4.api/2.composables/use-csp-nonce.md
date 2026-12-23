@@ -15,7 +15,9 @@ links:
 const nonce = useCspNonce()
 ```
 
-It returns `undefined` when [`csp`](/docs/api/nuxt-config#csp) or its `nonce` option is off, on prerendered pages, and on cached routes (`cache`, `isr`, `swr`).
+It returns `undefined` when [`csp`](/docs/api/nuxt-config#csp) or its `nonce` option is off, on prerendered pages, and on cached routes (`cache`, `isr`, `swr`, or a route rule with a header such as `Cache-Control: s-maxage=600`).
+
+If a page uses the nonce, set such a header in a route rule rather than in the page. Otherwise `useCspNonce` returns a nonce on the server that is not in the policy, and `undefined` on the client.
 
 ::note
 Tags registered with [`useHead`](/docs/api/composables/use-head) do not need a manual `nonce` attribute. Nuxt stamps eligible `<script>`, `<style>`, and `<link>` elements automatically.
