@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { cp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'pathe'
 import { getLayerDirectories } from '@nuxt/kit'
 import { insertStaticCsp } from '@nuxt/kit/internal'
@@ -16,7 +16,15 @@ export async function writeStaticOutput (nuxt: Nuxt, publicDir: string, options:
     throw new Error(`[nuxt:vite-server] Expected \`${document}\` to exist. Did the client build run?`)
   }
 
-  const html = insertStaticCsp(await readFile(document, 'utf-8'), nuxt)
+  if (nuxt.options.csp && !options.ssr) {
+    for (const file of await readdir(publicDir, { recursive: true })) {
+      if (!file.endsWith('.html')) { continue }
+      const path = join(publicDir, file)
+      await writeFile(path, insertStaticCsp(await readFile(path, 'utf-8'), nuxt), 'utf-8')
+    }
+  }
+
+  const html = await readFile(document, 'utf-8')
   await rm(resolve(publicDir, 'manifest.json'), { force: true })
 
   // the document is a client build input, but a server build renders its own
