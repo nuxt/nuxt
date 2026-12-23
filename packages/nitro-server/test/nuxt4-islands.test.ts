@@ -1,11 +1,23 @@
 import { describe, expect, it } from 'vitest'
-import type { NuxtSSRContext } from 'nuxt/app'
+import type { NuxtSSRContext } from '#app/types'
 
-import { getClientIslandResponse } from '../../src/runtime/server/renderer/islands.ts'
+import { createIslandContext, getIslandResponseFields } from '../src/runtime/host/nuxt4.ts'
 
-describe('getClientIslandResponse', () => {
+describe('nuxt 4 island response', () => {
+  it('records slots and client components on the island context', () => {
+    const islandContext = createIslandContext({ name: 'Foo', url: '/' })
+    expect(islandContext).toEqual({ name: 'Foo', url: '/', slots: {}, components: {} })
+    expect(getIslandResponseFields({ islandContext } as unknown as NuxtSSRContext, undefined)).toEqual({})
+
+    islandContext.slots.default = { props: [{ count: 1 }] }
+    expect(getIslandResponseFields({
+      islandContext,
+      teleports: { 'island-fallback=default': '<p>fallback</p>' },
+    } as unknown as NuxtSSRContext, undefined)).toEqual({ slots: { default: { props: [{ count: 1 }], fallback: '<p>fallback</p>' } } })
+  })
+
   it('falls back to the client teleport keyed by component uid, not a slot with the same name', () => {
-    const response = getClientIslandResponse({
+    const response = getClientComponents({
       islandContext: { components: { Counter: { props: {} } }, slots: {} },
       teleports: {
         'uid=v-0-1;slot=Counter': '<p>slot</p>',
@@ -17,7 +29,7 @@ describe('getClientIslandResponse', () => {
   })
 
   it('prefers the teleport keyed by component uid and strips teleport anchors', () => {
-    const response = getClientIslandResponse({
+    const response = getClientComponents({
       islandContext: { components: { A: { props: {} }, B: { props: {} }, C: { props: {} } }, slots: {} },
       teleports: {
         'A': '<!--teleport start anchor--><p>direct</p>',
@@ -34,7 +46,7 @@ describe('getClientIslandResponse', () => {
   })
 
   it('gives each component only its own slot teleports', () => {
-    const response = getClientIslandResponse({
+    const response = getClientComponents({
       islandContext: { components: { A: { props: {} }, B: { props: {} }, C: { props: {} } }, slots: {} },
       teleports: {
         'island-slot=A;default': '<p>a default</p>',
@@ -50,3 +62,7 @@ describe('getClientIslandResponse', () => {
     expect(response?.C?.slots).toEqual({})
   })
 })
+
+function getClientComponents (ssrContext: NuxtSSRContext) {
+  return getIslandResponseFields(ssrContext, undefined).components
+}

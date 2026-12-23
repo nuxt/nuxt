@@ -1,6 +1,5 @@
 import type { NuxtOptions } from '@nuxt/schema'
 
-import { optionsDiagnostics } from '../diagnostics.ts'
 import { array, bool, objectOrEmpty, warnInvalid, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 
@@ -73,10 +72,7 @@ function resolveCompiler (value: unknown): NuxtOptions['compiler'] {
 }
 
 function resolveUnhead (value: unknown): NuxtOptions['unhead'] {
-  const { legacy, ...unhead } = withDefaults('unhead', value, { vite: {} })
-  if (legacy === true) {
-    optionsDiagnostics.NUXT_B5013()
-  }
+  const unhead = withDefaults('unhead', value, { vite: {} })
   return {
     ...unhead,
     renderSSRHeadOptions: {

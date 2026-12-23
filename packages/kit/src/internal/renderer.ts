@@ -132,7 +132,8 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
   // deprecated or absent depending on the Nuxt version
   const { inlineErrorRendering, parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { inlineErrorRendering?: boolean, parseErrorData?: boolean, renderJsonPayloads?: boolean }
 
-  const values: Record<Exclude<RendererConfigName, 'NUXT_JSON_PAYLOADS'>, string> & { NUXT_JSON_PAYLOADS?: string } = {
+  type HostRendererConfigName = 'NUXT_JSON_PAYLOADS' | 'PARSE_ERROR_DATA'
+  const values: Record<Exclude<RendererConfigName, HostRendererConfigName>, string> & Partial<Record<HostRendererConfigName, string>> = {
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
     NUXT_PRERENDER_ERROR_PAGES: '[]',
     NUXT_PRERENDER_NO_SSR_ROUTES: '[]',
@@ -151,7 +152,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_SPA_PAGE_MATCHER: 'undefined',
     // `inlineErrorRendering` is only in the schema of a Nuxt 4 host
     NUXT_INLINE_ERROR_RENDERING: String(isNuxtMajorVersion(4, nuxt) ? inlineErrorRendering !== false : true),
-    PARSE_ERROR_DATA: String(!!parseErrorData),
+    ...parseErrorData === undefined ? {} : { PARSE_ERROR_DATA: String(!!parseErrorData) },
     ...renderJsonPayloads === undefined ? {} : { NUXT_JSON_PAYLOADS: String(!!renderJsonPayloads) },
     NUXT_PAYLOAD_EXTRACTION: String(payloadExtraction !== false),
     NUXT_PAYLOAD_INLINE: String(payloadExtraction !== true),

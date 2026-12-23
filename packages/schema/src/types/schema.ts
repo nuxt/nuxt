@@ -419,15 +419,6 @@ export interface ConfigSchema {
    */
   unhead: {
     /**
-     * No longer supported. Always resolved to `false`.
-     *
-     * @deprecated Will be removed. Migrate off the deprecated head patterns and resolve promise
-     * values before passing to `useHead`.
-     * @default false
-     */
-    legacy: boolean
-
-    /**
      * An object that will be passed to `renderSSRHead` to customize the output.
      */
     renderSSRHeadOptions: RenderSSRHeadOptions
@@ -524,11 +515,23 @@ export interface ConfigSchema {
      * The key will be unique based on the location of the function being invoked within the file.
      *
      */
+    keyedFunctions: KeyedFunction[]
+    /**
+     * Functions to inject a key for.
+     *
+     * @deprecated Use `optimization.keyedFunctions` instead.
+     */
     keyedComposables: KeyedFunction[]
     /**
      * Factories for functions that should be registered for automatic key injection.
      *
-     * @see keyedComposables
+     * @see keyedFunctions
+     */
+    keyedFunctionFactories: KeyedFunctionFactory[]
+    /**
+     * Factories for functions that should be registered for automatic key injection.
+     *
+     * @deprecated Use `optimization.keyedFunctionFactories` instead.
      */
     keyedComposableFactories: KeyedFunctionFactory[]
 
@@ -1289,15 +1292,6 @@ export interface ConfigSchema {
     webmcp: boolean | { navigate?: boolean, schema?: string | false }
 
     /**
-     * Whether to enable the experimental `<NuxtClientFallback>` component for rendering content on the client if there's an error in SSR.
-     *
-     * @deprecated Use `<NuxtErrorBoundary retry-on-client>` instead, which catches server-side errors
-     * (see `experimental.ssrErrorBoundary`) and re-renders its default slot on the client.
-     * @default false
-     */
-    clientFallback: boolean
-
-    /**
      * Allow `<NuxtErrorBoundary>` to catch errors thrown while server-rendering its default slot.
      *
      * When enabled, the boundary renders its `#error` slot on the server (with the caught error
@@ -1782,38 +1776,11 @@ export interface ConfigSchema {
     stripNeverHydratedData: boolean
 
     /**
-     * Whether to run `useFetch` when the key changes, even if it is set to `immediate: false` and it has not been triggered yet.
-     *
-     * `useFetch` and `useAsyncData` will always run when the key changes if `immediate: true` or if it has been already triggered.
-     *
-     * @default false
-     */
-    alwaysRunFetchOnKeyChange: boolean
-
-    /**
-     * Whether to parse `error.data` when rendering a server error page.
-     *
-     * @deprecated The error sent to the error page is JSON-encoded, so
-     * `error.data` keeps its original shape and is never stringified. This
-     * is forced on and setting it is ignored.
-     * @default true
-     */
-    // TODO: remove this option before Nuxt 5 is released
-    parseErrorData: boolean
-
-    /**
      * Whether Nuxt should stop if a Nuxt module is incompatible.
      *
      * @default false
      */
     enforceModuleCompatibility: boolean
-
-    /**
-     * For `useAsyncData` and `useFetch`, whether `pending` should be `true` when data has not yet started to be fetched.
-     *
-     * @default false
-     */
-    pendingWhenIdle: boolean
 
     /**
      * Whether to improve chunk stability by using an import map to resolve the entry chunk of the bundle.
@@ -1924,34 +1891,6 @@ export interface ConfigSchema {
      * @default true
      */
     nitroViteEnvironment: boolean
-
-    /**
-     * Whether `callHook` always returns a `Promise`, wrapping synchronous hook results.
-     *
-     * Hookable v6 may return `void` instead of `Promise<void>` when there are no registered
-     * hooks or all hooks are synchronous. When this option is enabled, Nuxt wraps `callHook`
-     * with `Promise.resolve()` so that `.then()` and `.catch()` chaining always works.
-     *
-     * Set to `false` for better performance if your code and modules use `await` with `callHook`.
-     * @default false
-     */
-    asyncCallHook: boolean
-
-    /**
-     * Whether to use comment nodes instead of `<div>` elements as placeholders for client-only
-     * components during server-side rendering.
-     *
-     * When enabled, `.client.vue` components and `createClientOnly()` wrappers render an HTML
-     * comment (`<!--placeholder-->`) on the server instead of an empty `<div>`. This fixes a
-     * Vue hydration issue where scoped styles may not be applied when the placeholder `<div>`
-     * and the actual component root share the same tag name.
-     *
-     * Note: enabling this means attributes (class, style, etc.) passed to `.client.vue`
-     * components will not be rendered in the SSR HTML. If you need styled placeholders,
-     * use `<ClientOnly>` with a `#fallback` slot instead.
-     * @default true
-     */
-    clientNodePlaceholder: boolean
 
     /**
      * When enabled, Nuxt will clear build-related hooks after bundling, freeing
