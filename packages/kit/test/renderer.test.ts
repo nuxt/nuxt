@@ -97,6 +97,12 @@ describe('getRendererConfig', () => {
     expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: true } }))).toContain('export const NUXT_JSON_PAYLOADS = true')
   })
 
+  it('provides `PARSE_ERROR_DATA` to a host that can stringify `error.data`', () => {
+    expect(exportedNames(getRendererConfig({}, nuxt()))).not.toContain('PARSE_ERROR_DATA')
+    expect(getRendererConfig({}, nuxt({ experimental: { parseErrorData: false } }))).toContain('export const PARSE_ERROR_DATA = false')
+    expect(getRendererConfig({}, nuxt({ experimental: { parseErrorData: true } }))).toContain('export const PARSE_ERROR_DATA = true')
+  })
+
   it('only lets a Nuxt 4 host turn inline error rendering off', () => {
     expect(getRendererConfig({}, nuxt())).toContain('export const NUXT_INLINE_ERROR_RENDERING = true')
     expect(getRendererConfig({}, nuxt({ experimental: { inlineErrorRendering: false } }))).toContain('export const NUXT_INLINE_ERROR_RENDERING = true')

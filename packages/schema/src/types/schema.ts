@@ -1773,17 +1773,6 @@ export interface ConfigSchema {
     stripNeverHydratedData: boolean
 
     /**
-     * Whether to parse `error.data` when rendering a server error page.
-     *
-     * @deprecated The error sent to the error page is JSON-encoded, so
-     * `error.data` keeps its original shape and is never stringified. This
-     * is forced on and setting it is ignored.
-     * @default true
-     */
-    // TODO: remove this option before Nuxt 5 is released
-    parseErrorData: boolean
-
-    /**
      * Whether Nuxt should stop if a Nuxt module is incompatible.
      *
      * @default false

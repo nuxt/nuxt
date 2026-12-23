@@ -253,7 +253,6 @@ interface ResolvedConfigSchema {
     payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
     componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
-    parseErrorData: true
   }
   imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }

@@ -478,7 +478,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "noVueServer": false,
       "normalizePageNames": true,
       "parallelBuild": true,
-      "parseErrorData": true,
       "payloadExtraction": "client",
       "prefetchPreloadTags": false,
       "prerenderErrorPages": false,
@@ -1179,15 +1178,6 @@ exports[`options resolution > resolves pages pattern as string 1`] = `
     ],
   },
   "diagnostics": [],
-}
-`;
-
-exports[`options resolution > resolves parse error data disabled 1`] = `
-{
-  "changes": {},
-  "diagnostics": [
-    "NUXT_B5016",
-  ],
 }
 `;
 
