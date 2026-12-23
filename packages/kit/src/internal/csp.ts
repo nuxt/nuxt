@@ -57,6 +57,7 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
   }
 
   const allow = (name: string, ...sources: string[]) => {
+    if (csp.directives[name as CSPDirective] === false) { return }
     const current = directives.get(name) ?? directives.get('default-src')
     if (current && !current.includes('\'none\'')) {
       directives.set(name, [...new Set([...current, ...sources])])

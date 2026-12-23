@@ -136,6 +136,15 @@ describe('compileCsp', () => {
     expect(compileCsp(createNuxt(true, { app: { cdnURL: './' } }))).toEqual(compileCsp(createNuxt(true)))
   })
 
+  it('does not add back a directive that was removed', () => {
+    const directives = { 'connect-src': false, 'script-src': false, 'style-src': false }
+    const { nonce, hash } = compileCsp(createNuxt({ directives }, { app: { cdnURL: 'https://cdn.example.com' }, dev: true, builder: '@nuxt/webpack-builder' }))!
+    for (const name in directives) {
+      expect(parse(nonce)).not.toHaveProperty(name)
+      expect(parse(hash)).not.toHaveProperty(name)
+    }
+  })
+
   it('allows what each builder needs in development', () => {
     const vite = compileCsp(createNuxt({ directives: { 'upgrade-insecure-requests': true } }, { dev: true }))!
     expect(parse(vite.nonce)).toMatchObject({ 'connect-src': '\'self\' ws: wss:', 'style-src': '\'self\' \'nuxt-style\'', 'script-src': '\'strict-dynamic\' \'nuxt-script\'' })
