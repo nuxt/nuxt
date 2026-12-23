@@ -1,9 +1,7 @@
 import type { RendererPlugin } from 'nuxt/server'
 
-const failed = new Set<string>()
-
 export default (({ hooks }) => {
-  hooks.hook('render:html', (_html, { event }) => {
+  hooks.hook('render:html', (html, { event }) => {
     const { headers } = event.res
     const { pathname, searchParams } = event.url
     if (pathname === '/client-nav') {
@@ -13,9 +11,7 @@ export default (({ hooks }) => {
     if (pathname === '/untrusted' && searchParams.has('no-csp')) {
       headers.delete('content-security-policy')
     }
-    const id = searchParams.get('fail')
-    if (id && !failed.has(id)) {
-      failed.add(id)
+    if (searchParams.has('fail') && !html.body.join('').includes('error-page')) {
       throw new Error('late failure')
     }
   })

@@ -12,6 +12,7 @@ export default defineNuxtConfig({
     '/streaming': { streaming: true },
     '/static': { prerender: true },
     '/cached': { cache: { maxAge: 60 } },
+    '/cached-missing': { cache: { maxAge: 60 } },
     '/embed': { streaming: false, headers: { 'content-security-policy': 'frame-ancestors https://partner.example' } },
     '/spa': { ssr: false },
   },

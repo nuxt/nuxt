@@ -181,14 +181,15 @@ test.describe('built-in CSP', () => {
     expect(await getPolicy('/untrusted?no-csp')).toBeNull()
   })
 
-  for (const path of ['/does-not-exist', '/?fail=nonce', '/cached?fail=hash']) {
+  for (const [path, status] of [['/does-not-exist', 404], ['/?fail', 500], ['/cached-missing', 404]] as const) {
     test(`renders the error page of ${path} without violations`, async ({ page, goto, isDev }) => {
       test.skip(isDev && path.startsWith('/cached'), 'the dev error overlay needs a nonce')
 
       await installViolationTracker(page)
       const res = await goto(path)
+      expect(res!.status()).toBe(status)
       expect(res!.headers()['content-security-policy']).toMatch(/'(?:nonce|sha256)-/)
-      await page.getByRole('heading').first().waitFor()
+      expect(await page.locator('#error-page').textContent()).toContain(String(status))
       expect(await getViolations(page)).toEqual([])
     })
   }
