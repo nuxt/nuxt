@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { packageName, resolveDeclarationPath, resolveTypePaths } from '../src/types.ts'
+import { renderTypeReExports } from '../src/internal/type-reexports.ts'
 import { resolveTypeImportSpecifier } from '../src/internal/type-specifier.ts'
 
 const fixtureDir = fileURLToPath(new URL('./types-fixture', import.meta.url))
@@ -79,6 +80,32 @@ describe('resolveTypeImportSpecifier', () => {
     expect(resolveTypeImportSpecifier(join(root, 'bar.cts'), root)).toBe('./bar.cjs')
     expect(resolveTypeImportSpecifier(join(root, 'qux.mts'), root)).toBe('./qux.mjs')
     expect(resolveTypeImportSpecifier(join(root, 'baz.mts'), root)).toBe('./baz.mts')
+  })
+})
+
+describe('resolveTypeImportSpecifier for declarations', () => {
+  it.each([
+    ['ts', 'js'],
+    ['mts', 'mjs'],
+    ['cts', 'cjs'],
+  ])('names a `.d.%s` file rather than the source next to it', (ext, runtimeExt) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'kit-type-specifier-')))
+    writeFileSync(join(root, `alone.d.${ext}`), '')
+    writeFileSync(join(root, `both.d.${ext}`), '')
+    writeFileSync(join(root, `both.${ext}`), '')
+
+    expect(resolveTypeImportSpecifier(join(root, `alone.d.${ext}`), root)).toBe(`./alone.${runtimeExt}`)
+    expect(resolveTypeImportSpecifier(join(root, `both.d.${ext}`), root)).toBe(`./both.d.${runtimeExt}`)
+  })
+})
+
+describe('renderTypeReExports', () => {
+  it('quotes export names that are not identifiers', () => {
+    expect(renderTypeReExports([
+      { name: 'foo-bar', as: 'fooBar', from: 'pkg' },
+      { name: '$état', from: 'pkg' },
+      { name: 'default', as: 'pkg', from: 'pkg', type: true },
+    ], i => i.from)).toBe('export { "foo-bar" as fooBar, $état, type default as pkg } from \'pkg\';')
   })
 })
 

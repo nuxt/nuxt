@@ -88,6 +88,24 @@ describe('createServerAutoImports', () => {
     expect(sourceOf('readRawBody')).toEqual(['nitro/h3'])
   })
 
+  it('refreshes the types when a source is added next to a scanned declaration', async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    const dir = join(rootDir, 'shared/types')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'thing.d.ts'), 'export interface Thing { a: string }\n')
+    const autoImports = createServerAutoImports(mockNuxt(), { autoImport: true, dirs: [dir] }, join(rootDir, '.nuxt'))
+    await autoImports.writeTypes()
+    const readTypes = () => readFileSync(autoImports.importsModulePath + '.d.ts', 'utf8')
+    expect(readTypes()).toContain('shared/types/thing.js')
+
+    writeFileSync(join(dir, 'thing.ts'), 'const internal = 1\nconsole.log(internal)\n')
+    expect(await autoImports.refresh()).toEqual({ runtimeChanged: false, typesChanged: true })
+    await autoImports.writeTypes()
+    expect(readTypes()).toContain('shared/types/thing.d.js')
+    expect(await autoImports.refresh()).toEqual({ runtimeChanged: false, typesChanged: false })
+  })
+
   it('resolves a local type path to a declaration TypeScript can follow', async () => {
     const typesDir = mkdtempSync(join(tmpdir(), 'server-auto-imports-'))
     const autoImports = createServerAutoImports(
@@ -769,7 +787,7 @@ describe('createServerAutoImports', () => {
 
     const declarationPath = autoImports.importsModulePath + '.d.ts'
     const declarations = readFileSync(declarationPath, 'utf8')
-    expect(declarations).toContain(`export { useExplicit } from '../../runtime/explicit.d';`)
+    expect(declarations).toContain(`export { useExplicit } from '../../runtime/explicit.d.js';`)
     expect(declarations).toContain(`export { useHelper } from '../../runtime/helper.js';`)
     expect(declarations).toContain(`export { usePkg } from '../../runtime/pkg-dir';`)
     expect(declarations).toContain(`export { useTypings } from '../../runtime/pkg-typings';`)

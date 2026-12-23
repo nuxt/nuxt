@@ -47,6 +47,11 @@ export function createIsScanIgnored (nuxt: Nuxt): (file: string) => boolean {
   }
 }
 
+/** Whether `file` is a type declaration (`.d.ts`, `.d.mts` or `.d.cts`). */
+export function isTypeDeclaration (file: string): boolean {
+  return DTS_RE.test(file)
+}
+
 /**
  * Marks the exports scanned from type declarations as types, fixes default-export aliases that
  * retain a trailing `.d` segment, and drops declaration entries shadowed by runtime exports.

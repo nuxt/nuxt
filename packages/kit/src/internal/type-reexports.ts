@@ -1,3 +1,4 @@
+const IDENTIFIER_RE = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u
 const AMBIENT_IMPORT_RE = /^( *)(import\('[^']*'\))$/gm
 
 /**
@@ -58,7 +59,8 @@ export function renderTypeReExports<T extends TypeReExportImport> (imports: T[],
     }
     if (byAlias.size > 0) {
       const specifiers = [...byAlias.values()].map((item) => {
-        const name = item.as === undefined || item.name === item.as ? item.name : `${item.name} as ${item.as}`
+        const exported = IDENTIFIER_RE.test(item.name) ? item.name : JSON.stringify(item.name)
+        const name = item.as === undefined || item.name === item.as ? exported : `${exported} as ${item.as}`
         return item.type ? `type ${name}` : name
       })
       lines.push(`export { ${specifiers.join(', ')} } from '${from}';`)

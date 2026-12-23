@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
-import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, markDeclarationImportsAsTypes, renderTypeReExports, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isTypeDeclaration, isWithinDir, markDeclarationImportsAsTypes, renderTypeReExports, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -331,11 +331,14 @@ export function createServerAutoImports (nuxt: Nuxt, options: ServerImportsOptio
       }
       const before = getImportSignatures(await ctx.getImports())
       await scan()
+      // the specifier of a declaration depends on the files next to it, not only on its exports
+      const specifiersChanged = [...resolvedTypePaths].some(([from, path]) =>
+        isAbsolute(from) && isTypeDeclaration(from) && path !== resolveTypeImportSpecifier(from, importsModuleDir))
       resolvedTypePaths.clear()
       const after = getImportSignatures(await ctx.getImports())
       return {
         runtimeChanged: before.runtime !== after.runtime,
-        typesChanged: before.types !== after.types,
+        typesChanged: specifiersChanged || before.types !== after.types,
       }
     },
 

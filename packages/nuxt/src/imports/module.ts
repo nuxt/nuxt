@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { addBuildPlugin, addTemplate, addTypeTemplate, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
-import { createIsScanIgnored, headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, markDeclarationImportsAsTypes, renderTypeReExports, resolveTypeImportSpecifier, useServerBuild } from '@nuxt/kit/internal'
+import { createIsScanIgnored, headDiagnostics, ignoreAmbientTypeReExportImports, isTypeDeclaration, isWithinDir, markDeclarationImportsAsTypes, renderTypeReExports, resolveTypeImportSpecifier, useServerBuild } from '@nuxt/kit/internal'
 import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import type { Import, InlinePreset, ScanDirExportsOptions, Unimport } from 'unimport'
 import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -325,7 +325,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       }
       if (pendingRegeneration) {
         // a change may land after the in-flight scan has already read the directory,
-        // so schedule a single extra pass rather than resolving with stale imports
+        // so schedule another pass rather than resolving with stale imports
         staleScan = true
         return pendingRegeneration
       }
@@ -333,11 +333,10 @@ export default defineNuxtModule<NuxtOptions['imports']>({
         return Promise.resolve()
       }
       pendingRegeneration = (async () => {
-        staleScan = false
-        await regenerateImports()
-        if (staleScan) {
+        do {
+          staleScan = false
           await regenerateImports()
-        }
+        } while (staleScan)
       })().finally(() => { pendingRegeneration = undefined })
       return pendingRegeneration
     }
@@ -413,8 +412,9 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
   const warnedUnresolvedSources = new Set<string>()
 
   async function cacheImportPaths (imports: Import[]) {
+    // the specifier of a declaration depends on the files next to it, so it is never cached
     const importSource = Array.from(new Set(imports.map(i => i.typeFrom || i.from)))
-      .filter(from => !resolvedImportPathMap.has(from) && !nuxt._dependencies?.has(from))
+      .filter(from => (!resolvedImportPathMap.has(from) || isTypeDeclaration(from)) && !nuxt._dependencies?.has(from))
 
     const aliasedPaths = new Map(importSource.map(from => [from, resolveAlias(from)] as const))
     const bareSpecifiers = importSource.filter(from => !isAbsolute(aliasedPaths.get(from)!))

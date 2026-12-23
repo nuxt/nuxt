@@ -62,7 +62,7 @@ export { routeToHrefMatches } from './url-pattern.ts'
 
 export { ignoreAmbientTypeReExportImports, renderTypeReExports } from './type-reexports.ts'
 export type { TypeReExportImport } from './type-reexports.ts'
-export { createIsScanIgnored, getScanIgnorePatterns, markDeclarationImportsAsTypes } from './scan-ignore.ts'
+export { createIsScanIgnored, getScanIgnorePatterns, isTypeDeclaration, markDeclarationImportsAsTypes } from './scan-ignore.ts'
 
 export { resolveModuleExportNames } from './exports.ts'
 export type { ResolveModuleExportNamesOptions } from './exports.ts'

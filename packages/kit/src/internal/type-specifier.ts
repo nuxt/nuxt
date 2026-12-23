@@ -26,12 +26,11 @@ function resolveExplicitFile (file: string): string {
   const dtsMatch = file.match(DTS_MODULE_EXT_RE)
   if (dtsMatch) {
     const base = file.slice(0, -dtsMatch[0].length)
-    // Keep `.d` when a sibling `.ts`/`.tsx` exists so TypeScript still resolves the declaration
-    // file rather than the implementation.
-    if (!dtsMatch[1] && isAbsolute(file) && (existsSync(`${base}.ts`) || existsSync(`${base}.tsx`))) {
-      return `${base}.d`
-    }
-    return `${base}.${dtsMatch[1]}js`
+    const runtimeExt = `${dtsMatch[1]}js`
+    // TypeScript prefers a source next to the declaration, so keep `.d` to name the declaration
+    // itself. The extension after it is what `nodenext` needs to resolve the file.
+    const sources = dtsMatch[1] ? [`.${dtsMatch[1]}ts`] : ['.ts', '.tsx']
+    return isAbsolute(file) && sources.some(ext => existsSync(base + ext)) ? `${base}.d.${runtimeExt}` : `${base}.${runtimeExt}`
   }
   const match = file.match(RUNTIME_MODULE_EXT_RE)
   if (match && isAbsolute(file)) {

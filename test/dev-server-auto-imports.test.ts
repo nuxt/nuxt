@@ -195,8 +195,8 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       { timeout: 15_000 },
     ).toContain('SharedDtsInfo')
     expect(readBuildType('imports.d.ts')).toContain('type SharedDtsInfo')
-    expect(readServerType('types/server-globals.d.ts')).toContain('SharedDtsInfo')
-    expect(readServerType('types/server-imports.d.ts')).toContain('type SharedDtsInfo')
+    await expect.poll(() => readServerType('types/server-globals.d.ts'), { timeout: 15_000 }).toContain('SharedDtsInfo')
+    await expect.poll(() => readServerType('types/server-imports.d.ts'), { timeout: 15_000 }).toContain('type SharedDtsInfo')
     expect(onReload).not.toHaveBeenCalled()
 
     fixture.remove('shared/types/decl.d.ts')
@@ -204,7 +204,7 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       () => readBuildType('types/shared-imports.d.ts'),
       { timeout: 15_000 },
     ).not.toContain('SharedDtsInfo')
-    expect(readServerType('types/server-globals.d.ts')).not.toContain('SharedDtsInfo')
+    await expect.poll(() => readServerType('types/server-globals.d.ts'), { timeout: 15_000 }).not.toContain('SharedDtsInfo')
     expect(onReload).not.toHaveBeenCalled()
   })
 })

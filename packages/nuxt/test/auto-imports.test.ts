@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
@@ -534,6 +534,54 @@ describe('imports:rescan', () => {
     await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
     expect(await names()).not.toContain('useFoo')
     logs.expectNoLogs()
+  })
+
+  it('names a declaration rather than a source added next to it', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
+    await mkdir(join(rootDir, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir, 'shared/types/thing.d.ts'), 'export interface Thing { a: string }\n')
+
+    const buildDir = join(rootDir, '.nuxt')
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: { srcDir: rootDir, buildDir, dev: true, _prepare: true, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+    await build(nuxt)
+    const templates = ['imports.d.ts', 'types/imports.d.ts', 'types/shared-imports.d.ts']
+    const read = () => templates.map(file => /shared\/types\/thing[\w.]*/.exec(readFileSync(join(buildDir, file), 'utf8'))?.[0])
+    expect(read()).toEqual(templates.map(() => 'shared/types/thing.js'))
+
+    await writeFile(join(rootDir, 'shared/types/thing.ts'), 'const internal = 1\nconsole.log(internal)\n')
+    await nuxt.callHook('builder:watch', 'add', 'shared/types/thing.ts')
+    await expect.poll(read).toEqual(templates.map(() => 'shared/types/thing.d.js'))
+  })
+
+  it('scans again for a change that lands during the follow-up scan', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
+    await mkdir(join(rootDir, 'composables'))
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
+    onTestFinished(() => nuxt.close())
+    let ctx: Unimport | undefined
+    nuxt.hook('imports:context', (c) => { ctx = c })
+    await nuxt.ready()
+
+    // each scan is followed by another file, added once the scan has read the directory
+    const files = ['a', 'b', 'c', 'd']
+    const refreshes: unknown[] = []
+    const addNext = () => {
+      const name = files.shift()
+      if (!name) { return }
+      writeFileSync(join(rootDir, `composables/${name}.ts`), `export const use${name.toUpperCase()} = () => 1\n`)
+      refreshes.push(nuxt.callHook('builder:watch', 'add', `composables/${name}.ts`))
+    }
+    nuxt.hook('imports:extend', addNext)
+    addNext()
+    while (refreshes.length) { await refreshes.shift() }
+
+    const names = (await ctx!.getImports()).map(i => i.as ?? i.name)
+    expect(names).toEqual(expect.arrayContaining(['useA', 'useB', 'useC', 'useD']))
   })
 })
 
