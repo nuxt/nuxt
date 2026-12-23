@@ -185,7 +185,7 @@ describe('insertStaticCsp', () => {
   })
 
   it('hashes each element, whatever is around it', () => {
-    const html = insertStaticCsp('<head><style></style><style title="a>b">.a{}</style><!-- <style>.commented{}</style> --><script data-a=">">start()</script><script src="/a.js"></script></head>', createNuxt(true))
+    const html = insertStaticCsp('<head><style></style><style title="a>b">.a{}</style><!-- <style>.commented{}</style> --><script data-a="> src=a">start()</script><script data-a="a" src="/a.js">ignored()</script></head>', createNuxt(true))
     const policy = parse(/content="([^"]*)"/.exec(html)![1])
     expect(policy['style-src']!.split(' ').slice(2)).toEqual([sha256('.a{}')])
     expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)

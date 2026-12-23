@@ -18,10 +18,12 @@ const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
 const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>([\s\S]*?)<\/\1\s*>|<(head|meta)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>/gi
 /** Attributes of a `<meta>` that declares the encoding, skipping what is inside quoted values. */
 const CHARSET_RE = /^(?:[^"']|"[^"]*"|'[^']*')*?\s(?:charset\s*=|http-equiv\s*=\s*["']?content-type)/i
+/** Attributes that include `src`, skipping what is inside quoted values. */
+const SRC_RE = /^(?:[^"']|"[^"]*"|'[^']*')*?\ssrc\s*=/i
 
 function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
   return Array.from(html.matchAll(HTML_RE))
-    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && !/\ssrc\s*=/i.test(attrs!))
+    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && !SRC_RE.test(attrs!))
     .map(([, , , content]) => `'sha256-${createHash('sha256').update(content!.replace(/\r\n?/g, '\n')).digest('base64')}'`)
 }
 
