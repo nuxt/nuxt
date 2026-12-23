@@ -20,8 +20,9 @@ const legacyRouteHandler: ProxyHandler<Record<string, any>> = {
 }
 
 /**
- * v2 `useEvent`. Requires `experimental.asyncContext`, as it did in nitro v2. Returns the
- * event the compat wrapper prepared where there is one, so response mutations are not lost.
+ * v2 `useEvent`. Requires async context (`features.asyncContext` on Nuxt 5, `experimental.asyncContext`
+ * on Nuxt 4), as it did in nitro v2. Returns the event the compat wrapper prepared where there is one,
+ * so response mutations are not lost.
  */
 export function useEvent (): H3EventType {
   const request = useRequest()

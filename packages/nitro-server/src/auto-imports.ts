@@ -68,7 +68,7 @@ const GLOBAL_FETCH_IMPORT: Import = { name: '$fetch', from: 'ofetch' }
 /** What to use instead of a Nitro v2 auto-import that only the compat layer provides. */
 const LEGACY_ONLY_IMPORT_HINTS: Record<string, string> = {
   defineRenderHandler: 'For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly.',
-  useEvent: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
+  useEvent: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `features.asyncContext`).',
 }
 
 /** Creates and applies the auto-imports available to the modules the server builder bundles. */
