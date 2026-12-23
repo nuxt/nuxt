@@ -10,7 +10,7 @@ links:
 
 :badge[v4.6+]
 
-`useAsyncRouteData` is a thin wrapper around [`useAsyncData`](/docs/4.x/api/composables/use-async-data) for data that should refresh when the page path changes. It scopes your key to the current route, passes that route into the handler context, and can validate the result (for example as a missing entity).
+`useAsyncRouteData` is a thin wrapper around [`useAsyncData`](/docs/api/composables/use-async-data) for data that should refresh when the page path changes. It scopes your key to the current route, passes that route into the handler context, and can validate the result (for example as a missing entity).
 
 ## Usage
 
@@ -49,19 +49,19 @@ A unique key within the current route. Nuxt scopes it to the current path, so ea
 
 ### `handler`
 
-Same shape as [`useAsyncData`](/docs/4.x/api/composables/use-async-data): `(nuxtApp, { signal, route })`. The only addition is `route` on the context object.
+Same shape as [`useAsyncData`](/docs/api/composables/use-async-data): `(nuxtApp, { signal, route })`. The only addition is `route` on the context object.
 
 ### `options`
 
-All [`useAsyncData`](/docs/4.x/api/composables/use-async-data#params) options, plus:
+All [`useAsyncData`](/docs/api/composables/use-async-data#params) options, plus:
 
 #### `validate`
 
 - **Type**: `(data: ResT, route) => boolean | { status?: number, statusText?: string } | Promise<...>`
 - **Required**: false
 
-If the result is not `true`, the composable rejects with a Nuxt error (default status `404`). On the server it also calls [`setResponseStatus`](/docs/4.x/api/utils/set-response-status) when a request event is available. The error is available on the returned `error` ref, same as other [`useAsyncData`](/docs/4.x/api/composables/use-async-data) failures.
+If the result is not `true`, the composable rejects with a Nuxt error (default status `404`). On the server it also calls [`setResponseStatus`](/docs/api/utils/set-response-status) when a request event is available. The error is available on the returned `error` ref, same as other [`useAsyncData`](/docs/api/composables/use-async-data) failures.
 
 ## Return Values
 
-Same as [`useAsyncData`](/docs/4.x/api/composables/use-async-data#return-values): `data`, `pending`, `error`, `status`, `refresh` / `execute`, and `clear`.
+Same as [`useAsyncData`](/docs/api/composables/use-async-data#return-values): `data`, `pending`, `error`, `status`, `refresh` / `execute`, and `clear`.
