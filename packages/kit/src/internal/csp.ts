@@ -270,11 +270,6 @@ export function assignCspRouteRuleIds (nuxt: Nuxt, targetRouteRules?: Record<str
 }
 
 /**
- * Resolve the CSP configuration the SSR renderer compiles its policies from, and the build-time
- * feature flags derived from it.
- * @internal
- */
-/**
  * The `csp:sriHashes` key of a file in the public output: relative to `buildAssetsDir` when it is
  * inside it, and its root-relative URL otherwise.
  */
@@ -288,6 +283,11 @@ export function resolveSriHashKey (nuxt: Nuxt, file: string): string {
   return `${baseURL && `/${baseURL}`}/${file}`
 }
 
+/**
+ * Resolve the CSP configuration the SSR renderer compiles its policies from, and the build-time
+ * feature flags derived from it.
+ * @internal
+ */
 export function resolveCspRendererConfig (
   nuxt: Nuxt,
   extra: { spaTemplate?: string } = {},
