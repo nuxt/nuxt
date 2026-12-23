@@ -347,6 +347,19 @@ describe('NuxtErrorBoundary (server)', () => {
     expect(() => stringify(stored!.toJSON())).not.toThrow()
   })
 
+  it.each([
+    ['data', { data: { id: 1 }, body: { run: () => 1 } }, { data: { id: 1 } }],
+    ['body', { data: { run: () => 1 }, body: { hint: 'retry' } }, { hint: 'retry' }],
+  ])('keeps %s when only the other field cannot be serialised', async (_, details, expected) => {
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, ...details }) } })
+
+    await renderBoundary(() => h(Fails))
+
+    const [stored] = Object.values(useNuxtApp().payload.state) as NuxtError[]
+    expect(stored!.toJSON()).toMatchObject(expected)
+    expect(() => stringify(stored!.toJSON())).not.toThrow()
+  })
+
   it('keeps data that a payload reducer can serialise', async () => {
     class Point { x = 1 }
     const nuxtApp = useNuxtApp()

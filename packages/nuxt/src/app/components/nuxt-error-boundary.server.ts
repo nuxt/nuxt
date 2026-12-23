@@ -44,18 +44,27 @@ type Push = (item: SSRBufferItem) => void
 
 const noop = () => {}
 
+function canSerialise (value: unknown, nuxtApp: NuxtApp): boolean {
+  try {
+    stringify(value, nuxtApp.ssrContext?.['~payloadReducers'])
+    return true
+  } catch {
+    return false
+  }
+}
+
 function toPublicError (err: unknown, nuxtApp: NuxtApp): NuxtError {
   if (!import.meta.dev && isUntrustedError(err)) {
     return createError({ status: 500, statusText: 'Internal Server Error' })
   }
   const error = createError(err as Error)
-  try {
-    stringify([error.data, error.body], nuxtApp.ssrContext?.['~payloadReducers'])
+  const data = canSerialise(error.data, nuxtApp) ? error.data : undefined
+  const body = canSerialise(error.body, nuxtApp) ? error.body : undefined
+  if (data === error.data && body === error.body) {
     return error
-  } catch {
-    const { status, statusText, message, fatal, stack } = error
-    return Object.assign(createError({ status, statusText, message, fatal }), { stack })
   }
+  const { status, statusText, message, fatal, unhandled, stack } = error
+  return Object.assign(createError({ status, statusText, message, fatal, unhandled, data, body }), { stack })
 }
 
 const NuxtErrorBoundaryServer = defineComponent({
