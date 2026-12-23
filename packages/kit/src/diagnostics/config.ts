@@ -85,7 +85,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5023: {
       why: (p: { filePath: string, error: string }) => `The config file \`${p.filePath}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
-      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not list \`jiti\` in \`package.json\`, so the copy that loaded it may not stay installed. Run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
       docs: false,
     },
     NUXT_B5024: {
@@ -143,7 +143,7 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B5037: {
       why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was loaded through jiti because the runtime could not load it: ${p.error}`,
-      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not depend on jiti, so run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
+      fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Your project does not list \`jiti\` in \`package.json\`, so the copy that loaded it may not stay installed. Run \`${p.installCommand}\` if you want to keep loading it through jiti.` : p.hint,
       docs: false,
     },
     NUXT_B5038: {

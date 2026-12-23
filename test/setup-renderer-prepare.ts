@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
-import { buildNuxt, loadNuxt, logger } from '@nuxt/kit'
+import { buildNuxt, loadNuxt } from '@nuxt/kit'
 
 /**
  * The build directory renderer fixtures are built into. It is kept apart from `.nuxt`, which
@@ -36,12 +36,7 @@ export async function buildRendererFixture (rootDir: string): Promise<void> {
   try {
     await buildNuxt(nuxt)
   } finally {
-    try {
-      await nuxt.close()
-    } finally {
-      // the build leaves stdout wrapped by consola, which swallows the reporter's output
-      logger.restoreAll()
-    }
+    await nuxt.close()
   }
 }
 

@@ -1222,6 +1222,26 @@ export default legacy`)
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`alias-module` (imports `h3`)') })
   })
 
+  it.each([false, true])('follows an alias and a relative import that name a directory to its index (symlinked: %s)', async (symlinked) => {
+    const report = silence('NUXT_B9003')
+    const dir = createModuleDir('nitro-compat-alias-index-', symlinked)
+    const rootDir = join(dir, 'project')
+    mkdirSync(join(dir, 'dist/runtime/server/services/session'), { recursive: true })
+    mkdirSync(join(rootDir, 'server/api'), { recursive: true })
+    writeFileSync(join(dir, 'dist/runtime/server/services/index.js'), `export { useSession } from './session'`)
+    writeFileSync(join(dir, 'dist/runtime/server/services/session/index.js'), `import { useRuntimeConfig } from '#imports'
+import { getCookie } from 'h3'
+export const useSession = event => getCookie(event, useRuntimeConfig(event).cookie)`)
+    writeFileSync(join(rootDir, 'server/api/me.ts'), `import { useSession } from '#module/server'
+export default useSession`)
+
+    const nitroConfig: NitroConfig = { handlers: [], alias: { '#module/server': join(dir, 'dist/runtime/server/services') } }
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
+
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`alias-module` (imports `#imports`, `h3`)') })
+  })
+
   it('scopes a file alias linked from a migrated module by the module holding its real path', async () => {
     const report = silence('NUXT_B9003')
     silence('NUXT_B9005')

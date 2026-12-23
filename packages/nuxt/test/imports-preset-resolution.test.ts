@@ -30,10 +30,7 @@ async function loadFixtureNuxt (overrides: Record<string, any> = {}) {
     overrides: {
       ...overrides,
       builder: {
-        bundle: () => {
-          nuxt.hooks.removeAllHooks()
-          return Promise.resolve()
-        },
+        bundle: () => Promise.resolve(),
       },
     },
   })

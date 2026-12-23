@@ -1,22 +1,23 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { chmod, mkdir, open, readFile, readdir, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, readlink, realpath, rename, rm, stat, unlink, utimes, writeFile } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
-import { createIsIgnored, resolveIgnorePatterns, setBuildOutput } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, resolveCspRendererConfig, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
 import { consola } from 'consola'
-import { dirname, join, relative, resolve } from 'pathe'
+import { dirname, join, normalize, relative, resolve } from 'pathe'
+import { joinURL } from 'ufo'
 import { packTar, unpackTar } from 'modern-tar'
 import type { Plugin as VitePlugin } from 'vite'
 
 const VUE_ENVIRONMENTS = ['client', 'ssr']
 
-const CACHE_FORMAT_VERSION = 4
+const CACHE_FORMAT_VERSION = 5
 const BUILD_OUTPUTS_FILE = 'build-outputs.json'
 const BUILD_DIR_PATTERNS = ['**/*', '!analyze/**', '!app-secret']
 
@@ -48,6 +49,8 @@ interface VueCacheManifest extends CacheManifest {
   timestamp: number
   /** Hash of the generated templates the build was bundled with. */
   templates: string
+  /** Hash of the URL paths of non-layer `nitro.publicAssets` files outside `buildDir`. */
+  publicAssets: string
   /** Archive of the client build output and file holding its in-memory state, when it is written outside `buildDir`. */
   client?: { archive: string, state: string }
 }
@@ -64,7 +67,7 @@ export async function getVueHash (nuxt: Nuxt) {
   // When the server build runs as a Vite environment the client bundle is written to
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
-  const templates = hashTemplates(nuxt)
+  const templates = hashTemplates(nuxt, await getCspBuildInputs(nuxt))
   let manifest: VueCacheManifest | undefined
   let clientBuild: Promise<unknown> | undefined
   let clientTar: Promise<Uint8Array | undefined> | undefined
@@ -96,12 +99,17 @@ export async function getVueHash (nuxt: Nuxt) {
         await writeFileAtomic(join(vueDir, client.archive), clientArchive)
         await writeFileAtomic(join(vueDir, client.state), JSON.stringify(saveClientBuildState(nuxt)))
       }
+      const [files, publicAssets] = await Promise.all([
+        hashBuildInputs(nuxt, VUE_ENVIRONMENTS, key.files),
+        hashExtraPublicAssets(nuxt),
+      ])
       await writeFileAtomic(manifestFile, JSON.stringify({
         version: nuxt._version,
         buildId: resolveBuildId(nuxt),
         timestamp: resolveBuildTimestamp(nuxt),
         templates,
-        files: await hashBuildInputs(nuxt, VUE_ENVIRONMENTS, key.files),
+        publicAssets,
+        files,
         archive,
         client,
       } satisfies VueCacheManifest))
@@ -144,7 +152,7 @@ export async function getVueHash (nuxt: Nuxt) {
     async restoreCache () {
       const start = Date.now()
       manifest = await readValidManifest<VueCacheManifest>(nuxt, manifestFile)
-      if (!manifest || manifest.templates !== templates) {
+      if (!manifest || manifest.templates !== templates || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
         return false
       }
       if (cachesClientAssets) {
@@ -217,7 +225,7 @@ export async function getVueHash (nuxt: Nuxt) {
                 if (ssr && !ssr.isBuilt && serverBuild.canReuseSsrBuild) {
                   if (await serverBuild.canReuseSsrBuild(ssr)) {
                     ssr.isBuilt = true
-                    await restoreBuildOutputs(nuxt)
+                    await restoreBuildOutputs(nuxt, true)
                   } else {
                     ssrRebuilt = true
                   }
@@ -272,7 +280,7 @@ export async function getVueHash (nuxt: Nuxt) {
                   return undefined
                 }
                 if (environment.name === 'ssr') {
-                  await restoreBuildOutputs(nuxt)
+                  await restoreBuildOutputs(nuxt, true)
                 }
                 environment.isBuilt = true
                 serverRestored = true
@@ -499,11 +507,11 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
  * Hash of the generated app templates, which carry what modules contribute to the Vue build, and
  * of the runtime config the client can see, which a server builder may inline into the client.
  */
-function hashTemplates (nuxt: Nuxt): string {
+function hashTemplates (nuxt: Nuxt, csp?: unknown): string {
   const digest = createHash('sha256')
   const buildDir = nuxt.options.buildDir
   const { buildId: _buildId, ...app } = nuxt.options.runtimeConfig.app ?? {}
-  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public })).update('\0')
+  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public, csp })).update('\0')
   for (const key of Object.keys(nuxt.vfs).sort()) {
     // type declarations are not bundled, and they refer to files relative to `buildDir`
     if (!key.startsWith('#build/') || key.startsWith('#build/types/') || DECLARATION_RE.test(key)) { continue }
@@ -512,27 +520,93 @@ function hashTemplates (nuxt: Nuxt): string {
   return digest.digest('base64url')
 }
 
+async function listPublicFiles (dir: string): Promise<string[]> {
+  return (await glob(['**/*'], { cwd: dir, dot: true }).catch(() => [])).sort()
+}
+
+/**
+ * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`.
+ * Snapshotted after a build and checked before restoring so directories populated during the
+ * build (such as `node_modules/.cache/nuxt/fonts`) match on the next build.
+ */
+async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
+  const nitro = nuxt.runWithContext(() => tryUseNitro())
+  if (!nitro?.options.publicAssets?.length) {
+    return ''
+  }
+  const buildDir = nuxt.options.buildDir
+  const localLayerPublicDirs = new Set(
+    getLayerDirectories(nuxt)
+      .filter((_, index) => !isInsideNodeModules(nuxt.options._layers[index]!.cwd))
+      .map(dirs => resolve(dirs.public)),
+  )
+  const urls = new Set<string>()
+  await Promise.all(nitro.options.publicAssets.map(async (asset) => {
+    if (!asset?.dir) { return }
+    const dir = resolve(nuxt.options.rootDir, asset.dir)
+    const baseURL = joinURL('/', asset.baseURL || '/')
+    if (isWithinDir(dir, buildDir) || (baseURL === '/' && localLayerPublicDirs.has(dir))) {
+      return
+    }
+    for (const file of await listPublicFiles(dir)) {
+      urls.add(joinURL(baseURL, file))
+    }
+  }))
+  return urls.size ? hashValue([...urls].sort()) : ''
+}
+
+/**
+ * The CSP config with what modules add to it, and hashes of the public scripts and styles that
+ * `csp:sriHashes` hooks may add the digest of. A build can contain a policy made from both.
+ */
+async function getCspBuildInputs (nuxt: Nuxt) {
+  const { hasSri, input } = resolveCspRendererConfig(nuxt)
+  const dirs = hasSri ? getLayerDirectories(nuxt) : []
+  return { input, files: await Promise.all(dirs.map(dirs => hashFiles(nuxt, dirs.public, ['**/*.{js,mjs,cjs,css}'], [], undefined, new Set()))) }
+}
+
 /**
  * The bundler is skipped entirely on a cache hit, so the `nuxt/*` build outputs
  * it would normally provide are snapshotted into the cached build directory and
- * replayed on restore.
+ * replayed on restore. References to files in `buildDir` are stored as placeholders,
+ * as it moves into `node_modules/.cache` once `.nuxt` exists.
  */
 async function persistBuildOutputs (nuxt: Nuxt) {
   const outputs: Partial<Record<keyof NuxtBuildOutputs, string>> = {}
+  const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(nuxt.buildOutputs) as Array<keyof NuxtBuildOutputs>) {
-    outputs[key] = String(await nuxt.buildOutputs[key]())
+    let code = String(await nuxt.buildOutputs[key]())
+    for (const [reference, placeholder] of references) {
+      code = code.replaceAll(reference, placeholder)
+    }
+    outputs[key] = code
   }
   await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(outputs), 'utf8')
 }
 
-async function restoreBuildOutputs (nuxt: Nuxt) {
+async function restoreBuildOutputs (nuxt: Nuxt, hasClientBuild = false) {
   const file = resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE)
   if (!existsSync(file)) { return }
   const outputs = JSON.parse(await readFile(file, 'utf8')) as Record<keyof NuxtBuildOutputs, string>
+  const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(outputs) as Array<keyof NuxtBuildOutputs>) {
-    const code = outputs[key]
+    // `sriHashes` is re-derived from the restored or rebuilt client build so `csp:sriHashes` hooks stay fresh
+    if (key === 'sriHashes' && hasClientBuild && nuxt._clientBuildState?.has('sri-hashes')) { continue }
+    let code = outputs[key]
+    for (const [reference, placeholder] of references) {
+      code = code.replaceAll(placeholder, () => reference)
+    }
     setBuildOutput(key, () => code, nuxt)
   }
+}
+
+/** The url comes first, as it can contain the path. */
+function getBuildDirReferences (nuxt: Nuxt): Array<[reference: string, placeholder: string]> {
+  const buildDir = nuxt.options.buildDir
+  return [
+    [directoryToURL(buildDir).href, '<buildDirURL>/'],
+    [buildDir + '/', '<buildDir>/'],
+  ]
 }
 
 /**
@@ -649,20 +723,60 @@ function getLayerSourceDirs (layer: NuxtConfigLayer) {
   return dirs
 }
 
-function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string) {
+function isInsideDotDir (path: string, root: string) {
+  const rel = relative(root, path)
+  return rel.startsWith('.') && rel !== '.' && rel !== '..' && !rel.startsWith('../')
+}
+
+async function getStaticDistLinks (nuxt: Nuxt, layers: NuxtConfigLayer[]) {
+  const roots = [...new Set([nuxt.options.rootDir, ...layers.map(layer => layer.config.rootDir || layer.cwd)].map(dir => resolve(dir)))]
+  const configuredOutputs = [
+    [nuxt.options.rootDir, nuxt.options.nitro.output] as const,
+    ...layers.map(layer => [layer.config.rootDir || layer.cwd, layer.config.nitro?.output] as const),
+  ].flatMap(([root, output]) =>
+    [output?.dir, output?.publicDir, output?.serverDir]
+      .filter((d): d is string => typeof d === 'string' && d.length > 0)
+      .map(d => resolve(root, d)),
+  ).filter(dir => !roots.some(root => isWithinDir(root, dir)))
+
+  const realOutputs = (await Promise.all(configuredOutputs.map(dir => realpath(dir).then(normalize, () => undefined)))).filter((d): d is string => !!d)
+  const outputDirs = [...new Set([...configuredOutputs, ...realOutputs])]
+
+  const links = await Promise.all(roots.map(async (root) => {
+    const dist = join(root, 'dist')
+    const raw = await readlink(dist).catch(() => undefined)
+    if (!raw) { return }
+    const [realRoot, realTarget] = await Promise.all([
+      realpath(root).then(normalize, () => undefined),
+      realpath(dist).then(normalize, () => undefined),
+    ])
+    const targets = [resolve(root, raw), ...(realTarget ? [realTarget] : [])]
+    const isOutput = targets.some(target =>
+      isInsideDotDir(target, root)
+      || (realRoot ? isInsideDotDir(target, realRoot) : false)
+      || outputDirs.some(dir => isWithinDir(target, dir)),
+    )
+    return isOutput ? dist : undefined
+  }))
+  return links.filter((p): p is string => !!p)
+}
+
+function getLayerIgnorePatterns (nuxt: Nuxt, layer: NuxtConfigLayer, dir: string, distLinks: string[], publicDirs: string[]) {
   const outputDirs = [
     nuxt.options.nitro.output?.dir,
     nuxt.options.nitro.output?.publicDir,
     nuxt.options.nitro.output?.serverDir,
   ].filter((d): d is string => typeof d === 'string' && d.length > 0)
-    .map(d => relative(dir, resolve(nuxt.options.rootDir, d)))
-    .filter(rel => rel && !rel.startsWith('..'))
+    .map(d => resolve(nuxt.options.rootDir, d))
+    .concat(distLinks)
+    .map(d => relative(dir, d))
+    .filter(rel => rel && rel !== '..' && !rel.startsWith('../'))
     .map(rel => `${rel}/**`)
 
   const ignore = [
     '**/node_modules/**',
     `${relative(dir, layer.config.serverDir || join(layer.cwd, 'server'))}/**`,
-    `${relative(dir, resolve(layer.cwd, layer.config.dir?.public || 'public'))}/**`,
+    ...publicDirs.map(p => `${relative(dir, p)}/**`),
     `${relative(dir, nuxt.options.buildDir)}/**`,
     `${relative(dir, nuxt.options.typesDir || nuxt.options.buildDir)}/**`,
     ...outputDirs,
@@ -702,7 +816,7 @@ async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
   const options = hashValue(getHashedOptions(nuxt))
   const envPrefix = [nuxt.options.vite?.envPrefix ?? 'VITE_'].flat().filter(Boolean) as string[]
   const env = Object.entries(process.env)
-    .filter(([name]) => name === 'NODE_ENV' || envPrefix.some(prefix => name.startsWith(prefix)))
+    .filter(([name]) => name === 'NODE_ENV' || name === 'SOURCE_DATE_EPOCH' || envPrefix.some(prefix => name.startsWith(prefix)))
     .sort(([a], [b]) => a < b ? -1 : 1)
 
   const [{ layers, files }, dependencies] = await Promise.all([hashLayers(nuxt), getDependencyHash(nuxt)])
@@ -715,15 +829,22 @@ async function computeVueBuildKey (nuxt: Nuxt): Promise<VueBuildKey> {
 
 async function hashLayers (nuxt: Nuxt) {
   const files = new Set<string>()
+  const layerDirs = getLayerDirectories(nuxt)
+  const allPublicDirs = layerDirs.map(dirs => resolve(dirs.public))
   // the glob already leaves out what the ignore patterns match, unless a pattern re-includes files
   const isIgnored = nuxt.runWithContext(() => resolveIgnorePatterns()).some(pattern => pattern.startsWith('!')) ? createIsIgnored(nuxt) : undefined
-  const layers = await Promise.all(nuxt.options._layers.filter(layer => !isInsideNodeModules(layer.cwd)).map(async (layer) => {
+  const localLayers = nuxt.options._layers
+    .map((layer, index) => ({ layer, publicDir: allPublicDirs[index]! }))
+    .filter(({ layer }) => !isInsideNodeModules(layer.cwd))
+  const distLinks = await getStaticDistLinks(nuxt, localLayers.map(({ layer }) => layer))
+  const layers = await Promise.all(localLayers.map(async ({ layer, publicDir }) => {
     const rootDir = layer.config.rootDir || layer.cwd
-    const [src, root] = await Promise.all([
-      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir), isIgnored, files))),
+    const [src, root, publicFiles] = await Promise.all([
+      Promise.all(getLayerSourceDirs(layer).map(dir => hashFiles(nuxt, dir, ['**'], getLayerIgnorePatterns(nuxt, layer, dir, distLinks, allPublicDirs), isIgnored, files))),
       hashFiles(nuxt, rootDir, ROOT_FILES, [], undefined, files),
+      listPublicFiles(publicDir),
     ])
-    return { src: src.flat(), root }
+    return { src: src.flat(), root, publicFiles }
   }))
   return { layers, files }
 }

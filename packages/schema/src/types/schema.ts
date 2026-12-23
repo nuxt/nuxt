@@ -38,6 +38,7 @@ import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBui
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
+import type { CSPConfig } from './csp.ts'
 import type { KeyedFunction, KeyedFunctionFactory, NuxtCompilerOptions } from './compiler.ts'
 import type { DevServerHandler, NitroConfig, NitroLegacyOptions, PrerenderOptions, RendererPluginEntry, ResolveNuxtNitroConfig, RouteRuleConfig, ServerHandler, ServerPlugin, TracingChannelOptions } from './nitro.ts'
 
@@ -1353,11 +1354,22 @@ export interface ConfigSchema {
     /**
      * Experimental component islands support with `<NuxtIsland>` and `.island.vue` files.
      *
-     * By default it is set to 'auto', which means it will be enabled only when there are islands, server components or server pages in your app.
+     * By default it is set to `'auto'`, which enables component islands (v2) only when there are islands, server components or server pages in your app.
+     *
+     * Islands v2 wraps each `v-load-client` component in comment markers that the client hydrates.
+     * Use `{ remoteIsland: true }` or `'local+remote'` to also enable remote islands.
+     * Set `'v1'` or `{ version: 'v1' }` to temporarily opt back into the legacy `<Teleport>` implementation before it is removed in Nuxt 5.
      *
      * @default 'auto'
      */
-    componentIslands: true | 'auto' | 'local' | 'local+remote' | Partial<{ remoteIsland: boolean, selectiveClient: boolean | 'deep' }> | false
+    componentIslands: true | 'auto' | 'local' | 'local+remote' | 'v1' | 'v2' | Partial<{
+      remoteIsland: boolean
+      selectiveClient: boolean | 'deep'
+      /**
+       * Islands implementation to use. Defaults to `'v2'` in Nuxt 5; `'v1'` temporarily restores the legacy implementation.
+       */
+      version: 'v1' | 'v2'
+    }> | false
 
     /**
      * Resolve `~`, `~~`, `@` and `@@` aliases located within layers with respect to their layer source and root directories.
@@ -2180,6 +2192,18 @@ export interface ConfigSchema {
    * @see [Untracing naming registry](https://github.com/unjs/untracing)
    */
   tracingChannel: boolean | TracingChannelOptions
+
+  /**
+   * Built-in Content Security Policy (CSP), Subresource Integrity (SRI), and SSG `<meta>` CSP support.
+   *
+   * Pass `true` or `'strict'` for a strict nonce/hash-based policy, `'none'` to author all directives
+   * from scratch, or an options object to customise directives, reporting, nonces, SRI, and SSG meta output.
+   *
+   * Disabled by default (`false`) with zero runtime or bundle cost.
+   *
+   * @default false
+   */
+  csp: CSPConfig
 
   /**
    * Opt-in Nitro v2 compatibility for your own server code (the `server/` directory

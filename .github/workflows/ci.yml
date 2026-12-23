@@ -811,7 +811,7 @@ jobs:
         run: pnpm exec turbo run test:prepare
 
       - name: Test (vapor e2e)
-        run: pnpm run test:e2e vapor.test.ts --project 'e2e-vite-*'
+        run: pnpm run test:e2e vapor.test.ts vapor-islands-v2.test.ts --project 'e2e-vite-*'
 
   ci-ok:
     # This job is the single required check for merge queues and branch protection.

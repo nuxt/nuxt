@@ -1,5 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 import type { NuxtServerBuildRuntime } from '@nuxt/schema/internal'
 
@@ -50,6 +50,20 @@ function exportedNames (code: string) {
 }
 
 describe('getRendererConfig', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it.each([
+    [undefined, 'undefined'],
+    ['abc', 'undefined'],
+    ['0', '0'],
+    ['1700000000', '1700000000000'],
+  ])('inlines a `SOURCE_DATE_EPOCH` of %j as %s', (value, expected) => {
+    vi.stubEnv('SOURCE_DATE_EPOCH', value)
+    expect(getRendererConfig({}, nuxt()).split('\n')).toContain(`export const NUXT_SOURCE_DATE_EPOCH = ${expected}`)
+  })
+
   it('provides every constant the renderer reads', () => {
     const stub = readFileSync(new URL('../../nuxt/src/runtime/server/renderer-config.ts', import.meta.url), 'utf-8')
     const expected = [...stub.matchAll(/^export const (\w+)/gm)].map(match => match[1])
@@ -107,6 +121,32 @@ describe('getRendererConfig', () => {
 
     expect(getRendererConfig({ unheadOptions: '#custom', headConfig: '#custom-config' }, nuxt())).toContain(`from "#custom-config"`)
   })
+
+  it('bakes spaLoadingTemplate hashes into NUXT_CSP_INPUT for SPA renders', async () => {
+    const { createHash } = await import('node:crypto')
+    const { resolveCsp } = await import('../../nuxt/src/config/resolve/csp.ts')
+    const { createCspPolicyResolver } = await import('../../nuxt/src/runtime/server/renderer/csp-compiler.ts')
+    const css = '.loader{color:green}'
+    const js = 'window.__loader=1'
+    const template = `<style>${css}</style><script>${js}</script>`
+    const scriptHash = `'sha256-${createHash('sha256').update(js).digest('base64')}'`
+    const styleHash = `'sha256-${createHash('sha256').update(css).digest('base64')}'`
+    for (const rendering of [
+      { ssr: false },
+      { ssr: true, routeRules: { '/spa': { ssr: false } } },
+      { ssr: true },
+    ]) {
+      const code = getRendererConfig({ overrides: { spaTemplate: JSON.stringify(template) } }, nuxt({
+        ...rendering,
+        csp: resolveCsp(true),
+      }))
+      const match = code.match(/^export const NUXT_CSP_INPUT = (.+)$/m)
+      expect(match).not.toBeNull()
+      const header = createCspPolicyResolver(JSON.parse(match![1]!))()!.nonceParts!.join('N')
+      expect(header.split('; ').find((entry: string) => entry.startsWith('script-src '))).toContain(scriptHash)
+      expect(header.split('; ').find((entry: string) => entry.startsWith('style-src '))).toContain(styleHash)
+    }
+  })
 })
 
 describe('getServerRuntime', () => {
@@ -120,6 +160,7 @@ describe('getServerRuntime', () => {
       clientPrecomputed: () => 'export default undefined',
       entryChunkName: () => 'export const entryFileName = undefined',
       entryIds: () => 'export default []',
+      sriHashes: () => 'export default {}',
     }
   }
 

@@ -1,7 +1,8 @@
 import { Buffer } from 'node:buffer'
-import { mkdir, readFile, readdir, rm, utimes, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import process from 'node:process'
 
 import { getRandomPort } from 'get-port-please'
@@ -9,10 +10,10 @@ import { join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
-import { addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
+import { addCspSources, addRendererPlugin, addServerTemplate, addTemplate, defineNuxtModule } from '@nuxt/kit'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
-import type { Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
+import type { CSPKeyword, Nuxt, NuxtBuildOutputs, NuxtConfig } from '@nuxt/schema'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { cleanupCaches } from '../src/core/cache.ts'
@@ -332,6 +333,73 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     // its own chunk names rather than the cached ones
     expect(restored.ssrStyles).not.toBe('export default {}')
     expect(restored.entryIds).not.toBe('export default []')
+  })
+
+  it('should restore CSP sriHashes build output on cache hit', async () => {
+    const rootDir = join(tmpDir, 'project')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="box">hello</div></template><style scoped>.box { color: red }</style>')
+
+    const nuxt1 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-1',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt1)
+    const expected = await resolveBuildOutputs(nuxt1)
+
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir,
+      overrides: {
+        buildId: 'csp-outputs-2',
+        csp: true,
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      },
+    })
+    await build(nuxt2)
+    const restored = await resolveBuildOutputs(nuxt2)
+
+    expect(expected.sriHashes).toContain('sha384-')
+    expect(restored.sriHashes).toBe(expected.sriHashes)
+  })
+
+  it('should refresh `csp:sriHashes` digests in a separately built server when a public script changes', async () => {
+    const rootDir = join(tmpDir, 'project')
+    const vendor = join(rootDir, 'public/vendor.js')
+    await mkdir(join(rootDir, 'public'))
+    const digest = (code: string) => `sha384-${createHash('sha384').update(code).digest('base64')}`
+
+    async function buildWith (code: string) {
+      await writeFile(vendor, code)
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          csp: true,
+          server: { builder: '@nuxt/nitropack-server' },
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+        },
+      })
+      nuxt.hook('csp:sriHashes', async (hashes) => {
+        hashes['/vendor.js'] = digest(await readFile(vendor, 'utf-8'))
+      })
+      await build(nuxt)
+      const serverDir = join(rootDir, '.output/server')
+      const files = (await readdir(serverDir, { recursive: true })).filter(file => file.endsWith('.mjs') && !file.includes('node_modules'))
+      return (await Promise.all(files.map(file => readFile(join(serverDir, file), 'utf-8')))).join('\n')
+    }
+
+    expect(await buildWith('window.vendor = 1')).toContain(digest('window.vendor = 1'))
+    const server = await buildWith('window.vendor = 2')
+    expect(server).toContain(digest('window.vendor = 2'))
+    expect(server).not.toContain(digest('window.vendor = 1'))
   })
 
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
@@ -666,6 +734,97 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect((await buildOnce(overrides)).built).toStrictEqual([])
   })
 
+  it.each([
+    ['static preset', { nitro: { preset: 'static' } }, join(outputDir, 'public/index.html')],
+    ['generate', { _generate: true, nitro: { static: true } }, join(outputDir, 'public/index.html')],
+    ['custom `nitro.output.publicDir`', { nitro: { preset: 'static', output: { publicDir: '../custom-public' } } }, join(tmpDir, 'custom-public/index.html')],
+  ] as const)('should hit the cache on warm static builds with a `dist` symlink (%s)', async (_, overrides, indexHtml) => {
+    const cold = await buildOnce(overrides)
+    expect(cold.built).toContain('client')
+    expect((await lstat(join(rootDir, 'dist'))).isSymbolicLink()).toBe(true)
+    expect(await readFile(indexHtml, 'utf-8')).toContain('hello')
+
+    const warm = await buildOnce(overrides)
+    expect(warm.built).not.toContain('client')
+    expect(warm.nuxt.options.buildId).toBe(cold.nuxt.options.buildId)
+    expect(await readFile(indexHtml, 'utf-8')).toContain('hello')
+  })
+
+  it.each([
+    ['static preset', { nitro: { preset: 'static' } }],
+    ['generate', { _generate: true, nitro: { static: true } }],
+  ] as const)('should reuse a fresh static build after buildDir relocates (%s)', async (_, overrides) => {
+    await rm(join(rootDir, '.nuxt'), { recursive: true, force: true })
+    const cold = await buildOnce(overrides)
+    expect(cold.built).toContain('client')
+    expect(cold.nuxt.options.buildDir).toBe(join(rootDir, '.nuxt'))
+    expect((await lstat(join(rootDir, 'dist'))).isSymbolicLink()).toBe(true)
+
+    const warm = await buildOnce(overrides)
+    expect(warm.nuxt.options.buildDir).not.toBe(cold.nuxt.options.buildDir)
+    expect(warm.built).not.toContain('client')
+    expect(warm.nuxt.options.buildId).toBe(cold.nuxt.options.buildId)
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('hello')
+  })
+
+  it('should miss the cache when a file in a real `dist` directory changes', async () => {
+    await mkdir(join(rootDir, 'dist'), { recursive: true })
+    await writeFile(join(rootDir, 'dist/marker.ts'), 'export const marker = "real-dist-v1"')
+    await writeFile(join(rootDir, 'dist/hash-input.txt'), 'v1')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ marker }}</div></template><script setup>import { marker } from "./dist/marker"</script>')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'dist/hash-input.txt'), 'v2')
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'dist/marker.ts'), 'export const marker = "real-dist-v2"')
+    expect((await buildOnce()).built).toContain('client')
+    expect(await clientCode()).toContain('real-dist-v2')
+  })
+
+  it('should still hash a `dist` symlink pointing to real source', async () => {
+    const linkedSource = join(tmpDir, 'linked-source')
+    await mkdir(linkedSource, { recursive: true })
+    await writeFile(join(linkedSource, 'data.ts'), 'export const marker = "linked-v1"')
+    await symlink(linkedSource, join(rootDir, 'dist'), 'junction')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(linkedSource, 'data.ts'), 'export const marker = "linked-v2"')
+    expect((await buildOnce()).built).toContain('client')
+  })
+
+  it('should still hash a source symlink into an ignored directory like `vendor`', async () => {
+    await mkdir(join(rootDir, 'vendor/data'), { recursive: true })
+    await writeFile(join(rootDir, 'vendor/data/one.ts'), 'export default "first-marker"')
+    await symlink(join(rootDir, 'vendor/data'), join(rootDir, 'linked'), 'junction')
+    await writeFile(join(rootDir, 'app.vue'), '<script setup>\nconst modules = import.meta.glob("./linked/*.ts", { eager: true, import: "default" })\n</script><template><div>{{ Object.values(modules).join(",") }}</div></template>')
+
+    expect((await buildOnce()).built).toContain('client')
+    expect((await buildOnce()).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'vendor/data/two.ts'), 'export default "second-marker"')
+    expect((await buildOnce()).built).toContain('client')
+    expect(await clientCode()).toContain('second-marker')
+  })
+
+  it('should ignore an output symlink inside a local layer root', async () => {
+    const layerDir = join(rootDir, 'layers/base')
+    await mkdir(join(layerDir, '.output/public'), { recursive: true })
+    await writeFile(join(layerDir, 'nuxt.config.ts'), 'export default {}')
+    await writeFile(join(layerDir, '.output/public/index.html'), '<html>v1</html>')
+    await symlink(join(layerDir, '.output/public'), join(layerDir, 'dist'), 'junction')
+    const overrides: NuxtConfig = { extends: ['./layers/base'] }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    await writeFile(join(layerDir, '.output/public/index.html'), '<html>v2</html>')
+    expect((await buildOnce(overrides)).built).not.toContain('client')
+  })
+
   it('should reflect source edits made between `loadNuxt({ ready: false })` and `ready()`', async () => {
     const baseOverrides: NuxtConfig = {
       experimental: { buildCache: true },
@@ -714,6 +873,22 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       vi.stubEnv('VITE_BUILD_CACHE_MARKER', 'env-marker-2')
       expect((await buildOnce()).built).toContain('client')
       expect(await clientCode()).toContain('env-marker-2')
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('should miss the cache when `SOURCE_DATE_EPOCH` changes', async () => {
+    const latestTimestamp = async (nuxt: Nuxt) => JSON.parse(await readFile(join(nuxt.options.buildDir, 'manifest/latest.json'), 'utf-8')).timestamp
+    vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
+    try {
+      expect(await latestTimestamp((await buildOnce()).nuxt)).toBe(1_700_000_000_000)
+      expect((await buildOnce()).built).not.toContain('client')
+
+      vi.stubEnv('SOURCE_DATE_EPOCH', '1800000000')
+      const { built, nuxt } = await buildOnce()
+      expect(built).toContain('client')
+      expect(await latestTimestamp(nuxt)).toBe(1_800_000_000_000)
     } finally {
       vi.unstubAllEnvs()
     }
@@ -857,7 +1032,7 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     await writeFile(join(rootDir, 'components/SelectiveCounter.vue'), '<template><button>count</button></template>')
     await writeFile(join(rootDir, 'components/Island.server.vue'), '<template><div><SelectiveCounter nuxt-client /></div></template>')
     await writeFile(join(rootDir, 'app.vue'), '<template><Island /></template>')
-    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { selectiveClient: true } }, nitro: { preset } })
+    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { version: 'v1', selectiveClient: true } }, nitro: { preset } })
     const serverCode = async (buildDir: string) => {
       const dir = join(buildDir, 'vite/services/ssr')
       const files = await readdir(dir, { recursive: true })
@@ -871,6 +1046,28 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(built).toContain('ssr')
     expect(built).not.toContain('client')
     expect(await serverCode(nuxt.options.buildDir)).toMatch(/SelectiveCounter:\s*"\/_nuxt\//)
+  })
+
+  it('should restore the client chunk paths of islands v2 targets when the ssr build runs again', async () => {
+    await mkdir(join(rootDir, 'components'), { recursive: true })
+    await writeFile(join(rootDir, 'components/SelectiveCounter.vue'), '<template><button>count</button></template>')
+    await writeFile(join(rootDir, 'components/Island.server.vue'), '<template><div><SelectiveCounter v-load-client /></div></template>')
+    await writeFile(join(rootDir, 'app.vue'), '<template><Island /></template>')
+    const islands = (preset: string): NuxtConfig => ({ experimental: { componentIslands: { remoteIsland: true } }, nitro: { preset } })
+    const chunkPaths = async (buildDir: string) => {
+      const dir = join(buildDir, 'vite/services/ssr')
+      const files = await readdir(dir, { recursive: true })
+      const code = (await Promise.all(files.filter(f => /\.m?js$/.test(f)).map(f => readFile(join(dir, f), 'utf-8')))).join('\n')
+      return code.match(/chunkPaths = (\{[^}]*\})/)?.[1]
+    }
+
+    const cold = await buildOnce(islands('node-server'))
+    const coldPaths = await chunkPaths(cold.nuxt.options.buildDir)
+    expect(coldPaths).toMatch(/"\/_nuxt\//)
+    const { built, nuxt } = await buildOnce(islands('cloudflare-module'))
+    expect(built).toContain('ssr')
+    expect(built).not.toContain('client')
+    expect(await chunkPaths(nuxt.options.buildDir)).toBe(coldPaths)
   })
 
   it('should miss the cache when the workspace lockfile changes', async () => {
@@ -948,6 +1145,198 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     expect(await renderIndex(outputDir)).toContain('hello')
   })
 
+  it('should miss the cache when a public file referenced by CSS is added', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    const overrides: NuxtConfig = {
+      app: { cdnURL: 'https://cdn.example.com' },
+      nitro: { preset: 'node-server' },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect((await buildOnce(overrides)).built).toStrictEqual([])
+    expect(await readCss()).toContain('url(/pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(/pic.svg)')
+
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v2-updated</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/pic.svg')).text).toBe('<svg xmlns="http://www.w3.org/2000/svg">v2-updated</svg>')
+  })
+
+  it('should miss the cache when a public file referenced by CSS is removed', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    const overrides: NuxtConfig = {
+      app: { cdnURL: 'https://cdn.example.com' },
+      nitro: { preset: 'node-server' },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/pic.svg)')
+    expect(await renderIndex(outputDir)).toContain('url(/pic.svg)')
+  })
+
+  it('should miss the cache with webpack when a public file referenced by CSS is added or removed', async () => {
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/pic.svg") }</style>')
+    const runWebpackBuild = async () => {
+      let compiled = false
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          builder: 'webpack',
+          app: { cdnURL: 'https://cdn.example.com' },
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+          nitro: { preset: 'node-server' },
+          hooks: { 'webpack:compiled': () => { compiled = true } },
+        },
+      })
+      await build(nuxt)
+      return { compiled, html: await renderIndex(outputDir) }
+    }
+
+    const initial = await runWebpackBuild()
+    expect(initial.compiled).toBe(true)
+    expect(initial.html).toContain('url(/pic.svg)')
+
+    await mkdir(join(rootDir, 'public'), { recursive: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v1</svg>')
+    const afterAdd = await runWebpackBuild()
+    expect(afterAdd.compiled).toBe(true)
+    expect(afterAdd.html).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v2</svg>')
+    const afterEdit = await runWebpackBuild()
+    expect(afterEdit.compiled).toBe(false)
+    expect((await fetchFromBuild(outputDir, '/pic.svg')).text).toBe('<svg xmlns="http://www.w3.org/2000/svg">v2</svg>')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    const afterRemove = await runWebpackBuild()
+    expect(afterRemove.html).toContain('url(/pic.svg)')
+
+    await rm(join(tmpDir, 'node_modules/.cache/nuxt/builds'), { recursive: true, force: true })
+    await writeFile(join(rootDir, 'public/pic.svg'), '<svg xmlns="http://www.w3.org/2000/svg">v3</svg>')
+    const withFile = await runWebpackBuild()
+    expect(withFile.compiled).toBe(true)
+    expect(withFile.html).toContain('url(https://cdn.example.com/pic.svg)')
+
+    await rm(join(rootDir, 'public/pic.svg'))
+    const afterColdRemove = await runWebpackBuild()
+    expect(afterColdRemove.compiled).toBe(true)
+    expect(afterColdRemove.html).toContain('url(/pic.svg)')
+  })
+
+  it('should miss the cache when a file in a layer `public/` directory is added', async () => {
+    const layerDir = join(rootDir, 'layers/theme')
+    await mkdir(layerDir, { recursive: true })
+    await writeFile(join(layerDir, 'nuxt.config.ts'), 'export default {}')
+    await writeFile(join(rootDir, 'nuxt.config.ts'), 'export default {}')
+    await rm(join(rootDir, 'app.vue'))
+    await mkdir(join(rootDir, 'app'), { recursive: true })
+    await writeFile(join(rootDir, 'app/app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/layer-pic.svg") }</style>')
+    const overrides: NuxtConfig = { nitro: { preset: 'node-server' } }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/layer-pic.svg)')
+
+    await mkdir(join(layerDir, 'public'), { recursive: true })
+    await writeFile(join(layerDir, 'public/layer-pic.svg'), '<svg>v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../layer-pic.svg)')
+
+    await writeFile(join(layerDir, 'public/layer-pic.svg'), '<svg>v2</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/layer-pic.svg')).text).toBe('<svg>v2</svg>')
+  })
+
+  it('should hit the cache when a module populates a `nitro.publicAssets` directory outside `buildDir` during build', async () => {
+    const generatedDir = join(tmpDir, 'node_modules/.cache/nuxt/generated-fonts')
+    const fontModule = defineNuxtModule({
+      setup (_options, nuxt) {
+        nuxt.hook('nitro:config', (config) => {
+          config.publicAssets ||= []
+          config.publicAssets.push({ dir: generatedDir, baseURL: '/_fonts' })
+        })
+      },
+    })
+    const makeOverrides = (): NuxtConfig => ({
+      nitro: { preset: 'node-server' },
+      modules: [fontModule],
+      vite: {
+        plugins: [{
+          name: 'generate-font-asset',
+          async buildStart () {
+            if (this.environment.name !== 'client') { return }
+            await mkdir(generatedDir, { recursive: true })
+            await writeFile(join(generatedDir, 'font.woff2'), 'font-bytes')
+          },
+        }],
+      },
+    })
+
+    expect((await buildOnce(makeOverrides())).built).toContain('client')
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+
+    expect((await buildOnce(makeOverrides())).built).toStrictEqual([])
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+
+    await rm(generatedDir, { recursive: true, force: true })
+    expect((await buildOnce(makeOverrides())).built).toContain('client')
+    expect((await fetchFromBuild(outputDir, '/_fonts/font.woff2')).text).toBe('font-bytes')
+  })
+
+  it('should miss the cache when a file in a configured `nitro.publicAssets` directory is added or removed', async () => {
+    const extraPublicDir = join(tmpDir, 'extra-public')
+    await writeFile(join(rootDir, 'app.vue'), '<template><div class="a">hello</div></template><style scoped>.a { background: url("/assets/pic.svg") }</style>')
+    const overrides: NuxtConfig = {
+      nitro: { preset: 'node-server', publicAssets: [{ dir: extraPublicDir, baseURL: '/assets' }] },
+    }
+    const readCss = async () => {
+      const files = await readdir(join(outputDir, 'public/_nuxt'))
+      return (await Promise.all(files.filter(f => f.endsWith('.css')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+    }
+
+    await mkdir(extraPublicDir, { recursive: true })
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/assets/pic.svg)')
+
+    await writeFile(join(extraPublicDir, 'pic.svg'), '<svg>v1</svg>')
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(../assets/pic.svg)')
+
+    await writeFile(join(extraPublicDir, 'pic.svg'), '<svg>v2</svg>')
+    expect((await buildOnce(overrides)).built).toStrictEqual(['nitro'])
+    expect((await fetchFromBuild(outputDir, '/assets/pic.svg')).text).toBe('<svg>v2</svg>')
+
+    await rm(join(extraPublicDir, 'pic.svg'))
+    expect((await buildOnce(overrides)).built).toContain('client')
+    expect(await readCss()).toContain('url(/assets/pic.svg)')
+  })
+
   it('should restore the server build until a public asset changes', async () => {
     await mkdir(join(rootDir, 'public'), { recursive: true })
     await writeFile(join(rootDir, 'public/asset.txt'), 'asset-1')
@@ -1000,7 +1389,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await rm(tmpDir, { recursive: true, force: true })
   })
 
-  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true } = {}) {
+  async function buildOnce ({ greeting = 'hello', marker = 'marker-1', ssr = true, csp = false, cspSource = '' } = {}) {
     const built: string[] = []
     const nuxt = await loadNuxt({
       cwd: rootDir,
@@ -1008,6 +1397,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
         experimental: { buildCache: true },
         dev: false,
         ssr,
+        csp,
         workspaceDir: tmpDir,
         server: { builder: 'vite' },
         runtimeConfig: { public: { greeting } },
@@ -1015,6 +1405,7 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
           setup () {
             addServerTemplate({ filename: '#build-cache-marker', getContents: () => `export const marker = ${JSON.stringify(marker)}` })
             addRendererPlugin(join(rootDir, 'renderer.ts'))
+            if (cspSource) { addCspSources({ 'img-src': cspSource as CSPKeyword }) }
           },
         })],
         vite: { plugins: [{ name: 'record-builds', buildStart () { built.push(this.environment.name) } }] },
@@ -1046,6 +1437,105 @@ describe('buildCache with `@nuxt/vite-server`', { concurrent: false, timeout: 12
     await buildOnce({ ssr: false })
     expect((await buildOnce({ ssr: false, greeting: 'changed' })).built).toContain('client')
     expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('changed')
+  })
+
+  it.each([{ ssr: true }, { ssr: false }])('should update the policy when a module changes its CSP sources (ssr: $ssr)', async ({ ssr }) => {
+    const policySources = async () => {
+      const dir = join(outputDir, ssr ? 'server' : 'public')
+      const files = (await readdir(dir, { recursive: true })).filter(file => /\.(?:mjs|html)$/.test(file))
+      const code = (await Promise.all(files.map(file => readFile(join(dir, file), 'utf-8')))).join('\n')
+      return [...new Set(code.match(/https:\/\/\w+\.module\.test/g))]
+    }
+    await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })
+    expect(await policySources()).toStrictEqual(['https://one.module.test'])
+    expect((await buildOnce({ ssr, csp: true, cspSource: 'https://one.module.test' })).built).not.toContain('client')
+
+    await buildOnce({ ssr, csp: true, cspSource: 'https://two.module.test' })
+    expect(await policySources()).toStrictEqual(['https://two.module.test'])
+  })
+
+  it('should rebuild the client when a public script that may have an SRI digest changes', async () => {
+    await mkdir(join(rootDir, 'public'))
+    await writeFile(join(rootDir, 'public/vendor.js'), 'window.vendor = 1')
+    await writeFile(join(rootDir, 'public/robots.txt'), '')
+    await buildOnce({ ssr: false, csp: true })
+
+    await writeFile(join(rootDir, 'public/robots.txt'), 'User-agent: *')
+    expect((await buildOnce({ ssr: false, csp: true })).built).not.toContain('client')
+
+    await writeFile(join(rootDir, 'public/vendor.js'), 'window.vendor = 2')
+    expect((await buildOnce({ ssr: false, csp: true })).built).toContain('client')
+  })
+})
+
+describe('buildCache with a separate server build', { concurrent: false, timeout: 120_000 }, async () => {
+  const workspaceDir = await findWorkspaceDir()
+  const tmpDir = join(workspaceDir, '.test/build-cache-separate-server')
+  const rootDir = join(tmpDir, 'my $& prøject')
+  const outputDir = join(rootDir, '.output')
+
+  beforeEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+    await mkdir(join(tmpDir, 'node_modules'), { recursive: true })
+    await mkdir(join(rootDir, 'node_modules'), { recursive: true })
+    await writePage('page-one')
+  })
+
+  afterAll(async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+  })
+
+  function writePage (content: string) {
+    return writeFile(join(rootDir, 'app.vue'), `<template><div class="box">${content}</div></template><style scoped>.box { color: red }</style>`)
+  }
+
+  async function buildOnce (config: NuxtConfig) {
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      overrides: defu(config, {
+        experimental: { buildCache: true },
+        dev: false,
+        workspaceDir: tmpDir,
+      } satisfies NuxtConfig),
+    })
+    let hit = true
+    nuxt.hook('build:before', () => { hit = false })
+    await build(nuxt)
+    return { hit, buildDir: nuxt.options.buildDir }
+  }
+
+  it.each<[string, NuxtConfig]>([
+    ['webpack', { builder: 'webpack' }],
+    ['rsbuild', { builder: 'rsbuild' }],
+    ['vite and nitropack', { builder: 'vite', server: { builder: '@nuxt/nitropack-server' } }],
+  ])('should render the restored build after `buildDir` moves with %s', async (_, config) => {
+    const cold = await buildOnce(config)
+    expect(cold.hit).toBe(false)
+    await rm(join(cold.buildDir, 'dist'), { recursive: true, force: true })
+    await rm(outputDir, { recursive: true, force: true })
+
+    const warm = await buildOnce(config)
+    expect(warm.hit).toBe(true)
+    expect(warm.buildDir).not.toBe(cold.buildDir)
+    const html = await renderIndex(outputDir)
+    expect(html).toContain('page-one')
+    expect(html).toMatch(INLINE_STYLE_RE)
+  })
+
+  it('should not render a later build left in the previous `buildDir`', async () => {
+    const config: NuxtConfig = { builder: 'webpack' }
+    await mkdir(join(rootDir, '.nuxt'))
+    const first = await buildOnce(config)
+    await writePage('page-two')
+    expect((await buildOnce(config)).hit).toBe(false)
+
+    await writePage('page-one')
+    await rm(join(rootDir, '.nuxt'), { recursive: true, force: true })
+    await rm(outputDir, { recursive: true, force: true })
+    const restored = await buildOnce(config)
+    expect(restored.hit).toBe(true)
+    expect(restored.buildDir).not.toBe(first.buildDir)
+    expect(await renderIndex(outputDir)).toContain('page-one')
   })
 })
 

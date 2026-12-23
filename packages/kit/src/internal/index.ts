@@ -32,6 +32,7 @@ export { lookupNodeModuleSubpath, parseNodeModulePath } from './node-module.ts'
 export type { ParsedNodeModulePath } from './node-module.ts'
 
 export { resolvePackageDeclaration } from './package-declaration.ts'
+export { tryGetPackageScope } from './package-json.ts'
 
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
@@ -90,6 +91,8 @@ export { addClientBuildState, buildClientAndServer, restoreClientBuildState, sav
 export type { ClientBuildState } from './client-build-state.ts'
 
 export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
+export { assignCspRouteRuleIds, extractStaticHtmlHashes, isExecutableScriptType, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey, scanHtmlElements } from './csp.ts'
+export type { CspRendererConfig } from './csp.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 

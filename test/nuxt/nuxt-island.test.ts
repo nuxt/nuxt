@@ -4,7 +4,6 @@ import { serve } from 'srvx/node'
 import type { ServerHandler } from 'srvx'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { getPort } from 'get-port-please'
-import { $fetch } from '#build/fetch'
 
 import { createServerComponent } from '../../packages/nuxt/src/components/runtime/server-component'
 import NuxtIsland from '../../packages/nuxt/src/app/components/nuxt-island'
@@ -85,25 +84,22 @@ function expectNoConsoleIssue () {
   expect(consoleWarn).not.toHaveBeenCalled()
 }
 
-function islandResponse (data: unknown) {
-  return {
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    _data: data,
-    headers: new Headers(),
-  }
+const TEST_NONCE = 'testnonce12345678'
+
+function islandResponse (data: Record<string, unknown>) {
+  return Response.json({ nonce: TEST_NONCE, ...data })
 }
 
-let fetchRawSpy: ReturnType<typeof vi.spyOn> | undefined
+let fetchRawSpy: ReturnType<typeof vi.fn> | undefined
 
 function stubFetchRaw (impl: (...args: any[]) => any) {
-  fetchRawSpy = vi.spyOn($fetch, 'raw').mockImplementation(impl)
+  fetchRawSpy = vi.fn(impl)
+  vi.stubGlobal('fetch', fetchRawSpy)
   return fetchRawSpy
 }
 
 afterEach(() => {
-  fetchRawSpy?.mockRestore()
+  vi.unstubAllGlobals()
   fetchRawSpy = undefined
 })
 
@@ -484,6 +480,40 @@ describe('client components', () => {
       <!--teleport end-->"
     `)
 
+    expectNoConsoleIssue()
+  })
+
+  it('renders the right client component when ids collide across islands', async () => {
+    const componentId = 'v-0-0-0'
+    for (const name of ['a', 'b']) {
+      vi.doMock(`/colliding-${name}.js`, () => ({
+        default: defineComponent({
+          setup () {
+            return () => h('div', `client component ${name}`)
+          },
+        }),
+      }))
+    }
+
+    stubFetchRaw((url: string) => {
+      const name = url.includes('CollidingA') ? 'a' : 'b'
+      return Promise.resolve(islandResponse({
+        id: name,
+        html: `<div data-island-uid>island ${name}<div data-island-uid data-island-component="${componentId}"></div></div>`,
+        state: {},
+        head: { link: [], style: [] },
+        components: {
+          [componentId]: { html: '<div>fallback</div>', props: {}, chunk: `/colliding-${name}.js` },
+        },
+      }))
+    })
+
+    const first = await mountSuspended(NuxtIsland, { props: { name: 'CollidingA' }, attachTo: 'body' })
+    const second = await mountSuspended(NuxtIsland, { props: { name: 'CollidingB' }, attachTo: 'body' })
+
+    expect(first.html()).toContain('client component a')
+    expect(second.html()).toContain('client component b')
+    expect(second.html()).not.toContain('client component a')
     expectNoConsoleIssue()
   })
 })

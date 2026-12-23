@@ -3,12 +3,13 @@ import { existsSync, promises as fsp, readdirSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { basename, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
-import { readPackageJSON } from './internal/package-json.ts'
+import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
+import { resolvePackageDeclaration } from './internal/package-declaration.ts'
 import { resolveModulePath } from 'exsolve'
 import { captureStackTrace } from 'errx'
 
@@ -773,7 +774,11 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const serverReferences: TSReference[] = []
 
   // This adds types of all modules
-  const moduleTypes = await Promise.all([...nuxt.options.modules, ...nuxt.options._modules].map(async (module) => {
+  const moduleEntries = [
+    ...nuxt.options.modules.map(module => [module, false] as const),
+    ...nuxt.options._modules.map(module => [module, true] as const),
+  ]
+  const moduleTypes = await Promise.all(moduleEntries.map(async ([module, isInternal]) => {
     const id = Array.isArray(module) ? module[0] : module
     if (typeof id !== 'string') { return }
 
@@ -786,16 +791,25 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
       // an aliased module id does not resolve as a package, so look its package up from the path it resolves to
       const pkg = await readPackageJSON(isPath ? resolvedId : id, { parent }).catch(() => null)
       if (pkg?.name) {
-        return pkg.name
+        const specifier = isPath ? pkg.name : id
+        if (!isInternal && !resolvePackageJSON(specifier, { parent: withTrailingSlash(typesDir), try: true })) {
+          const from = isPath ? dirname(resolve(nuxt.options.rootDir, resolvedId)) : nuxt.options.modulesDir
+          const declaration = await resolvePackageDeclaration(specifier, from)
+            ?? (specifier !== pkg.name ? await resolvePackageDeclaration(pkg.name, from) : undefined)
+          if (declaration) {
+            return { path: declaration } satisfies TSReference
+          }
+        }
+        return { types: pkg.name } satisfies TSReference
       }
     }
 
-    if (!isPath) { return id }
+    if (!isPath) { return { types: id } satisfies TSReference }
   }))
-  for (const types of moduleTypes) {
-    if (types) {
-      nodeReferences.push({ types })
-      references.push({ types })
+  for (const reference of moduleTypes) {
+    if (reference) {
+      nodeReferences.push(reference)
+      references.push(reference)
     }
   }
 
