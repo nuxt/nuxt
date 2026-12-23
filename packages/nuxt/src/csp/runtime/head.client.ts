@@ -42,6 +42,7 @@ function adoptLateStyles (): NonNullable<HeadPlugin['hooks']>['tags:afterResolve
         sheet = new CSSStyleSheet({ media })
         sheet.replaceSync(css)
       }
+      next.delete(key)
       next.set(key, sheet)
       return false
     })
