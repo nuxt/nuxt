@@ -26,6 +26,8 @@ function loadStreamingIife () {
 
 const components = ['NoScript', 'Link', 'Base', 'Title', 'Meta', 'Style', 'Head', 'Html', 'Body']
 
+const WEBPACK_BUILDERS = new Set<unknown>(['@nuxt/webpack-builder', '@nuxt/rspack-builder', '@nuxt/rsbuild-builder'])
+
 export default defineNuxtModule<NuxtOptions['unhead']>({
   meta: {
     name: 'nuxt:meta',
@@ -198,7 +200,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
           ? [
               `import { cspHeadPlugin } from ${JSON.stringify(resolve(distDir, 'csp/runtime/head.client'))};`,
               // style-loader sets this nonce on the styles it adds
-              ...nuxt.options.builder === '@nuxt/vite-builder' ? [] : [`import { readCspNonceMeta } from ${JSON.stringify(resolve(distDir, 'csp/runtime/tags'))};`, `__webpack_nonce__ = readCspNonceMeta();`],
+              ...!WEBPACK_BUILDERS.has(nuxt.options.builder) ? [] : [`import { readCspNonceMeta } from ${JSON.stringify(resolve(distDir, 'csp/runtime/tags'))};`, `__webpack_nonce__ = readCspNonceMeta();`],
             ]
           : []
         const optionsExpr = nuxt.options.csp
