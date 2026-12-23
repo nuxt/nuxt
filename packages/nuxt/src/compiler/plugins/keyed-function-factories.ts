@@ -83,7 +83,7 @@ function parseKeyedFunctionFactory (node: ESTree.ExportNamedDeclaration | ESTree
  * @param scopeTracker
  * @param namesToFactoryMeta - map of factory function names to their metadata; it is expected that the `source`s have had their aliases resolved and are without extensions
  * @param imports
- * @param autoImportsToSources
+ * @param autoImports
  * @param alias
  */
 function createFactoryProcessor (
@@ -91,7 +91,7 @@ function createFactoryProcessor (
   scopeTracker: ScopeTracker,
   namesToFactoryMeta: Map<string, KeyedFunctionFactory>,
   imports: ParsedStaticImport[],
-  autoImportsToSources: Map<string, string> | undefined,
+  autoImports: ReadonlyMap<string, string | Import> | undefined,
   alias: Record<string, string>,
 ) {
   const { directImports, namespaces } = processImports(imports, alias)
@@ -142,7 +142,8 @@ function createFactoryProcessor (
       if (isFactoryImport(scopeTrackerNode)) {
         importSourceResolved = stripExtension(_resolvePath(scopeTrackerNode.importNode.source.value))
       } else if (!scopeTrackerNode) {
-        const autoImportedSource = autoImportsToSources?.get(factoryMeta.name)
+        const autoImport = autoImports?.get(factoryMeta.name)
+        const autoImportedSource = typeof autoImport === 'string' ? autoImport : autoImport?.from
         if (autoImportedSource) {
           importSourceResolved = stripExtension(_resolvePath(autoImportedSource))
         }
@@ -377,7 +378,7 @@ export const KeyedFunctionFactoriesScanPlugin = (options: KeyedFunctionFactories
 interface KeyedFunctionFactoriesPluginOptions {
   factories: KeyedFunctionFactory[]
   alias: Record<string, string>
-  getAutoImports: () => Promise<Import[]>
+  getAutoImports: () => Promise<Map<string, Import>> | undefined
 }
 
 /**
@@ -415,7 +416,6 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
           preserveExitedScopes: true,
         })
         const autoImports = await options.getAutoImports()
-        const autoImportsToSources = new Map<string, string>(autoImports.map(i => [i.as || i.name, i.from]))
 
         function rewriteFactoryMacro (node: ESTree.IdentifierReference | ESTree.MemberExpression | ESTree.ParenthesizedExpression) {
           // TODO: use sth more robust for rewriting optionals
@@ -455,7 +455,7 @@ export const KeyedFunctionFactoriesPlugin = (options: KeyedFunctionFactoriesPlug
           scopeTracker,
           namesToFactoryMeta,
           getStaticImports(code, module.staticImports),
-          autoImportsToSources,
+          autoImports,
           options.alias,
         )
 
