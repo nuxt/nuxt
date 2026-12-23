@@ -11,6 +11,9 @@ const CHARSET_META_RE = /<meta\s[^>]*\bcharset\s*=[^>]*>/i
 const CLOSE_TAG_RE = { script: /<\/script/gi, style: /<\/style/gi }
 const INLINE_SCRIPT_RE = /<script[^>]*>([\s\S]+?)<\/script>/gi
 const NEWLINE_RE = /\r\n?/g
+const CACHE_HEADER_RE = /(?:cache|surrogate)-control$/i
+const STORED_RE = /(?:max-?age|stale-while-revalidate|stale-if-error)="?0*[1-9]|^(?!.*max-?age).*\bpublic\b/i
+const NOT_STORED_RE = /\b(?:private|no-store)\b(?!=)/i
 
 /** The policy of the static error page, which has an inline style and loads nothing. */
 export const STATIC_ERROR_CSP = 'default-src \'none\'; style-src \'unsafe-inline\''
@@ -52,11 +55,16 @@ function stampStreamInput (input: any, nonce: string): any {
   return stamped
 }
 
+/** Whether the response can be stored and sent again, by Nuxt or by a CDN, which rules out a nonce. */
+export function isStoredResponse (event: RendererEvent, routeOptions: RendererRouteRules): boolean {
+  const { cache, isr, swr, headers } = routeOptions as RendererRouteRules & { swr?: unknown, headers?: Record<string, string> }
+  return !!(import.meta.prerender || cache || isr || swr) || [...Object.entries(headers ?? {}), ...event.res.headers]
+    .some(([name, value]) => CACHE_HEADER_RE.test(name) && STORED_RE.test(value) && !NOT_STORED_RE.test(value))
+}
+
 export function createCspRenderState (event: RendererEvent, ssrContext: NuxtSSRContext, routeOptions: RendererRouteRules): CspRenderState {
-  // a response that is stored and sent again cannot have a nonce
-  const isStored = import.meta.prerender || routeOptions.cache || routeOptions.isr || (routeOptions as { swr?: unknown }).swr
   const requestState: NuxtRequestState = (event.context as { nuxt?: NuxtRequestState }).nuxt ||= {}
-  const nonce = !isStored && NUXT_CSP_POLICY!.nonce
+  const nonce = NUXT_CSP_POLICY!.nonce && !isStoredResponse(event, routeOptions)
     // an error page rendered on the same event keeps the nonce of a policy that is already set
     ? requestState['~cspNonce'] ||= toBase64(crypto.getRandomValues(new Uint8Array(16)))
     : undefined
@@ -76,6 +84,7 @@ export function createCspRenderState (event: RendererEvent, ssrContext: NuxtSSRC
         },
       },
       'ssr:render' ({ tags }: { tags: HeadTag[] }) {
+        const { nonce } = state
         for (const tag of tags) {
           if (nonce) {
             stampNonce(tag.tag, tag.props, nonce)

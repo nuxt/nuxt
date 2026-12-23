@@ -94,6 +94,32 @@ describe('server-rendered CSP', () => {
     expect(policy).toBe(`script-src 'self' ${sha256('run("<\\/script>")\n')}; style-src 'self' ${sha256('.a{}')}`)
   })
 
+  it.each([
+    { 'cache-control': 'public, s-maxage=600' },
+    { 'Cache-Control': 'max-age=600' },
+    { 'cache-control': 'public' },
+    { 'cache-control': 's-maxage=0, stale-while-revalidate=60' },
+    { 'cache-control': 'private="x-user", max-age=600' },
+    { 'cache-control': 'private', 'CDN-Cache-Control': 'public, max-age=600' },
+    { 'Netlify-CDN-Cache-Control': 's-maxage=600' },
+    { 'Surrogate-Control': 'max-age=600' },
+  ])('allows inline tags by hash when a shared cache can store a response with %o', async (headers) => {
+    for (const { policy, state } of [await render({}, { rules: { headers } }), await render({}, { event: createEvent(Object.entries(headers) as Array<[string, string]>) })]) {
+      expect(state.nonce).toBeUndefined()
+      expect(policy).not.toContain('nonce-')
+    }
+  })
+
+  it.each([
+    { 'cache-control': 'private, max-age=600' },
+    { 'cache-control': 'no-store' },
+    { 'cache-control': 'no-cache' },
+    { 'cache-control': 'public, max-age=0, must-revalidate' },
+    { 'x-powered-by': 'public, max-age=600' },
+  ])('uses a nonce when a shared cache cannot reuse a response with %o', async (headers) => {
+    expect((await render({}, { rules: { headers } })).state.nonce).toBeTruthy()
+  })
+
   it('uses hashes when there is no nonce policy', async () => {
     config.policy = { ...POLICY, nonce: undefined }
     expect((await render({ script: [{ innerHTML: 'run()' }] })).policy).toContain(sha256('run()'))

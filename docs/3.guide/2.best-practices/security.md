@@ -37,7 +37,7 @@ How inline scripts and styles are allowed depends on how the page is served:
 | Page | Allowed by | Sent as |
 | --- | --- | --- |
 | Rendered for each request, including with streaming | A new nonce for each request | Header |
-| Cached (`cache`, `swr` or `isr` route rules) | Hashes | Header |
+| Cached (`cache`, `swr` or `isr` route rules, or a header such as `Cache-Control: s-maxage=600`) | Hashes | Header |
 | Prerendered, or a static SPA built with `@nuxt/vite-server` | Hashes | `<meta>` tag |
 
 Tags you add with [`useHead`](/docs/api/composables/use-head) are included automatically. Scripts in the rendered `<body>` are not, so an injected `<script>` is blocked.
@@ -50,7 +50,7 @@ On pages that use hashes:
 - `frame-ancestors`, `report-uri` and `sandbox` are left out of a `<meta>` tag, which does not support them. Set those as a header on your host.
 
 ::warning
-If a CDN in front of your app caches HTML without a Nuxt route rule, set `csp.nonce` to `false` so that a nonce is never reused.
+Nuxt cannot detect a CDN that caches HTML because of its own configuration, or a caching header that is set after the page has rendered or by a streamed page. Set `csp.nonce` to `false` in those cases, so that a nonce is never reused.
 ::
 
 ## Changing Directives

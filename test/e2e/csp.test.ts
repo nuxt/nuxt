@@ -173,6 +173,19 @@ test.describe('built-in CSP', () => {
     expect(page).toHaveNoErrorsOrWarnings()
   })
 
+  for (const path of ['/cdn', '/cdn-page']) {
+    test(`does not send a nonce that a CDN could store from ${path}`, async ({ fetch, page, goto, isDev }) => {
+      const res = await fetch(path)
+      expect(res.headers.get('content-security-policy')).toContain('\'sha256-')
+      expect(res.headers.get('content-security-policy')! + await res.text()).not.toContain('nonce')
+
+      test.skip(isDev, 'the dev client adds tags that only a nonce could allow')
+      await installViolationTracker(page)
+      await goto(path)
+      expect(await getViolations(page)).toEqual([])
+    })
+  }
+
   test('lets a route rule or a `render:html` hook change the policy of a route', async ({ fetch }) => {
     const getPolicy = async (path: string) => (await fetch(path)).headers.get('content-security-policy')
 
