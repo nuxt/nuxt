@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, getCurrentInstance, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, getCurrentInstance, ref, watch } from 'vue'
 import { onPrehydrate } from '../composables/ssr'
 import { useNuxtApp } from '../nuxt'
 import { getFormatter } from './nuxt-time-formatter'
@@ -62,28 +62,18 @@ const locale = computed(() => {
 
 const now = ref(import.meta.client && nuxtApp.isHydrating && window._nuxtTimeNow ? new Date(window._nuxtTimeNow) : new Date())
 if (import.meta.client) {
-  const handler = () => {
-    now.value = new Date()
-  }
-  let interval: ReturnType<typeof setInterval> | undefined
-  watch(() => props.relative, (relative) => {
-    if (interval) {
-      clearInterval(interval)
-      interval = undefined
+  watch(() => Boolean(props.relative), (relative, oldRelative, onCleanup) => {
+    if (!relative) {
+      return
     }
-    if (relative) {
-      // resync `now` unless hydrating, where it must keep the prehydrate-seeded value
-      if (!nuxtApp.isHydrating) {
-        handler()
-      }
-      interval = setInterval(handler, 1000)
+    if (oldRelative !== undefined) {
+      now.value = new Date()
     }
+    const interval = setInterval(() => {
+      now.value = new Date()
+    }, 1000)
+    onCleanup(() => clearInterval(interval))
   }, { immediate: true })
-  onBeforeUnmount(() => {
-    if (interval) {
-      clearInterval(interval)
-    }
-  })
 }
 
 const formatter = computed(() => {
