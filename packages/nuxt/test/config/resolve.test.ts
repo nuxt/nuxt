@@ -62,7 +62,6 @@ describe('future.compatibilityVersion', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
     expect(result.router.options.sensitive).toBe(true)
     expect(result.experimental.typedPages).toBe(true)
-    expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })
 })
@@ -107,16 +106,6 @@ describe('experimental', () => {
     const { result, warnings } = withWarnings(() => resolveConfig({ experimental: { prerenderErrorPages: [200, 404.5, 404] } }))
     expect(result.experimental.prerenderErrorPages).toEqual([404])
     expect(warnings).toContain('NUXT_B5020')
-  })
-
-  it.each([
-    [undefined, false],
-    [false, true],
-  ])('forces `parseErrorData` on when set to %j, warning: %j', (parseErrorData, warns) => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ experimental: { parseErrorData } }))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    expect(result.experimental.parseErrorData).toBe(true)
-    expect(warnings.includes('NUXT_B5016')).toBe(warns)
   })
 
   it.each([

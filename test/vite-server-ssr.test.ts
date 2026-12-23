@@ -184,6 +184,12 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
     expect(html).toContain('"#entry"')
   })
 
+  it.each(['GET', 'POST'])('has no island endpoint for a %s request', async (method) => {
+    const response = await render('/__nuxt_island/Foo_abc.json', { method, body: method === 'POST' ? '{}' : undefined })
+
+    expect(response.status).toBe(404)
+  })
+
   it('renders each route it serves', async () => {
     expect(await (await render('/about')).text()).toContain('<p id="about"> about page </p>')
   })

@@ -1,12 +1,10 @@
-import { createCommentVNode, createElementBlock, defineComponent } from 'vue'
+import { createCommentVNode, defineComponent } from 'vue'
 import type { DefineSetupFnComponent } from 'vue'
-
-import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
 
 const ServerPlaceholder = defineComponent({
   name: 'ServerPlaceholder',
   render () {
-    return clientNodePlaceholder ? createCommentVNode('placeholder') : createElementBlock('div')
+    return createCommentVNode('placeholder')
   },
 }) as unknown as DefineSetupFnComponent<{}>
 

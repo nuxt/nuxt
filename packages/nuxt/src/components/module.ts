@@ -10,7 +10,7 @@ import { hash } from 'ohash'
 import { distDir } from '../dirs.ts'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, logger } from '../utils.ts'
 import { lazyHydrationMacroPreset } from '../imports/presets.ts'
-import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsClientTemplate, componentsIslandsCompatTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate } from './templates.ts'
+import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsClientTemplate, componentsIslandsCompatTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsRawTypesTemplate, componentsTypeTemplate } from './templates.ts'
 import { scanComponents } from './scan.ts'
 import { getAppStructureVersion } from '../core/app.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
@@ -133,6 +133,7 @@ export default defineNuxtModule<ComponentsOptions>({
       ]
     })
 
+    addTemplate(componentsRawTypesTemplate)
     addTemplate(componentsDeclarationTemplate)
     addTypeTemplate(componentsTypeTemplate)
     addPluginTemplate(componentsPluginTemplate)
@@ -242,7 +243,9 @@ export default defineNuxtModule<ComponentsOptions>({
 
     nuxt.hook('prepare:types', ({ tsConfig }) => {
       tsConfig.compilerOptions!.paths ||= {}
-      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components')]
+      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components.ts')]
+      tsConfig.include ||= []
+      tsConfig.include.push(resolve(nuxt.options.buildDir, 'components.ts'))
     })
 
     const compilerComponentResolution = nuxt.options.experimental.compilerComponentResolution

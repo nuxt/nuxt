@@ -688,54 +688,6 @@ describe('pages', () => {
     await page.close()
   })
 
-  it.skipIf(!componentProjects)('client-fallback', async () => {
-    const classes = [
-      'clientfallback-non-stateful-setup',
-      'clientfallback-non-stateful',
-      'clientfallback-stateful-setup',
-      'clientfallback-stateful',
-      'clientfallback-async-setup',
-    ]
-    const html = await $fetch<string>('/client-fallback')
-    // ensure failed components are not rendered server-side
-    expect(html).not.toContain('This breaks in server-side setup.')
-    classes.forEach(c => expect(html).not.toContain(c))
-    // ensure not failed component not be rendered
-    expect(html).not.toContain('Sugar Counter 12 x 0 = 0')
-    // ensure NuxtClientFallback is being rendered with its fallback tag and attributes
-    expect(html).toContain('<span class="break-in-ssr">this failed to render</span>')
-
-    const xssHtml = await $fetch<string>('/client-fallback', {
-      query: { unsafe: '<script>alert(1)</script>' },
-    })
-    expect(xssHtml).not.toContain('<section class="escaped-fallback"><script>alert(1)</script></section>')
-    expect(xssHtml).toContain('<section class="escaped-fallback">&lt;script&gt;alert(1)&lt;/script&gt;</section>')
-    // ensure Fallback slot is being rendered server side
-    expect(html).toContain('Hello world !')
-    // ensure fallback is rendered when an async component throws inside a wrapping component
-    // (regression test for nested promises in the SSR buffer not being awaited)
-    expect(html).toContain('Nested async fallback rendered')
-    expect(html).not.toContain('break-in-async-setup-wrapper')
-
-    // ensure not failed component are correctly rendered
-    expect(html).not.toContain('<p></p>')
-    expect(html).toContain('hi')
-
-    // async setup
-    expect(html).toContain('Work with async setup')
-
-    const { page, pageErrors } = await renderPage('/client-fallback')
-    // ensure components reactivity once mounted
-    await page.locator('#increment-count').click()
-    expect(await page.locator('#sugar-counter').innerHTML()).toContain('Sugar Counter 12 x 1 = 12')
-    // keep-fallback strategy
-    expect(await page.locator('#keep-fallback').all()).toHaveLength(1)
-    // #20833
-    expect(await page.locator('body').innerHTML()).not.toContain('Hello world !')
-    expect(pageErrors).toEqual([])
-    await page.close()
-  })
-
   it.skipIf(!once)('/legacy-async-data-fail', async () => {
     const response = await fetch('/legacy-async-data-fail').then(r => r.text())
     expect(response).not.toContain('don\'t look at this')
@@ -1792,6 +1744,9 @@ describe.skipIf(!once)('error boundaries', () => {
       expect(html).not.toContain('thrown on server')
     }
 
+    expect(html).toContain('retry-sibling boundary caught an error')
+    expect(html).not.toContain('ssr-boundary-retry-counter')
+
     expect(html).toContain('Sugar Counter 12 x 2 = 24')
     expect(html).not.toContain('this should never render')
 
@@ -1803,6 +1758,11 @@ describe.skipIf(!once)('error boundaries', () => {
     await page.locator('.ssr-boundary-retry-default').waitFor()
     expect(await page.locator('.ssr-boundary-retry-error').count()).toBe(0)
     await page.getByText('retry-fails boundary caught: thrown on client').waitFor()
+
+    expect(await page.locator('.ssr-boundary-retry-sibling-error').count()).toBe(0)
+    expect(await page.locator('#ssr-boundary-retry-counter').innerText()).toContain('Sugar Counter 12 x 1 = 12')
+    await page.locator('#increment-multiplier').click()
+    await page.locator('#ssr-boundary-retry-counter', { hasText: 'Sugar Counter 12 x 2 = 24' }).waitFor()
 
     await page.locator('#clear-sync-error').click()
     await page.locator('.ssr-boundary-sync-default').waitFor()

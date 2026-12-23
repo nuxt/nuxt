@@ -55,13 +55,8 @@ export function createNuxt (options: NuxtOptions): Nuxt {
   const hooks = createHooks<NuxtHooks>()
 
   const { callHook, callHookParallel, callHookWith } = hooks
-  if (options.experimental.asyncCallHook) {
-    hooks.callHook = (...args) => Promise.resolve().then(() => runWithNuxtContext(nuxt, () => callHook(...args)))
-    hooks.callHookParallel = (...args) => Promise.resolve().then(() => runWithNuxtContext(nuxt, () => callHookParallel(...args)) ?? [])
-  } else {
-    hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => callHook(...args))
-    hooks.callHookParallel = (...args) => runWithNuxtContext(nuxt, () => callHookParallel(...args))
-  }
+  hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => callHook(...args))
+  hooks.callHookParallel = (...args) => runWithNuxtContext(nuxt, () => callHookParallel(...args))
   hooks.callHookWith = (...args) => runWithNuxtContext(nuxt, () => callHookWith(...args))
 
   const nuxt: Nuxt = {
@@ -113,9 +108,10 @@ const framework: NuxtFramework = vueFramework
 const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
-const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
+const REMOVED_EXPERIMENTAL_OPTIONS = ['alwaysRunFetchOnKeyChange', 'asyncCallHook', 'clientFallback', 'clientNodePlaceholder', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'parseErrorData', 'pendingWhenIdle', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
 const REMOVED_OPTIONS = ['generate']
 const REMOVED_APP_OPTIONS = ['rootId', 'teleportId']
+const REMOVED_UNHEAD_OPTIONS = ['legacy']
 
 let warnedAboutCompatDate = false
 
@@ -433,6 +429,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   const removedOptions = [
     ...REMOVED_OPTIONS.filter(key => key in options),
     ...REMOVED_APP_OPTIONS.filter(key => key in options.app).map(key => `app.${key}`),
+    ...REMOVED_UNHEAD_OPTIONS.filter(key => key in options.unhead).map(key => `unhead.${key}`),
   ]
   if (removedOptions.length > 0) {
     configDiagnostics.NUXT_B5043({ options: removedOptions.map(key => `\`${key}\``).join(', ') })

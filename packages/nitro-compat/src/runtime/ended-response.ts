@@ -41,6 +41,33 @@ export function hasUpstreamResponse (event: unknown): boolean {
   return typeof event === 'object' && event !== null && (event as Record<symbol, unknown>)[kUpstreamResponse] === true
 }
 
+/**
+ * Watch for a v1 helper such as `send` ending the request. The returned function tells whether
+ * one did, and discards the response it ended the request with.
+ */
+export function trackEndedResponse (event: unknown): () => boolean {
+  if (typeof event !== 'object' || event === null) {
+    return () => false
+  }
+  const previous = [kEnded, kEndedResponse].map(key => [key, Reflect.getOwnPropertyDescriptor(event, key)] as const)
+  // `endResponse` keeps the first response, so an earlier one would hide a later one
+  Reflect.deleteProperty(event, kEndedResponse)
+  let ended: boolean | undefined
+  return () => {
+    if (ended === undefined) {
+      ended = getEndedResponse(event as H3Event) !== undefined
+      for (const [key, descriptor] of previous) {
+        if (descriptor) {
+          Reflect.defineProperty(event, key, descriptor)
+        } else {
+          Reflect.deleteProperty(event, key)
+        }
+      }
+    }
+    return ended
+  }
+}
+
 /** The response an h3 v1 helper ended the request with, removed so that it is sent once. */
 export function takeEndedResponse (event: H3Event): unknown {
   const response = getEndedResponse(event)

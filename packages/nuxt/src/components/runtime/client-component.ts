@@ -2,12 +2,11 @@ import { createCommentVNode, getCurrentInstance, h, onMounted, provide, shallowR
 import type { AsyncComponentLoader, Component, ComponentOptions } from 'vue'
 import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '#app/nuxt'
-import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
 import ServerPlaceholder from '#app/components/server-placeholder'
 import { clientOnlySymbol } from '#app/components/client-only'
 
 function createPlaceholder () {
-  return clientNodePlaceholder ? createCommentVNode('placeholder') : h('div')
+  return createCommentVNode('placeholder')
 }
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -43,10 +42,9 @@ function pageToClientOnly<T extends ComponentOptions> (component: T) {
       : createPlaceholder()
   } else {
     // handle runtime-compiler template
-    const placeholderTemplate = clientNodePlaceholder ? '<!--placeholder-->' : '<div></div>'
     clone.template &&= `
       <template v-if="mounted$">${component.template}</template>
-      <template v-else>${placeholderTemplate}</template>
+      <template v-else><!--placeholder--></template>
     `
   }
 

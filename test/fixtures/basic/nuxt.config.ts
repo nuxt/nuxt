@@ -171,7 +171,6 @@ export default withMatrix({
     runtimeBaseURL: true,
     decorators: true,
     typedPages: true,
-    clientFallback: true,
     prerenderErrorPages: true,
     restoreState: true,
     clientNodeCompat: true,

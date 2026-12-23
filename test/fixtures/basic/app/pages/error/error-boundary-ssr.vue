@@ -64,6 +64,27 @@
       </template>
     </NuxtErrorBoundary>
 
+    <NuxtErrorBoundary retry-on-client>
+      <div>
+        <BreakInSetup />
+      </div>
+      <Counter
+        id="ssr-boundary-retry-counter"
+        :multiplier="multiplier"
+      />
+      <template #error>
+        <p class="ssr-boundary-retry-sibling-error">
+          retry-sibling boundary caught an error
+        </p>
+      </template>
+    </NuxtErrorBoundary>
+    <button
+      id="increment-multiplier"
+      @click="multiplier++"
+    >
+      increment multiplier
+    </button>
+
     <NuxtErrorBoundary>
       <Counter
         id="ssr-boundary-counter"
@@ -79,6 +100,8 @@
 </template>
 
 <script setup lang="ts">
+const multiplier = ref(1)
+
 const ThrowsEverywhere = defineComponent({
   setup () {
     throw new Error(import.meta.server ? 'thrown on server' : 'thrown on client')

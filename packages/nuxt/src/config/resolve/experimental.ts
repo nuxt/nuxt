@@ -113,7 +113,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     noVueServer: false,
     templateDiagnostics: true,
     webmcp: false,
-    clientFallback: false,
     crossOriginPrefetch: false,
     speculationRules: true,
     deferPrefetchHints: true,
@@ -153,10 +152,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     clearBuildHooks: true,
     compilerComponentResolution: true,
   })
-
-  if (experimental.parseErrorData === false) {
-    optionsDiagnostics.NUXT_B5016()
-  }
 
   const ssrStreaming = isObject(experimental.ssrStreaming) ? experimental.ssrStreaming as { enabled?: boolean, botRegex?: RegExp } : null
   const ssrStreamingEnabled = experimental.ssrStreaming === true || (ssrStreaming !== null && ssrStreaming.enabled !== false)
@@ -201,10 +196,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     purgeCachedData: bool('experimental.purgeCachedData', experimental.purgeCachedData, true),
     prefetchPreloadTags: bool('experimental.prefetchPreloadTags', experimental.prefetchPreloadTags, false),
     granularCachedData: bool('experimental.granularCachedData', experimental.granularCachedData, true),
-    alwaysRunFetchOnKeyChange: bool('experimental.alwaysRunFetchOnKeyChange', experimental.alwaysRunFetchOnKeyChange, false),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    parseErrorData: true,
-    pendingWhenIdle: bool('experimental.pendingWhenIdle', experimental.pendingWhenIdle, false),
     extractAsyncDataHandlers: bool('experimental.extractAsyncDataHandlers', experimental.extractAsyncDataHandlers, false),
     nitroAutoImports: bool('experimental.nitroAutoImports', experimental.nitroAutoImports, false),
     typescriptPlugin: bool('experimental.typescriptPlugin', experimental.typescriptPlugin, false),
@@ -214,8 +205,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     },
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     nitroViteEnvironment: resolveNitroViteEnvironment(experimental.nitroViteEnvironment, resolved),
-    asyncCallHook: bool('experimental.asyncCallHook', experimental.asyncCallHook, false),
-    clientNodePlaceholder: bool('experimental.clientNodePlaceholder', experimental.clientNodePlaceholder, true),
   } as NuxtOptions['experimental']
 }
 
