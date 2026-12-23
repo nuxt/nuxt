@@ -1,8 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addBuildPlugin, addImportsSources, addPluginTemplate, addTemplate, addTypeTemplate, addVitePlugin, defineNuxtModule, findPath, getLayerDirectories, isIgnored, resolveAlias } from '@nuxt/kit'
-import { addClientBuildState, componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
-import { isIslandsV2 } from '../islands-v2/options.ts'
+import { componentDiagnostics } from '@nuxt/kit/internal'
 
 import { resolveModulePath } from 'exsolve'
 import picomatch from 'picomatch'
@@ -18,7 +17,6 @@ import { createScanProblems } from '../core/scan-problems.ts'
 import { vitestCacheKey } from '../core/utils/index.ts'
 
 import { LoaderPlugin } from './plugins/loader.ts'
-import { ComponentsChunkPlugin, IslandsTransformPlugin } from './plugins/islands-transform.ts'
 import { TransformPlugin } from './plugins/transform.ts'
 import { TreeShakeTemplatePlugin } from './plugins/tree-shake.ts'
 import { NuxtLinkClientPlugin, NuxtLinkSsrPlugin } from './plugins/nuxt-link-ssr.ts'
@@ -30,7 +28,7 @@ import { LazyHydrationMacroTransformPlugin } from './plugins/lazy-hydration-macr
 import { ComponentWrapperPlugin } from './plugins/component-wrappers.ts'
 import { createComponentResolver } from './compiler-resolver.ts'
 import type { ComponentResolver } from './compiler-resolver.ts'
-import type { Component, ComponentsDir, ComponentsOptions, Nuxt, NuxtPage } from 'nuxt/schema'
+import type { Component, ComponentsDir, ComponentsOptions, Nuxt } from 'nuxt/schema'
 
 const isPureObjectOrString = (val: unknown): val is object | string => (!Array.isArray(val) && typeof val === 'object') || typeof val === 'string'
 const SLASH_SEPARATOR_RE = /[\\/]/
@@ -357,9 +355,6 @@ export default defineNuxtModule<ComponentsOptions>({
     }
 
     if (nuxt.options.experimental.componentIslands) {
-      const islandsV2 = isIslandsV2(nuxt.options.experimental.componentIslands)
-      const selectiveClient = !islandsV2 && typeof nuxt.options.experimental.componentIslands === 'object' && nuxt.options.experimental.componentIslands.selectiveClient
-
       addVitePlugin({
         name: 'nuxt-server-component-hmr',
         handleHotUpdate (ctx) {
@@ -375,45 +370,7 @@ export default defineNuxtModule<ComponentsOptions>({
         },
       }, { server: false })
 
-      function getServerPages (): string[] {
-        const paths: string[] = []
-        function visit (pages: NuxtPage[]) {
-          for (const page of pages) {
-            if (page.mode === 'server' && page.file) {
-              paths.push(normalize(page.file))
-            }
-            if (page.children?.length) { visit(page.children) }
-          }
-        }
-        for (const app of Object.values(nuxt.apps)) {
-          if (app.pages) { visit(app.pages) }
-        }
-        return paths
-      }
-
-      // Islands v2 carries no slot or `nuxt-client` rewrites.
-      if (!islandsV2) {
-        addBuildPlugin(IslandsTransformPlugin({ getComponents, getServerPages, selectiveClient, nuxt }), { client: false, prepend: true })
-      }
       addBuildPlugin(RenderListPlugin(), { client: false })
-
-      if (selectiveClient && nuxt.options.builder === '@nuxt/vite-builder') {
-        const paths = new Map<string, string>()
-        addClientBuildState<Array<[string, string]>>('components-chunk', {
-          save: () => [...paths],
-          restore: (entries) => {
-            paths.clear()
-            for (const [name, path] of entries) { paths.set(name, path) }
-          },
-        }, nuxt)
-        addVitePlugin(() => ComponentsChunkPlugin({ dev: nuxt.options.dev, getComponents, paths, waitForClientBuild: () => waitForClientBuild(nuxt) }))
-      } else {
-        addTemplate({
-          filename: 'component-chunk.mjs',
-          dependsOn: [],
-          getContents: () => `export default {}`,
-        })
-      }
     }
   },
 })

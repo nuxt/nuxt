@@ -175,9 +175,7 @@ export default withMatrix({
     prerenderErrorPages: true,
     restoreState: true,
     clientNodeCompat: true,
-    componentIslands: {
-      selectiveClient: 'deep',
-    },
+    componentIslands: true,
     inlineRouteRules: true,
     prefetchPreloadTags: true,
   },

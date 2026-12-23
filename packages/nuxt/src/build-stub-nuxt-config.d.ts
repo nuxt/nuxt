@@ -45,7 +45,6 @@ export {
   anyValue as purgeCachedData,
   anyValue as rawVaporSlotKey,
   anyValue as remoteComponentIslands,
-  anyValue as selectiveClient,
   anyValue as spaLoadingTemplateOutside,
   anyValue as ssrErrorBoundary,
   anyValue as stripNeverHydratedData,

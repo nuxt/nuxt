@@ -51,21 +51,32 @@ const postTemplates = new Set([
   defaultTemplates.nuxtConfigTemplate.filename,
 ])
 
-export function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean } = {}) {
+interface GenerateOptions {
+  filter?: (template: ResolvedNuxtTemplate<any>) => boolean
+  /** Compile the templates the app already has without resolving it again, and throw if one cannot be compiled. */
+  recompile?: boolean
+}
+
+export function generateApp (nuxt: Nuxt, app: NuxtApp, options: GenerateOptions = {}) {
   return runWithNuxtContext(nuxt, () => generateAppInContext(nuxt, app, options))
 }
 
-async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean }) {
+async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = false, ...options }: GenerateOptions) {
   const generateStart = performance.now()
-  await resolveApp(nuxt, app)
-  const resolvedAt = performance.now()
+  let resolvedAt = generateStart
+  let scannedAt = generateStart
 
-  app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
+  if (!recompile) {
+    await resolveApp(nuxt, app)
+    resolvedAt = performance.now()
 
-  await nuxt.callHook('app:templates', app)
-  const scannedAt = performance.now()
+    app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
 
-  app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+    await nuxt.callHook('app:templates', app)
+    scannedAt = performance.now()
+
+    app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+  }
 
   // compile plugins first as they are needed within the nuxt.vfs
   // in order to annotate templated plugins
@@ -85,6 +96,7 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, options: { filter
   const writes: Array<() => void> = []
   const dirs = new Set<string>()
   const changedTemplates: Array<ResolvedNuxtTemplate<any>> = []
+  const errors: unknown[] = []
   const FORWARD_SLASH_RE = /\//g
   const debugTemplates = !!(nuxt.options.debug && nuxt.options.debug.templates)
   async function processTemplate (template: ResolvedNuxtTemplate) {
@@ -135,16 +147,19 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, options: { filter
       if (debugTemplates) {
         // one at a time, so each reported time covers only that template
         for (const template of templates) {
-          await processTemplate(template).catch(() => {})
+          await processTemplate(template).catch(error => errors.push(error))
         }
       } else {
-        await Promise.allSettled(templates.map(processTemplate))
+        await Promise.all(templates.map(template => processTemplate(template).catch(error => errors.push(error))))
       }
     }
   } finally {
-    if (nuxt.options.dev || nuxt.options._prepare) {
+    if (nuxt.options.dev || nuxt.options._prepare || recompile) {
       pluginSourceCaches.delete(nuxt)
     }
+  }
+  if (recompile && errors.length) {
+    throw errors[0]
   }
   const compileTime = performance.now() - compileStart
 

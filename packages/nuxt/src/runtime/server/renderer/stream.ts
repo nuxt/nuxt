@@ -5,7 +5,7 @@ import { streamingIifeCode } from 'unhead/stream/iife'
 import type { Link } from 'unhead/types'
 
 import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
-import { NUXT_CSP, NUXT_CSP_SRI, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, islandTeleports, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_CSP_SRI, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
@@ -21,7 +21,6 @@ import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, 
 import { refreshDevClientCss } from './dev-css'
 import { renderInlineStyles } from './inline-styles'
 import { renderPayloadJsonScript } from './payload'
-import { renderStreamedIslandTeleports } from './islands'
 import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
@@ -426,9 +425,6 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
           // the buffered renderer places `<Teleport to="body">` content at
           // `bodyPrepend`, which has already streamed
           + (ssrContext.teleports?.body || '')
-          // island teleports cannot be stitched into the streamed body, so they are
-          // relocated client-side before the deferred entry hydrates
-          + (NO_SCRIPTS || !islandTeleports ? '' : renderStreamedIslandTeleports(ssrContext, nonceAttr))
           + joinTags(closeContext.bodyAppend)
           + '</body></html>'
 

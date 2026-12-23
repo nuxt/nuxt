@@ -3,8 +3,8 @@ import { createError } from 'nuxt/server'
 import { rethrowWithResponseHeaders } from 'nuxt/internal/renderer/app'
 import { SSR_ERROR_PARAM, decodeSSRError } from 'nuxt/internal/renderer/error'
 
-import { createFetchHandler } from '../src/runtime/renderer.ts'
-import type { NuxtRenderer } from '../src/runtime/renderer.ts'
+import { createFetchHandler, createRendererOptions } from '../src/runtime/renderer.ts'
+import type { MatchRouteRules, NuxtRenderer } from '../src/runtime/renderer.ts'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<typeof import('nuxt/internal/renderer-config')>(),
@@ -98,6 +98,31 @@ describe('error page CSP', () => {
 
     expect(await csp(rendererWithCsp('frame-ancestors \'none\'', false))).toBe('frame-ancestors \'none\'')
     expect(await csp(rendererWithCsp('script-src \'nonce-FAILED\'', true))).toBe('script-src \'nonce-PAGE\'')
+  })
+})
+
+describe('error page CSP rules', () => {
+  it('renders the error page with the CSP rules of the failed request', async () => {
+    const rules: Record<string, Record<string, unknown>> = {
+      '/admin': { 'noScripts': true, '~cspRules': { 1: 4 }, '~cspReadings': [{ 1: 4 }, {}] },
+      '/__nuxt_error': { 'streaming': false, '~cspRules': { 0: 1 } },
+    }
+    const matchRouteRules = ((path: string) => rules[path] ?? {}) as MatchRouteRules
+    const options = createRendererOptions((() => ({})) as never, matchRouteRules)
+    const rendered = async (path: string) => {
+      let used: unknown
+      await createFetchHandler({
+        fetch: (event) => {
+          if (event.url.pathname !== '/__nuxt_error') { return Promise.reject(createError({ status: 403 })) }
+          used = options.getRouteRules(event as never)
+          return Promise.resolve(new Response('error'))
+        },
+      }, matchRouteRules)(new Request(`http://localhost${path}`))
+      return used
+    }
+
+    expect(await rendered('/admin')).toEqual({ 'ssr': true, 'streaming': false, '~cspRules': { 1: 4 }, '~cspReadings': [{ 1: 4 }, {}] })
+    expect(await rendered('/open')).toEqual({ ssr: true, streaming: false })
   })
 })
 

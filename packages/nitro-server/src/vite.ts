@@ -696,13 +696,13 @@ function hashVirtual (code: string | undefined, replacements: PathReplacements):
 
 const NITRO_VIRTUAL_EXCLUDE_RE = /^(?:\.\.?(?:[\\/]|$)|[\0\\/]|[a-z]:[\\/])/i
 
-function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   const virtuals: Record<string, string> = {}
   const replacements = (root: string) => getBuildDirReplacements(root, nitro.options.buildDir, nuxt.options.typesDir)
   let server: ViteDevServer | undefined
 
   if (nuxt.options.dev) {
-    nuxt.hook('app:templatesGenerated', async () => {
+    const reloadChanged = async () => {
       const environment = server?.environments.ssr
       if (!environment) { return }
       for (const specifier in virtuals) {
@@ -713,7 +713,10 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
           await environment.reloadModule(module)
         }
       }
-    })
+    }
+    nuxt.hook('app:templatesGenerated', reloadChanged)
+    // the renderer config contains the CSP of route rules, which can change without any app template
+    nitro.hooks.hook('build:reload', reloadChanged)
   }
 
   const resolveIdHook: {
