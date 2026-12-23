@@ -259,6 +259,7 @@ describe('$cookie', () => {
   it('should call the methods of a hand-written $cookie instance passed to useCookie', async () => {
     const jar: Record<string, string | null | undefined> = { 'util-custom-instance': 'stored' }
     let notify: ((value: string | undefined) => void) | undefined
+    const stop = vi.fn()
     const instance = {
       options: { maxAge: 60 },
       has: vi.fn((name: string) => name in jar),
@@ -266,7 +267,7 @@ describe('$cookie', () => {
       set: vi.fn((name: string, value: string | null | undefined) => { jar[name] = value }),
       onChange: vi.fn((_name: string, callback: (value: string | undefined) => void) => {
         notify = callback
-        return () => {}
+        return stop
       }),
     }
 
@@ -285,7 +286,9 @@ describe('$cookie', () => {
 
     notify!('external')
     expect(cookie.value).toBe('external')
+
     scope.stop()
+    expect(stop).toHaveBeenCalledOnce()
   })
 
   it('should share refs between the global $cookie and no instance', () => {

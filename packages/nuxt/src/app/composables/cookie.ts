@@ -548,7 +548,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     const { $cookie: instance } = opts
     let unlisten: (() => void) | undefined
     if (instance) {
-      callForRef(refContext, () => instance.onChange(name, handleChange, { decode }))
+      unlisten = callForRef(refContext, () => instance.onChange(name, handleChange, { decode }))
     } else {
       unlisten = listen(name, handleChange, decode, refContext.source)
     }
