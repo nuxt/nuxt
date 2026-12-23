@@ -1,8 +1,11 @@
-import { rm } from 'node:fs/promises'
+import { readFileSync, readdirSync } from 'node:fs'
+import { rm, symlink } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { join } from 'pathe'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { x } from 'tinyexec'
+import { satisfies } from 'verkit'
 import nuxt from '../../nuxt/package.json' with { type: 'json' }
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
@@ -80,6 +83,89 @@ describe('getAddDependencyCommand', () => {
     expect(command.split(' ').filter(arg => arg === '@tailwindcss/vite')).toHaveLength(1)
     expect(command).not.toContain('tailwindcss/nesting')
     expect(command).not.toContain('/internal')
+  })
+})
+
+describe('supported ranges', () => {
+  const version = '5.0.0-alpha.1'
+  const packagesDir = join(import.meta.dirname, '../..')
+  const manifests = readdirSync(packagesDir)
+    .map(dir => JSON.parse(readFileSync(join(packagesDir, dir, 'package.json'), 'utf8')))
+    .filter(manifest => manifest.version === nuxt.version)
+
+  let projectDir: string
+
+  const publish = (dependencies: Record<string, string> = {}) => Object.fromEntries(Object.entries(dependencies)
+    .map(([name, range]) => [name, range.replace(/^workspace:\*/, version).replace(/^workspace:\^/, `^${version}`).replace(/^catalog:.*/, '^2.14.0')]))
+
+  beforeAll(async () => {
+    projectDir = await createTempDir('nuxt-dependency-ranges-')
+    await writeFiles(projectDir, {
+      'package.json': { name: 'app', private: true },
+      ...Object.fromEntries(manifests.map(({ name, peerDependencies, devDependencies }) => [
+        `node_modules/${name}/package.json`,
+        { name, version, peerDependencies: publish(peerDependencies), devDependencies: publish(devDependencies) },
+      ])),
+    })
+  })
+
+  afterAll(() => rm(projectDir, { recursive: true, force: true }))
+
+  const add = (name: string, cwd = projectDir) => getAddDependencyCommand(name, cwd).then(command => command.replace(/^pnpm add (?:--ignore-workspace-root-check )?/, ''))
+
+  it.each([
+    ['vue-router', `"vue-router@${nuxt.peerDependencies['vue-router']}"`],
+    ['chokidar', `"chokidar@${nuxt.peerDependencies.chokidar}"`],
+    ['jiti/register', `"jiti@${nuxt.peerDependencies.jiti}"`],
+    ['nitro', '"nitro@^2.14.0"'],
+    ['nitropack', '"nitropack@^2.14.0"'],
+    ['typescript', 'typescript'],
+    ['@nuxt/scripts', '@nuxt/scripts'],
+    ['lru-cache@^10.0.0 || ^11.0.0', '"lru-cache@^10.0.0 || ^11.0.0"'],
+    ['lru-cache@11.0.0', 'lru-cache@11.0.0'],
+  ])('installs %s as %s', async (name, expected) => {
+    expect(await add(name)).toBe(expected)
+  })
+
+  it.each(manifests.map(manifest => manifest.name))('installs %s at the version of nuxt', async (name) => {
+    expect(await add(name)).toBe(`"${name}@^${version}"`)
+  })
+
+  it('resolves a prerelease of nuxt to the packages of the same major', async () => {
+    const range = (await add('@nuxt/nitropack-server')).match(/@(\^[^"]+)"$/)![1]!
+    const versions = ['0.0.0', '4.7.1', '5.0.0-alpha.0', '5.0.0-alpha.1', '5.0.0-beta.0', '5.0.0', '5.1.0', '6.0.0']
+    expect(versions.filter(version => satisfies(version, range))).toEqual(['5.0.0-alpha.1', '5.0.0-beta.0', '5.0.0', '5.1.0'])
+  })
+
+  it.each([...new Set(manifests.flatMap(manifest => Object.keys(manifest.peerDependencies ?? {})))])('declares a range for the peer dependency %s', async (name) => {
+    expect(await add(name)).toMatch(/^"?(?:@[^/]+\/)?[^@]+@.+$/)
+  })
+
+  it('finds the packages a symlinked nuxt depends on', async () => {
+    const pnpmDir = await createTempDir('nuxt-dependency-pnpm-')
+    onTestFinished(() => rm(pnpmDir, { recursive: true, force: true }))
+    const store = 'node_modules/.pnpm/nuxt/node_modules'
+    await writeFiles(pnpmDir, {
+      [`${store}/nuxt/package.json`]: { name: 'nuxt', version },
+      [`${store}/@nuxt/vite-builder/package.json`]: { name: '@nuxt/vite-builder', version, peerDependencies: { autoprefixer: '^10.0.0' } },
+    })
+    await symlink(join(pnpmDir, store, 'nuxt'), join(pnpmDir, 'node_modules/nuxt'), 'junction')
+
+    expect(await add('autoprefixer', pnpmDir)).toBe('"autoprefixer@^10.0.0"')
+  })
+
+  it('leaves packages of nuxt without a range when nuxt is not installed', async () => {
+    expect(await add('@nuxt/webpack-builder', tmpdir())).toBe('@nuxt/webpack-builder')
+  })
+
+  it('prompts for the range and passes it to the package manager unquoted', async () => {
+    const prompt = vi.spyOn(logger, 'prompt').mockResolvedValue(true)
+    const range = nuxt.peerDependencies.chokidar
+
+    await withDiagnosticsAsync(() => ensureDependencyInstalled('chokidar', { rootDir: projectDir, searchPaths: [] }), 'NUXT_B5010')
+
+    expect(prompt).toHaveBeenCalledWith(`Do you want to install \`chokidar@${range}\`?`, expect.anything())
+    expect(vi.mocked(x).mock.calls[0]![1]).toContain(`chokidar@${range}`)
   })
 })
 
@@ -172,18 +258,18 @@ describe('install advice', () => {
 
   it('suggests upgrading Node.js before installing jiti on a Node.js that cannot strip types', async () => {
     const fix = await requestPackage('jiti', { version: '22.12.0', typescript: false })
-    expect(fix).toMatch(/^Upgrade Node\.js to a supported version \(`(.+)`\)\. Alternatively, run `pnpm add .*jiti` to install them\.$/)
+    expect(fix).toMatch(/^Upgrade Node\.js to a supported version \(`(.+)`\)\. Alternatively, run `pnpm add .*"jiti@.+"` to install them\.$/)
     expect(fix).toContain(`(\`${nuxt.engines.node}\`)`)
   })
 
   it('suggests turning type stripping back on for a supported Node.js', async () => {
     const fix = await requestPackage('jiti', { version: '24.15.0', typescript: false })
-    expect(fix).toMatch(/^Type stripping is turned off in this Node\.js process\. .* Alternatively, run `pnpm add .*jiti` to install them\.$/)
+    expect(fix).toMatch(/^Type stripping is turned off in this Node\.js process\. .* Alternatively, run `pnpm add .*"jiti@.+"` to install them\.$/)
   })
 
   it('only suggests installing jiti on a Node.js that strips types', async () => {
     const fix = await requestPackage('jiti', { version: '22.18.0', typescript: 'strip' })
-    expect(fix).toMatch(/^Run `pnpm add .*jiti` to install them\.$/)
+    expect(fix).toMatch(/^Run `pnpm add .*"jiti@.+"` to install them\.$/)
   })
 
   it('only suggests installing any other package', async () => {
