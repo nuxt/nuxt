@@ -788,8 +788,8 @@ catalogs:
       specifier: ^2.0.7
       version: 2.0.7
     ts-checker-rspack-plugin:
-      specifier: ^1.9.1
-      version: 1.9.1
+      specifier: ^2.0.1
+      version: 2.0.1
     url-loader:
       specifier: ^4.1.1
       version: 4.1.1
@@ -1907,7 +1907,7 @@ importers:
         version: 2.0.7(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       ts-checker-rspack-plugin:
         specifier: catalog:webpack
-        version: 1.9.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
+        version: 2.0.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3)
       ufo:
         specifier: catalog:build
         version: 1.6.4
@@ -11875,6 +11875,16 @@ packages:
       '@rspack/core':
         optional: true
       '@typescript/native-preview':
+        optional: true
+
+  ts-checker-rspack-plugin@2.0.1:
+    resolution: {integrity: sha512-Dz8hYasQ/RFStIXBj1yB2uWbUHaN/7IheYZ9e6CaT06FF+nmzgnNf8LVKdqLZgcKDv2mwyrrf3o7xBw56IVpqQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    peerDependencies:
+      '@rspack/core': ^2.0.0
+      typescript: '>=5.8.0'
+    peerDependenciesMeta:
+      '@rspack/core':
         optional: true
 
   tsdown@0.23.11:
@@ -22540,6 +22550,15 @@ snapshots:
       chokidar: 4.0.3
       memfs: 4.80.1
       picocolors: 1.1.1
+      typescript: 6.0.3
+    optionalDependencies:
+      '@rspack/core': 2.3.7(@swc/helpers@0.5.24)
+
+  ts-checker-rspack-plugin@2.0.1(@rspack/core@2.3.7(@swc/helpers@0.5.24))(typescript@6.0.3):
+    dependencies:
+      '@rspack/lite-tapable': 1.3.0
+      chokidar: 6.0.1
+      memfs: 4.80.1
       typescript: 6.0.3
     optionalDependencies:
       '@rspack/core': 2.3.7(@swc/helpers@0.5.24)
