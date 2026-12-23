@@ -58,6 +58,16 @@ describe('slot content rendered from its vnode branch', () => {
     expect(island).toEqual(plain)
   })
 
+  it.each(['<slot>fallback</slot>', '<Teleport to="body"><b>teleported</b></Teleport>'])('keeps the attributes of a component out of `%s` as its root', async (content) => {
+    const Child = defineComponent({
+      render () { return (this.$slots.default!() as unknown[])[0] },
+    })
+    Object.assign(Child, { __scopeId: CHILD_SCOPE_ID })
+    const [withAttrs, withoutAttrs] = await Promise.all([' class="a" id="b"', ''].map(attrs => renderIsland(compile(`<Child${attrs}>${content}</Child>`, { Child }))))
+    expect(withAttrs!.html).toContain(SCOPE_ID)
+    expect(withAttrs).toEqual(withoutAttrs)
+  })
+
   it('renders nothing for a teleport without a valid target', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const { html } = await renderIsland(compile('<Child><Teleport :to="undefined"><b>teleported</b></Teleport></Child>', { Child: VNodeChild }))

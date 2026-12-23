@@ -54,6 +54,7 @@ export function ssrRenderTeleport (
 export const IslandTeleport = /* @__PURE__ */ defineComponent({
   name: 'IslandTeleport',
   props: ['props', 'content'],
+  inheritAttrs: false,
   ssrRender (
     _ctx: unknown,
     push: PushFn,

@@ -69,6 +69,7 @@ export function renderSlotVNode (...args: Parameters<typeof renderSlot>): VNode 
 export const IslandSlot = /* @__PURE__ */ defineComponent({
   name: 'IslandSlot',
   props: ['slots', 'name', 'slotProps', 'fallback', 'noSlotted'],
+  inheritAttrs: false,
   ssrRender (
     _ctx: unknown,
     push: PushFn,
