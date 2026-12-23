@@ -8,6 +8,8 @@ const PLACEHOLDERS = { script: '\'nuxt-script\'', style: '\'nuxt-style\'' }
 const META_UNSUPPORTED = ['frame-ancestors', 'report-uri', 'sandbox']
 // `;` ends a directive and `,` starts another policy
 const UNSAFE_SOURCE_RE = /[^\x21-\x7E]|[;,]/
+/** Sources that `'strict-dynamic'` turns off, which allow any script. */
+const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
 const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
 const INLINE_TAG_RE = {
@@ -82,7 +84,7 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
       continue
     }
     // trust from `'strict-dynamic'` does not reach the static imports of a module allowed by its hash
-    const hosts = isStrict ? ['\'self\'', ...cdnOrigin ? [cdnOrigin] : [], ...sources.filter(source => source !== '\'strict-dynamic\'')] : sources
+    const hosts = isStrict ? ['\'self\'', ...cdnOrigin ? [cdnOrigin] : [], ...sources.filter(source => source !== '\'strict-dynamic\'' && !BROAD_SOURCE_RE.test(source))] : sources
     directives.set(targets[tag], [...hosts, ...tag === 'style' ? [EMPTY_HASH] : [], ...inline])
   }
   const hash = serialize(directives)

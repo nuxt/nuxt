@@ -104,6 +104,14 @@ describe('compileCsp', () => {
     expect(parse(hash)['script-src']).toBe('\'self\' https://scripts.example.com \'nuxt-script\'')
   })
 
+  it('drops the fallbacks that `\'strict-dynamic\'` turns off where there is no nonce', () => {
+    const { nonce, hash, meta } = compileCsp(createNuxt({ directives: { 'script-src': ['\'strict-dynamic\'', '\'unsafe-inline\'', 'https:', 'http://*', '*', '*:8080', '*/js/', 'https://*.example.com'] } }))!
+    expect(parse(nonce)['script-src']).toContain('\'unsafe-inline\' https: http://* * *:8080 */js/')
+    for (const policy of [hash, meta]) {
+      expect(parse(policy)['script-src']).toBe('\'self\' https://*.example.com \'nuxt-script\'')
+    }
+  })
+
   it('allows the origin of `app.cdnURL`', () => {
     const { nonce, hash } = compileCsp(createNuxt({ directives: { 'font-src': ['\'none\''] } }, { app: { cdnURL: 'https://cdn.example.com/assets/' } }))!
     expect(parse(nonce)).toMatchObject({
