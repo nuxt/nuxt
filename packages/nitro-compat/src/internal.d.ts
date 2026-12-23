@@ -16,6 +16,4 @@ declare module '#nuxt-compat/flags' {
   export const legacyCompat: boolean
   /** Whether responses carry the headers Nitro v2 sent with them: `nitroLegacy.config` on a Nuxt 4 host. */
   export const legacyResponseHeaders: boolean
-  /** Whether v2 code runs on a cloudflare preset, so `event.context.cloudflare` is wanted. */
-  export const cloudflareCompat: boolean
 }

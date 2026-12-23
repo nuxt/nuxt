@@ -1251,16 +1251,8 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   if (legacyResponseHeaders) {
     nitroConfig.plugins.push(compatRuntimePath('cache-control-plugin'))
   }
-  nitroConfig.virtual['#nuxt-compat/flags'] = () => {
-    // the v2 `event.context.cloudflare` bridge has a source on the cloudflare presets only
-    const preset = (nuxt as Nuxt & { _nitro?: { options?: { preset?: string } } })._nitro?.options?.preset || ''
-    return [
-      `export const legacyCompat = ${active}`,
-      `export const legacyResponseHeaders = ${legacyResponseHeaders}`,
-      `export const cloudflareCompat = ${active && preset.startsWith('cloudflare')}`,
-      '',
-    ].join('\n')
-  }
+  nitroConfig.virtual['#nuxt-compat/flags'] = () =>
+    `export const legacyCompat = ${active}\nexport const legacyResponseHeaders = ${legacyResponseHeaders}\n`
 
   // module dists built for nitro v2 dereference `globalThis._importMeta_`
   nitroConfig.virtual['#nuxt-compat/import-meta'] = () => {
