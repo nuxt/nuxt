@@ -1,7 +1,7 @@
 import type { FetchOptions, ResponseType as _ResponseType } from 'ofetch'
 import type { AcceptedDeclaredMethod, AcceptedMethod, AnyServerRouteMethod, DeclaredFetchRequest, DeclaredRequestShape, DeclaredServerResponse, EffectiveBaseURL, FallbackBaseURL, RequiredDeclaredBody, RequiredFetchBody, ResolvedFetchPath, TypedFetch, TypedFetchPathInput, TypedFetchRequest, TypedRequestShape, TypedServerResponse, UnmatchedDeclaredRouteArgs, UnmatchedRouteArgs, ValidDeclaredFetchPath, ValidTypedFetchPath } from '../types/fetch'
 import type { MaybeRef, MaybeRefOrGetter, Ref } from 'vue'
-import { computed, reactive, toValue, watch } from 'vue'
+import { computed, reactive, toValue } from 'vue'
 import { isPlainObject } from '@vue/shared'
 import { hashKey } from '../utils/hash'
 import type { AsyncData, AsyncDataOptions, AugmentedAsyncData, KeysOf, MultiWatchSources, PickFrom, _Transform } from './asyncData'
@@ -13,7 +13,7 @@ import { dataDiagnostics } from '../diagnostics/data'
 import type { NuxtError } from './error'
 import { defineKeyedFunctionFactory } from '../../compiler/runtime'
 
-import { alwaysRunFetchOnKeyChange, fetchDefaults } from '#build/nuxt.config.mjs'
+import { fetchDefaults } from '#build/nuxt.config.mjs'
 import { $fetch as _$fetch } from '#build/fetch'
 
 const $fetch = _$fetch as TypedFetch
@@ -744,15 +744,6 @@ export function _createUseFetch<
       if (watchSources === false) {
         // opt-out of automatic re-execution while keeping key reactive
         _asyncDataOptions._keyTriggersExecute = false
-      }
-
-      if (alwaysRunFetchOnKeyChange && !immediate) {
-        // ensure that updates to watched sources trigger an update
-        function setImmediate () {
-          _asyncDataOptions.immediate = true
-        }
-        watch(key, setImmediate, { flush: 'sync', once: true })
-        watch([...watchSources || [], _fetchOptions], setImmediate, { flush: 'sync', once: true })
       }
 
       const asyncData = useAsyncData<_ResT, ErrorT, DataT, PickKeys, DefaultT>(key, (_, { signal }) => {

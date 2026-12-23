@@ -5,18 +5,10 @@ import { defineEventHandler } from 'h3'
 
 import { registerEndpoint } from '@nuxt/test-utils/runtime'
 
-import { withQuery } from 'ufo'
 import { flushPromises } from '@vue/test-utils'
 
 import { createUseFetch as _createUseFetch, useFetch, useLazyFetch } from '#app/composables/fetch'
 import type { EffectScope } from 'vue'
-
-const config = vi.hoisted(() => ({ alwaysRunFetchOnKeyChange: false }))
-
-vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
-  ...await importOriginal<Record<string, unknown>>(),
-  get alwaysRunFetchOnKeyChange () { return config.alwaysRunFetchOnKeyChange },
-}))
 
 const createUseFetch = (_createUseFetch as unknown as { __nuxt_factory: typeof _createUseFetch }).__nuxt_factory
 
@@ -438,61 +430,36 @@ describe('useFetch', () => {
   })
 })
 
-describe('useFetch with `experimental.alwaysRunFetchOnKeyChange`', () => {
-  beforeEach(() => {
-    config.alwaysRunFetchOnKeyChange = true
-    clearNuxtData()
-  })
-  afterEach(() => {
-    config.alwaysRunFetchOnKeyChange = false
-  })
+describe('useFetch with `immediate: false`', () => {
+  beforeEach(() => clearNuxtData())
 
-  it('should work with reactive keys and immediate: false', async () => {
-    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
-
+  it('should not fetch when an option changes before the first request', async () => {
+    const customFetch = vi.fn().mockResolvedValue({ ok: true })
     const q = ref('')
-    const { data } = await useFetch('/api/immediate-false', {
-      query: { q },
-      immediate: false,
-    })
+    const { status, pending } = await useFetch('/api/test', { query: { q }, immediate: false, $fetch: customFetch as unknown as typeof $fetch })
 
-    expect(data.value).toBe(undefined)
-    q.value = 'test'
-
-    await flushPromises()
-    await nextTick()
+    q.value = 'a'
     await flushPromises()
 
-    expect(data.value).toEqual({ url: '/api/immediate-false' })
+    expect(customFetch).not.toHaveBeenCalled()
+    expect(status.value).toBe('idle')
+    expect(pending.value).toBe(false)
   })
 
-  it('should work with reactive request path and immediate: false', async () => {
-    registerEndpoint('/api/immediate-false', defineEventHandler(() => ({ url: '/api/immediate-false' })))
-
+  it('should fetch when an option changes after the first request', async () => {
+    const customFetch = vi.fn().mockResolvedValue({ ok: true })
     const q = ref('')
-    const { data } = await useFetch(() => withQuery('/api/immediate-false', { q: q.value }), {
-      immediate: false,
-    })
+    const { execute } = await useFetch('/api/test', { query: { q }, immediate: false, $fetch: customFetch as unknown as typeof $fetch })
+    watch(q, () => execute(), { once: true })
 
-    expect(data.value).toBe(undefined)
-    q.value = 'test'
-
+    q.value = 'a'
     await flushPromises()
-    await nextTick()
+    expect(customFetch).toHaveBeenCalledTimes(1)
+
+    q.value = 'b'
     await flushPromises()
-
-    expect(data.value).toEqual({ url: '/api/immediate-false' })
-  })
-
-  it('should fetch if immediate is false and only the key changes', async () => {
-    const key = shallowRef('a')
-    const { status } = useFetch('/api/test', { key, immediate: false })
-
-    expect.soft(status.value).toBe('idle')
-
-    key.value += 'a'
-    await nextTick()
-    expect.soft(status.value).toBe('pending')
+    expect(customFetch).toHaveBeenCalledTimes(2)
+    expect(customFetch.mock.lastCall![1].query.q).toBe('b')
   })
 })
 

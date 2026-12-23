@@ -423,7 +423,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "options": {},
     },
     "experimental": {
-      "alwaysRunFetchOnKeyChange": false,
       "appManifest": true,
       "asyncCallHook": false,
       "asyncContext": false,
@@ -483,7 +482,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "parallelBuild": true,
       "parseErrorData": true,
       "payloadExtraction": "client",
-      "pendingWhenIdle": false,
       "prefetchPreloadTags": false,
       "prerenderErrorPages": false,
       "purgeCachedData": true,

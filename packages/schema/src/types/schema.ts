@@ -1773,15 +1773,6 @@ export interface ConfigSchema {
     stripNeverHydratedData: boolean
 
     /**
-     * Whether to run `useFetch` when the key changes, even if it is set to `immediate: false` and it has not been triggered yet.
-     *
-     * `useFetch` and `useAsyncData` will always run when the key changes if `immediate: true` or if it has been already triggered.
-     *
-     * @default false
-     */
-    alwaysRunFetchOnKeyChange: boolean
-
-    /**
      * Whether to parse `error.data` when rendering a server error page.
      *
      * @deprecated The error sent to the error page is JSON-encoded, so
@@ -1798,13 +1789,6 @@ export interface ConfigSchema {
      * @default false
      */
     enforceModuleCompatibility: boolean
-
-    /**
-     * For `useAsyncData` and `useFetch`, whether `pending` should be `true` when data has not yet started to be fetched.
-     *
-     * @default false
-     */
-    pendingWhenIdle: boolean
 
     /**
      * Whether to improve chunk stability by using an import map to resolve the entry chunk of the bundle.

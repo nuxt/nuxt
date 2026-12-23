@@ -200,10 +200,8 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     purgeCachedData: bool('experimental.purgeCachedData', experimental.purgeCachedData, true),
     prefetchPreloadTags: bool('experimental.prefetchPreloadTags', experimental.prefetchPreloadTags, false),
     granularCachedData: bool('experimental.granularCachedData', experimental.granularCachedData, true),
-    alwaysRunFetchOnKeyChange: bool('experimental.alwaysRunFetchOnKeyChange', experimental.alwaysRunFetchOnKeyChange, false),
     // eslint-disable-next-line @typescript-eslint/no-deprecated
     parseErrorData: true,
-    pendingWhenIdle: bool('experimental.pendingWhenIdle', experimental.pendingWhenIdle, false),
     extractAsyncDataHandlers: bool('experimental.extractAsyncDataHandlers', experimental.extractAsyncDataHandlers, false),
     nitroAutoImports: bool('experimental.nitroAutoImports', experimental.nitroAutoImports, false),
     typescriptPlugin: bool('experimental.typescriptPlugin', experimental.typescriptPlugin, false),
