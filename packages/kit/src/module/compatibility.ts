@@ -1,12 +1,11 @@
-import { satisfies } from 'verkit'
 import type { Nuxt, NuxtModule, NuxtOptions } from '@nuxt/schema'
 import { useNuxt } from '../context.ts'
-import { normalizeSemanticVersion } from '../compatibility.ts'
+import { satisfiesConstraint } from '../compatibility.ts'
 import { loadNuxtModuleInstance } from './install.ts'
 
 function resolveNuxtModuleEntryName (m: NuxtOptions['modules'][number]): string | false {
   if (typeof m === 'object' && !Array.isArray(m)) {
-    return (m as any as NuxtModule).name
+    return (m as NuxtModule).name
   }
   if (Array.isArray(m)) {
     return resolveNuxtModuleEntryName(m[0])
@@ -35,9 +34,7 @@ export async function hasNuxtModuleCompatibility (module: string | NuxtModule, s
   if (!version) {
     return false
   }
-  return satisfies(normalizeSemanticVersion(version), semverVersion, {
-    includePrerelease: true,
-  })
+  return satisfiesConstraint(version, semverVersion)
 }
 
 /**

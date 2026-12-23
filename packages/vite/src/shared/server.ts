@@ -13,16 +13,12 @@ export function ssr (nuxt: Nuxt) {
       : [
           'nitro',
           'nitro/runtime-config',
-          // TODO: remove in v5
-          '#internal/nitro',
-          '#internal/nitro/utils',
         ],
     noExternal: [
       ...getTranspilePatterns({ isServer: true, isDev: nuxt.options.dev }),
-      '/__vue-jsx',
       '#app',
       /^nuxt(\/|$)/,
-      /(nuxt|nuxt3|nuxt-nightly)\/(dist|src|app)/,
+      /(nuxt|nuxt-nightly)\/(dist|src|app)/,
     ],
   }
 }
@@ -34,8 +30,6 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pic
     : [
         'nitro',
         'nitro/runtime-config',
-        // TODO: remove in v5
-        '#internal/nitro',
         'nitropack/runtime',
         '#internal/nuxt/paths',
         '#internal/nuxt/app-config',
@@ -59,12 +53,6 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pic
           polyfillRequire: isEnvApi, // Let the server builder resolve intermediate require() calls.
           ...nuxt.options.sourcemap.server === 'nosource' ? { sourcemapExcludeSources: true } : {},
         },
-        onwarn (warning, rollupWarn) {
-          if (warning.code && 'UNUSED_EXTERNAL_IMPORT' === warning.code) {
-            return
-          }
-          rollupWarn(warning)
-        },
       },
     },
     define: {
@@ -76,6 +64,7 @@ export function ssrEnvironment (nuxt: Nuxt, serverEntry: string, viteConfig: Pic
       'import.meta.client': false,
       'import.meta.browser': false,
       'import.meta.envName': JSON.stringify(nuxt.options.envName),
+      ...nuxt.options.dev ? { 'import.meta.prerender': false } : {},
       'window': 'undefined',
       'document': 'undefined',
       'navigator': 'undefined',

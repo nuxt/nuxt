@@ -1,6 +1,5 @@
 import { hasProtocol, joinURL } from 'ufo'
 import { parse, unflatten } from 'devalue'
-import { defineLink } from '@unhead/vue'
 import { onServerPrefetch, reactive } from 'vue'
 import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
 import type { NuxtPayload } from '../nuxt'
@@ -11,6 +10,7 @@ import { getAppManifest, getRouteRules } from './manifest'
 import { stateDiagnostics } from '../diagnostics/state'
 
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 interface LoadPayloadOptions {
   fresh?: boolean
@@ -103,9 +103,8 @@ export function preloadPayload (url: string, opts: LoadPayloadOptions = {}): Pro
     const rel = detectLinkRelType()
 
     if (import.meta.server) {
-      const link = defineLink({ rel, as: 'fetch', crossorigin: 'anonymous', href: payloadURL })
-      const { useHead } = await import('./head')
-      nuxtApp.runWithContext(() => useHead({ link: [link] }))
+      const { preloadPayloadLink } = await import('../internal/preload-payload-link')
+      nuxtApp.runWithContext(() => preloadPayloadLink(payloadURL, rel))
     } else {
       const existing = preloadedPayloads.get(payloadURL)
       if (existing) { return existing }
@@ -153,7 +152,7 @@ async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}, rules
   const cached = !!rules.payload
   const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : cached ? undefined : config.app.buildId)
   const cdnURL = config.app.cdnURL
-  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : config.app.baseURL
+  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : baseURL()
   const payloadURL = joinURL(baseOrCdnURL, u.pathname, filename)
 
   if (!cached) {
@@ -170,7 +169,7 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
   if (import.meta.server || !payloadExtraction) { return null }
   const priority = promoted ? 'high' : undefined
   try {
-    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority } as RequestInit)
+    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority })
     if (!res.ok) {
       if (import.meta.dev) {
         stateDiagnostics.NUXT_E7002({ url: payloadURL })
@@ -288,11 +287,13 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   // `prerenderedAt` is only set for build-time prerendered HTML - without it, the page
   // was rendered at runtime (`isr`/`swr`/`cache`) and the external payload must match
   // the HTML we were just served, so revalidate instead of trusting the browser cache
-  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt ? 'force-cache' : 'no-cache') : undefined
+  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt !== undefined ? 'force-cache' : 'no-cache') : undefined
+  // Island nonces are only trusted from the inline payload, which always comes from the render of the HTML.
+  const { islandNonces: _, ...external } = externalData ?? {}
 
   payloadCache = {
     ...inlineData,
-    ...externalData,
+    ...external,
     ...(multiApp ? window.__NUXT__?.[appId] : window.__NUXT__),
   }
 

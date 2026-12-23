@@ -174,5 +174,75 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Check that the path set in `experimental.webmcp.schema` is writable.',
       docs: false,
     },
+    NUXT_B1032: {
+      why: (p: { builder: string, contract: string, supported: number }) => `The \`${p.builder}\` server builder was written for version ${p.contract} of the server builder contract, but this version of Nuxt supports version ${p.supported}.`,
+      fix: (p: { upgrade: string, upgradeCommand?: string }) => p.upgradeCommand
+        ? `Upgrade ${p.upgrade} with \`${p.upgradeCommand}\`.`
+        : `Upgrade ${p.upgrade}.`,
+      docs: false,
+    },
+    NUXT_B1033: {
+      why: (p: { builder: string, appBuilder: string }) => `The \`${p.builder}\` server builder can only build the server as an environment of the app builder, and \`${p.appBuilder}\` cannot host one.`,
+      fix: 'Set `builder: \'vite\'` in your `nuxt.config`, or choose another `server.builder`.',
+      docs: false,
+    },
+    NUXT_B1034: {
+      why: (p: { builder: string, configured: string }) => `\`server.builder\` was changed to \`${p.configured}\` after Nuxt loaded the \`${p.builder}\` server builder. The server builder is loaded before modules run.`,
+      fix: 'Set `server.builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
+    NUXT_B1035: {
+      why: (p: { builder: string, appBuilder: string, configured: string }) => `\`builder\` was changed to \`${p.configured}\` after Nuxt resolved how the \`${p.builder}\` server builder builds with \`${p.appBuilder}\`. This is resolved before modules run.`,
+      fix: 'Set `builder` in your `nuxt.config` instead of changing it from a module.',
+      docs: false,
+    },
+    NUXT_B1036: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder needs \`${p.runtime}\`, which is not installed.`,
+      fix: (p: { installCommand: string, alternative?: string }) => p.alternative
+        ? `Run \`${p.installCommand}\` to install it, or \`${p.alternative}\` to build with the other Nitro major.`
+        : `Run \`${p.installCommand}\` to install it, or change \`server.builder\` in your \`nuxt.config\`.`,
+      docs: false,
+    },
+    NUXT_B1037: {
+      why: (p: { builder: string, runtime: string }) => `The \`${p.builder}\` server builder is not installed, and \`${p.runtime}\` selects it.`,
+      fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
+      docs: false,
+    },
+    NUXT_B1038: {
+      why: (p: { version?: string, range?: string }) => {
+        const needed = p.range ? `\`vue-router@${p.range}\`` : '`vue-router`'
+        return p.version
+          ? `Pages need ${needed}, but the project has \`vue-router@${p.version}\` installed.`
+          : `Pages need ${needed}, which the project does not have installed.`
+      },
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
+    NUXT_B1039: {
+      why: (p: { name: string, reason: string }) => `\`${p.name}\` is not installed, and Nitro needs it for ${p.reason}.`,
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
+    NUXT_B1040: {
+      why: (p: { builder: string, modules: string }) => `These modules depend on an \`@nuxt/kit\` that predates support for the \`${p.builder}\` server builder, so a server registration they write for a specific Nitro version can be skipped: ${p.modules}.`,
+      fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
+      docs: false,
+    },
+    NUXT_B1041: {
+      why: '`chokidar` is not installed, so file watching could not be started.',
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or use \`experimental.watcher: 'builder'\` with Vite.`,
+      docs: false,
+    },
+    NUXT_B1042: {
+      why: (p: { directive: string, blocked: string, location?: string, reportOnly?: boolean }) =>
+        `Content Security Policy${p.reportOnly ? ' (report-only)' : ''} blocked ${p.blocked} under \`${p.directive}\`${p.location ? ` (${p.location})` : ''}.`,
+      fix: (p: { hint: string }) => p.hint,
+      docs: false,
+    },
+    NUXT_B1043: {
+      why: (p: { source: string, value: string }) => `Content Security Policy value ${p.value} from ${p.source} was dropped because it is unsafe to emit.`,
+      fix: (p: { expected: string }) => p.expected,
+      docs: false,
+    },
   },
 })

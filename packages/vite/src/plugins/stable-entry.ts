@@ -11,10 +11,14 @@ import { toArray } from '../utils/index.ts'
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
   let entryChunkFileName: string | undefined
+  const entryStaticImports = new Set<string>()
+  let appliesToClient = false
 
-  setBuildOutput('entryChunkName', async () => {
-    await waitForClientBuild(nuxt)
-    return `export const entryFileName = ${JSON.stringify(entryFileName)}`
+  // synchronous when the client build cannot produce an entry file name, so the value can be
+  // inlined before the server build has bundled
+  setBuildOutput('entryChunkName', () => {
+    const body = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
+    return appliesToClient ? waitForClientBuild(nuxt).then(body) : body()
   }, nuxt)
   addClientBuildState<string | undefined>('stable-entry', {
     save: () => entryFileName,
@@ -34,13 +38,15 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         build: {
           modulePreload: {
             ...modulePreload,
-            // the entry is a static import of any chunk that would preload it, so it is
-            // already loaded. Leaving it in the list would reinject its hash into chunks
-            // whose rendered content no longer references it, so the same [hash] filename
-            // could be emitted with different content across builds
+            // the entry and everything it statically imports are already loaded by the time
+            // any chunk could preload them, and a chunk that reaches them only through
+            // `#entry` does not have their filenames in its hash. Leaving them in the list
+            // would let the same [hash] filename be emitted with different content across
+            // builds. An html host is the build document preloading the entry's own imports,
+            // which it loads immediately, so those are kept
             resolveDependencies: (filename, deps, context) => {
               const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
-              return entryChunkFileName ? resolved.filter(dep => dep !== entryChunkFileName) : resolved
+              return context.hostType === 'js' ? resolved.filter(dep => !entryStaticImports.has(dep)) : resolved
             },
           },
         },
@@ -57,25 +63,42 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         }
       }
       // only apply plugin if the entry file name is hashed
-      return toArray(environment.config.build.rolldownOptions?.output)
+      const hashed = toArray(environment.config.build.rolldownOptions?.output)
         .some(output => typeof output?.entryFileNames === 'string' && output?.entryFileNames.includes('[hash]'))
+      appliesToClient ||= hashed
+      return hashed
     },
-    renderChunk (code, chunk, _options, meta) {
+    renderChunk (code, chunk, outputOptions, meta) {
       const entry = Object.values(meta.chunks).find(chunk => chunk.isEntry && chunk.name === 'entry')?.fileName
       if (!entry || !chunk.imports.includes(entry)) {
         return
       }
 
       const filename = new RegExp(`(?<=['"])[\\./]*${escapeStringRegexp(basename(entry))}`, 'g')
-      const s = rolldownString(code, chunk.fileName)
+      if (!outputOptions?.sourcemap) {
+        const next = code.replaceAll(filename, '#entry')
+        return next === code ? undefined : { code: next, map: null }
+      }
+      const s = rolldownString(code, chunk.fileName, meta)
       s.replaceAll(filename, '#entry')
 
-      return generateTransform(s, chunk.fileName)
+      return s.hasChanged() ? generateTransform(s, chunk.fileName) : undefined
     },
     generateBundle: {
       order: 'pre',
       handler (_options, bundle) {
         entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        entryStaticImports.clear()
+        const stack = entryChunkFileName ? [entryChunkFileName] : []
+        while (stack.length) {
+          const fileName = stack.pop()!
+          if (entryStaticImports.has(fileName)) { continue }
+          entryStaticImports.add(fileName)
+          const chunk = bundle[fileName]
+          if (chunk?.type === 'chunk') {
+            stack.push(...chunk.imports)
+          }
+        }
       },
     },
     writeBundle () {

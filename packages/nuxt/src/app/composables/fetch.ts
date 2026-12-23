@@ -694,7 +694,7 @@ export function _createUseFetch<
       } as typeof opts & { _keySegments?: MaybeRefOrGetter<unknown>[] }
 
       if ('params' in fetchOptions) {
-        delete (fetchOptions as { params?: unknown }).params
+        delete fetchOptions.params
         if (import.meta.dev) {
           dataDiagnostics.NUXT_E3010()
         }

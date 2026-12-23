@@ -5,14 +5,13 @@ import { relative, resolve } from 'pathe'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
 import escapeRE from 'escape-string-regexp'
 import { normalizeViteManifest, precomputeDependencies } from 'vue-bundle-renderer'
-import { serialize } from 'seroval'
+import { uneval } from 'devalue'
 import type { Manifest as RendererManifest } from 'vue-bundle-renderer'
 import type { Plugin, Manifest as ViteClientManifest } from 'vite'
 import { setBuildOutput } from '@nuxt/kit'
-import { addClientBuildState, bundlerDiagnostics, setServerBuild, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
+import { addClientBuildState, bundlerDiagnostics, resolveGlobalCss, setServerBuild, toFsUrl, useServerBuild, waitForClientBuild } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { resolveClientEntry, resolveClientManifestFile } from '../utils/config.ts'
-import { collectGlobalCss, toFsUrl } from '../utils/css.ts'
 
 export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   let clientEntry: string
@@ -54,8 +53,8 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     return precomputedCode
   })
   setBuildOutput('clientManifest', async () => {
-    if (envApi && nuxt.options.dev) {
-      return 'export default ' + serialize(normalizeViteManifest(buildDevClientManifest()))
+    if (nuxt.options.dev) {
+      return 'export default ' + uneval(normalizeViteManifest(buildDevClientManifest()))
     }
     if (envApi) { await finalize() }
     return manifestCode
@@ -65,12 +64,11 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
   // from the ssr graph is pushed to the ssr runner over the env hot channel and
   // patched into the renderer manifest at render time (see `patchDevClientCss`).
   const buildDevClientManifest = (): RendererManifest => {
-    const entryFile = envApi ? toFsUrl(clientEntry) : clientEntry
     return {
       '@vite/client': {
         isEntry: true,
         file: '@vite/client',
-        css: envApi ? collectGlobalCss(nuxt) : [],
+        css: resolveGlobalCss(nuxt).map(entry => entry.url),
         module: true,
         resourceType: 'script',
       },
@@ -79,7 +77,7 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
         : {
             [clientEntry]: {
               isEntry: true,
-              file: entryFile,
+              file: toFsUrl(clientEntry),
               module: true,
               resourceType: 'script',
             },
@@ -140,14 +138,11 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
       return
     }
 
-    // This is only used for ssr: false - when ssr is enabled we use vite-node runtime manifest
-    const devClientManifest = buildDevClientManifest()
-
-    // Legacy reads the client manifest from disk, written by the time the ssr
-    // env's `closeBundle` runs. Env-API uses the in-memory capture
+    // A separate server build reads the client manifest from disk, written by the
+    // time the ssr env's `closeBundle` runs. Env-API uses the in-memory capture
     // (`rawClientManifest`).
     const clientManifest = nuxt.options.dev
-      ? devClientManifest
+      ? buildDevClientManifest()
       : envApi
         ? (rawClientManifest ?? raiseMissingManifest())
         : JSON.parse(readManifestFromDisk()) as ViteClientManifest
@@ -176,8 +171,8 @@ export function ClientManifestPlugin (nuxt: Nuxt): Plugin {
     const manifest = normalizeViteManifest(clientManifest)
     await nuxt.callHook('build:manifest', manifest)
 
-    precomputedCode = 'export default ' + serialize(precomputeDependencies(manifest))
-    manifestCode = 'export default ' + serialize(manifest)
+    precomputedCode = 'export default ' + uneval(precomputeDependencies(manifest))
+    manifestCode = 'export default ' + uneval(manifest)
 
     if (!nuxt.options.dev) {
       // The legacy build reads the manifest from disk, so we can remove it once consumed.

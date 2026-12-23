@@ -5,6 +5,7 @@ import type { NuxtConfig } from 'nuxt/schema'
 import type { Manifest } from 'vue-bundle-renderer'
 import type { Plugin } from 'vite'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { buildFixture, writeFiles } from './utils.ts'
 
 const tmpDir = fileURLToPath(new URL('./.tmp/client-manifest', import.meta.url))
@@ -42,10 +43,9 @@ describe('client manifest', () => {
   }
 
   // https://github.com/nuxt/nuxt/issues/35868
-  it.each([false, true])('resolves the client manifest when a plugin sets `build.manifest: true` (`nitroViteEnvironment: %s`)', async (nitroViteEnvironment) => {
+  it('resolves the client manifest when a plugin sets `build.manifest: true`', async () => {
     const manifest = await buildManifest(lazyApp, {
       pages: false,
-      experimental: { nitroViteEnvironment },
       vite: { plugins: [overrideClientManifest(true)] },
     })
 
@@ -56,10 +56,10 @@ describe('client manifest', () => {
   }, 240 * 1000)
 
   it('fails with `NUXT_B7020` when a plugin disables the client manifest', async () => {
-    await expect(buildManifest(lazyApp, {
+    await withDiagnosticsAsync(() => expect(buildManifest(lazyApp, {
       pages: false,
       vite: { plugins: [overrideClientManifest(false)] },
-    })).rejects.toMatchObject({ code: 'NUXT_B7020' })
+    })).rejects.toMatchObject({ code: 'NUXT_B7020' }), 'NUXT_B7020')
   }, 240 * 1000)
 
   it.each([

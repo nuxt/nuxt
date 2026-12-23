@@ -56,6 +56,16 @@ export function string<T extends string | undefined> (path: string, value: unkno
   return fallback
 }
 
+export function array<T = any> (path: string, value: unknown): T[] {
+  if (Array.isArray(value)) {
+    return [...value]
+  }
+  if (value != null) {
+    warnInvalid(path, value, 'an array')
+  }
+  return []
+}
+
 export function oneOf<const T> (path: string, value: unknown, values: readonly T[], fallback: NoInfer<T>): T {
   if (values.includes(value as T)) {
     return value as T

@@ -40,6 +40,32 @@ describe('lazy hydration macro transform', () => {
   })
 
   it.each([
+    ['a parent directory', '/pages/index.vue', '../components/MyComponent.vue'],
+    ['the same directory', '/components/Parent.vue', './MyComponent.vue'],
+  ])('should resolve a relative import from %s against the importing file', async (_, filename, specifier) => {
+    const code = await transform(`<script setup>\nconst LazyHydrationVisibleMyComponent = defineLazyHydrationComponent('visible', () => import('${specifier}'))\n</script>\n<template><LazyHydrationVisibleMyComponent /></template>`, filename, true)
+    expect(getLazyDeclarations(code)).toEqual([`const LazyHydrationVisibleMyComponent = createLazyVisibleComponent("components/MyComponent.vue", () => import("${specifier}"));`])
+  })
+
+  it('should resolve a relative import against an importer with a query', async () => {
+    const filename = '/components/Parent.vue?vue&type=script&setup=true&lang.js'
+    const bundle = await rolldown({
+      input: filename,
+      external: id => id !== filename,
+      plugins: [
+        {
+          name: 'entry',
+          resolveId: id => id === filename ? id : undefined,
+          load: id => id === filename ? `const LazyHydrationVisibleMyComponent = defineLazyHydrationComponent('visible', () => import('./MyComponent.vue'))\nexport default LazyHydrationVisibleMyComponent` : undefined,
+        },
+        LazyHydrationMacroTransformPlugin({ clientDelayedComponentRuntime: '/client-runtime.mjs', srcDir: '/', alias: {} }).rolldown(),
+      ],
+    })
+    const { output: [chunk] } = await bundle.generate({})
+    expect(getLazyDeclarations(chunk.code)).toEqual([`const LazyHydrationVisibleMyComponent = createLazyVisibleComponent("components/MyComponent.vue", () => import("./MyComponent.vue"));`])
+  })
+
+  it.each([
     ['a block statement', `() => {\n  // Some comment\n  return import('~/components/MyComponent.vue')\n}`],
     ['an async arrow function', `async () => await import('~/components/MyComponent.vue')`],
     ['an async block statement', `async () => {\n  return await import('~/components/MyComponent.vue')\n}`],

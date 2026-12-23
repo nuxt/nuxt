@@ -1,22 +1,22 @@
 import { HTTPError, writeEarlyHints } from 'nitro/h3'
-import type { H3Event } from 'nitro/h3'
 import { useNitroApp, useNitroHooks } from 'nitro/app'
 import { useRuntimeConfig } from 'nitro/runtime-config'
 import { FastResponse } from 'srvx'
 import type { NuxtSSRContext } from '#app/types'
+import { lazyCachedFunction } from 'nuxt/internal/renderer/cache'
 import { createRendererInstance } from 'nuxt/internal/renderer/instance'
 import type { NuxtRendererInstance } from 'nuxt/internal/renderer/instance'
 import { appEvent } from 'nuxt/internal/renderer/runtime'
-import type { NuxtRendererOptions, RendererEvent, RendererHooks, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
+import type { NuxtRendererOptions, RendererEvent, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
 
 import '../../context'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 import { withRouteRuleDefaults } from '#internal/nuxt/host'
-import { getRouteRules } from '../route-rules'
-import { markStreamedResponse, rememberRenderBody, toRenderBody } from '../../compat/render-response'
-import { legacyCompat } from '#nuxt-compat/flags'
+import { getRouteRules, matchRouteRules } from '../route-rules'
+import { toRenderBody } from './render-body'
+import { legacyCompat, markStreamedResponse, rememberRenderBody } from '#nuxt-compat/runtime'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { markRenderedErrorPage } from '../error-page'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
@@ -26,7 +26,19 @@ globalThis.__buildAssetsURL = buildAssetsURL
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__publicAssetsURL = publicAssetsURL
 
+// Pages call it once per island, and each `import()` of a loaded module still has a cost.
+const loadIslandRenderer = lazyCachedFunction(() => import('#internal/nuxt/island-renderer.mjs'))
+
+const NULL_BODY_STATUSES = new Set([204, 205, 304])
+
+export function isNullBodyStatus (status: number | undefined): boolean {
+  return status !== undefined && NULL_BODY_STATUSES.has(status)
+}
+
 function createDocumentResponse (document: string | string[], init?: ResponseInit): Response {
+  if (isNullBodyStatus(init?.status)) {
+    return new FastResponse(null, init)
+  }
   const rendered = toRenderBody(document)
   const response = new FastResponse(rendered.bytes, init)
   if (legacyCompat) {
@@ -47,8 +59,15 @@ export const rendererOptions: NuxtRendererOptions = {
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => withRouteRuleDefaults(getRouteRules(event)) satisfies RendererRouteRules,
-  hooks: useNitroHooks as () => RendererHooks,
+  matchRouteRules: (path, event) => withRouteRuleDefaults(matchRouteRules(path, event.req.method)) satisfies RendererRouteRules,
+  hooks: useNitroHooks,
   createResponse: (body, init) => {
+    if (isNullBodyStatus(init?.status)) {
+      if (body instanceof ReadableStream) {
+        body.cancel().catch(() => {})
+      }
+      return new FastResponse(null, init)
+    }
     if (typeof body === 'string') {
       return createDocumentResponse(body, init)
     }
@@ -61,7 +80,8 @@ export const rendererOptions: NuxtRendererOptions = {
   createDocumentResponse,
   createError: init => new HTTPError(init),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints),
-  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => r.default.fetch(event.req)),
+  renderIsland: event => import('#internal/nuxt/island-renderer.mjs').then(r => typeof r.default === 'function' ? r.default(event) : r.default.fetch(event.req)),
+  renderIslandInProcess: (event, input) => loadIslandRenderer().then(r => r.renderIslandInProcess?.(event, input)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(appEvent(event).url)).catch(() => {})
@@ -76,13 +96,13 @@ export const rendererOptions: NuxtRendererOptions = {
     if (!import.meta.dev && ((error as { status?: number } | null)?.status || 500) >= 500 && !(import.meta.prerender && isLoggedByPrerenderer(error, event))) {
       console.error(`[request error] [${event.req.method}] ${event.url.pathname}\n`, error)
     }
-    useNitroApp().captureError?.(error as Error, { event: appEvent(event) as H3Event, tags: ['ssr', ...tags ?? []] })
+    useNitroApp().captureError?.(error as Error, { event: appEvent(event), tags: ['ssr', ...tags ?? []] })
   },
   onDevError: import.meta.dev
-    ? (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event) as H3Event, options))
+    ? (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event), options))
     : undefined,
   renderDevBadge: import.meta.dev
-    ? (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event) as H3Event, nonce))
+    ? (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event), nonce))
     : undefined,
   prerender: import.meta.prerender
     ? {

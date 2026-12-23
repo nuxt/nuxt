@@ -1,12 +1,12 @@
 import { existsSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { basename, dirname, resolve } from 'pathe'
+import { basename, resolve } from 'pathe'
 import { resolveModulePath } from 'exsolve'
 // @ts-expect-error missing types
 import TimeFixPlugin from 'time-fix-plugin'
 import type { Configuration } from 'webpack'
 import { directoryToURL, logger } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath } from '@nuxt/kit/internal'
+import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath, resolveAppEntry, tryGetPackageScope } from '@nuxt/kit/internal'
 import { joinURL } from 'ufo'
 import type { NuxtOptions } from '@nuxt/schema'
 import { defu } from 'defu'
@@ -44,7 +44,7 @@ function baseConfig (ctx: WebpackConfigContext) {
 
   ctx.config = defu({}, {
     name: ctx.name,
-    entry: { app: [resolve(ctx.options.appDir, (ctx.options.experimental.asyncEntry || ctx.isDev) ? 'entry.async' : 'entry')] },
+    entry: { app: [resolveAppEntry(ctx.nuxt)] },
     module: {
       rules,
       // Nuxt resolves some virtual module exports lazily (e.g. `?inline` CSS), so missing exports
@@ -144,8 +144,6 @@ function baseAlias (ctx: WebpackConfigContext) {
   }
   if (ctx.isClient) {
     ctx.alias['nitro/runtime-config'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
-    // TODO: remove in v5
-    ctx.alias['#internal/nitro'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
     ctx.alias['nitropack/runtime'] = resolve(ctx.nuxt.options.buildDir, 'nitro.client.mjs')
   }
 }
@@ -163,14 +161,8 @@ export function packageDependencyDirs (entry: string | undefined) {
   const groupDir = parseNodeModulePath(entry).dir
   if (groupDir) { dirs.add(resolve(groupDir)) }
 
-  let dir = dirname(entry)
-  while (dir !== dirname(dir)) {
-    if (existsSync(resolve(dir, 'package.json'))) {
-      dirs.add(resolve(dir, 'node_modules'))
-      break
-    }
-    dir = dirname(dir)
-  }
+  const dir = tryGetPackageScope(resolve(entry))?.dir
+  if (dir) { dirs.add(resolve(dir, 'node_modules')) }
 
   return [...dirs].filter(dir => existsSync(dir))
 }

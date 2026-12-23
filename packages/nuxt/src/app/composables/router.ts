@@ -5,14 +5,16 @@ import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
 
-import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
+import { isInComponentSetup, tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { PageRouteSymbol } from '../components/injections'
 import { sanitizeStatusCode } from '../utils/http-status'
+import { untrack } from '../utils/untrack'
 import { getScriptProtocol, getUserTrace, isAbsoluteHref } from '../utils'
 import type { NuxtError } from './error'
 import { createError, showError } from './error'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
 import { parseQuery, stringifyQuery } from '#build/pages'
@@ -58,8 +60,8 @@ function isScopeWithinInstance (instance: ComponentInternalInstance): boolean {
 
 /** @since 3.0.0 */
 export const useRoute: typeof _useRoute = (() => {
+  const nuxtApp = useNuxtApp()
   if (import.meta.dev && !getCurrentInstance() && isProcessingMiddleware()) {
-    const nuxtApp = useNuxtApp()
     if (!isInComponentSetup(nuxtApp)) {
       const middleware = nuxtApp._processingMiddleware
       const trace = getUserTrace().map(({ source, line, column }) => `at ${source}:${line}:${column}`).join('\n')
@@ -69,10 +71,10 @@ export const useRoute: typeof _useRoute = (() => {
   if (hasInjectionContext()) {
     const instance = getCurrentInstance()
     if (!instance || isScopeWithinInstance(instance)) {
-      return inject(PageRouteSymbol, useNuxtApp()._route)
+      return inject(PageRouteSymbol, nuxtApp._route)
     }
   }
-  return useNuxtApp()._route
+  return nuxtApp._route
 }) as unknown as typeof _useRoute
 
 /** @since 3.0.0 */
@@ -139,13 +141,13 @@ export const addRouteMiddleware: AddRouteMiddleware = (name: string | RouteMiddl
     }
   }
   const named = nuxtApp._middleware.named
-  named[name as string] = mw
+  named[name] = mw
   let registered = true
   return () => {
     if (!registered) { return }
     registered = false
-    if (named[name as string] === mw) {
-      delete named[name as string]
+    if (named[name] === mw) {
+      delete named[name]
     }
   }
 }
@@ -236,6 +238,9 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
     if (protocol !== null) {
       throw navigationDiagnostics.NUXT_E2002({ toPath, protocol })
     }
+    if (!options.external && isAbsoluteHref(toPath)) {
+      throw navigationDiagnostics.NUXT_E2001({ toPath })
+    }
 
     if (import.meta.server) {
       return Promise.resolve()
@@ -243,7 +248,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
 
     // route objects with a `name` are already resolved against the router base by `router.resolve`
     const isInternal = isPathForm && !isAbsoluteHref(toPath) && !toPath.startsWith('#')
-    const openPath = isInternal ? joinURL(useRuntimeConfig().app.baseURL, toPath) : toPath
+    const openPath = isInternal ? joinURL(baseURL(), toPath) : toPath
 
     const { target = '_blank', windowFeatures = {} } = options.open
 
@@ -257,7 +262,8 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
       features.push('noopener=true')
     }
 
-    open(openPath, target, features.join(', '))
+    const featuresString = features.join(', ')
+    untrack(() => open(openPath, target, featuresString))
     return Promise.resolve()
   }
 
@@ -299,7 +305,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
   if (import.meta.server) {
     if (nuxtApp.ssrContext) {
       const fullPath = typeof to === 'string' || isExternal ? toPath : router.resolve(to).fullPath || '/'
-      let location = isExternal ? toPath : joinURL(useRuntimeConfig().app.baseURL, fullPath)
+      let location = isExternal ? toPath : joinURL(baseURL(), fullPath)
 
       const redirect = async function (response: any) {
         const encodedHeader = encodeURL(location, isExternalHost)
@@ -325,7 +331,7 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
         if (typeof to === 'string' && toPath.includes('?')) {
           const target = router.resolve(to)
           expectedPath = router.resolve({ path: target.path, query: target.query, hash: target.hash }).fullPath || '/'
-          location = joinURL(useRuntimeConfig().app.baseURL, expectedPath)
+          location = joinURL(baseURL(), expectedPath)
         }
         router.afterEach(final => final.fullPath === expectedPath ? redirect(false) : undefined)
         return to
@@ -336,15 +342,22 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
 
   // Client-side redirection using vue-router
   if (isExternal) {
-    nuxtApp._cookieWriters?.forEach(write => write())
+    if (nuxtApp._cookieWriters?.size) {
+      untrack(() => {
+        nuxtApp._cookieWriters!.forEach(write => write())
+      })
+    }
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) { nuxtApp._scope.stop() }
     }, { once: true })
-    if (options?.replace) {
-      location.replace(toPath)
-    } else {
-      location.href = toPath
-    }
+    const replace = options?.replace
+    untrack(() => {
+      if (replace) {
+        location.replace(toPath)
+      } else {
+        location.href = toPath
+      }
+    })
     // Within in a Nuxt route middleware handler
     if (inMiddleware) {
       // Abort navigation when app is hydrated
@@ -406,7 +419,7 @@ export const abortNavigation = (err?: string | Partial<NuxtError>) => {
   err = createError(err)
 
   if (err.fatal) {
-    useNuxtApp().runWithContext(() => showError(err as NuxtError))
+    useNuxtApp().runWithContext(() => showError(err))
   }
 
   throw err

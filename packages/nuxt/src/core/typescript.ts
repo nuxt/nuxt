@@ -4,6 +4,7 @@ import { defu } from 'defu'
 import { genImport, genString } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
 import { addTemplate, addTypeTemplate, directoryToURL, getLayerDirectories, resolveTypePaths } from '@nuxt/kit'
+import { resolvePackageDeclaration } from '@nuxt/kit/internal'
 import type { ResolveTypePathsOptions } from '@nuxt/kit'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -11,20 +12,20 @@ import { pkgDir } from '../dirs.ts'
 import { findVitePlusConfig } from './external-config-files.ts'
 import { buildServerRoutes, collectPageRoutes, collectServerRoutes, emitServerRoutesModule, resolveServerRoutes } from './utils/server-routes.ts'
 
-const builderEnvTypes: Record<string, string> = {
+const builderEnvTypes = new Map<string, string>([
   // defaults from `builder` based on package name
-  '@nuxt/rsbuild-builder': '@rsbuild/core/types',
-  '@nuxt/rspack-builder': '@rsbuild/core/types',
-  '@nuxt/vite-builder': 'vite/client',
-  '@nuxt/webpack-builder': 'webpack/module',
+  ['@nuxt/rsbuild-builder', '@rsbuild/core/types'],
+  ['@nuxt/rspack-builder', '@rsbuild/core/types'],
+  ['@nuxt/vite-builder', 'vite/client'],
+  ['@nuxt/webpack-builder', 'webpack/module'],
   // simpler overrides from `typescript.builder`
-  'rsbuild': '@rsbuild/core/types',
-  'rspack': '@rsbuild/core/types',
-  'vite': 'vite/client',
-  'webpack': 'webpack/module',
+  ['rsbuild', '@rsbuild/core/types'],
+  ['rspack', '@rsbuild/core/types'],
+  ['vite', 'vite/client'],
+  ['webpack', 'webpack/module'],
   // default 'merged' builder environment for module authors
-  'shared': '@nuxt/schema/builder-env',
-}
+  ['shared', '@nuxt/schema/builder-env'],
+])
 
 const nightlies = new Map(['nitropack', 'nitro', 'h3', 'nuxt', '@nuxt/schema', '@nuxt/kit'].map(pkg => [pkg, `${pkg}-nightly`]))
 
@@ -87,9 +88,9 @@ export function setupTypes (nuxt: Nuxt) {
   }, { nuxt: true, nitro: true, node: true })
 
   if (nuxt.options.typescript.builder !== false) {
-    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes[nuxt.options.typescript.builder]
+    const overrideEnv = nuxt.options.typescript.builder && builderEnvTypes.get(nuxt.options.typescript.builder)
     // a custom builder object gets no environment types
-    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes[nuxt.options.builder]
+    const defaultEnv = typeof nuxt.options.builder === 'string' && builderEnvTypes.get(nuxt.options.builder)
     const environmentTypes = overrideEnv || defaultEnv
 
     if (environmentTypes) {
@@ -100,7 +101,7 @@ export function setupTypes (nuxt: Nuxt) {
         getContents: () => genImport(environmentTypes),
       }, {
         nuxt: true,
-        nitro: nuxt.options.experimental.nitroViteEnvironment && environmentTypes === 'vite/client',
+        nitro: nuxt.options.builder === '@nuxt/vite-builder' && environmentTypes === 'vite/client',
       })
     }
   }
@@ -115,6 +116,9 @@ export function setupTypes (nuxt: Nuxt) {
    * Builders without that export are referenced by package name.
    */
   const getServerBuilderReference = () => {
+    if (!nuxt._serverBuilder) {
+      return
+    }
     const builder = nuxt.options.server.builder
     // only a package can have an `augments` subpath or be referenced by name
     if (serverBuilderReference || typeof builder !== 'string' || isAbsolute(builder) || builder.startsWith('.')) {
@@ -152,8 +156,12 @@ export function setupTypes (nuxt: Nuxt) {
       { types: 'nuxt' },
       { path: resolveModulePath('@nuxt/vite-builder', { from: import.meta.url }).replace('.mjs', '.d.mts') },
     )
-    if (typeof nuxt.options.builder === 'string' && nuxt.options.builder !== '@nuxt/vite-builder') {
-      opts.nodeReferences.push({ types: nuxt.options.builder })
+    const builder = nuxt.options.builder
+    if (typeof builder === 'string' && builder !== '@nuxt/vite-builder' && !isAbsolute(builder) && !builder.startsWith('.')) {
+      const declaration = await resolvePackageDeclaration(builder, nuxt.options.rootDir)
+      if (declaration) {
+        opts.nodeReferences.push({ path: declaration })
+      }
     }
 
     const serverBuilderReference = getServerBuilderReference()
@@ -172,10 +180,16 @@ export function setupTypes (nuxt: Nuxt) {
     )
 
     // resolutions for types that might be obscured with shamefully-hoist=false
-    paths ||= await resolveTypescriptPaths(nuxt)
     // The `node` environment resolves as `nodenext`, which will not follow a substitution that
     // names a directory, so its packages are resolved to the entry file itself.
-    nodePaths ||= await resolveTypescriptPaths(nuxt, { entry: true })
+    if (!paths || !nodePaths) {
+      const [resolvedPaths, resolvedNodePaths] = await Promise.all([
+        paths ?? resolveTypescriptPaths(nuxt),
+        nodePaths ?? resolveTypescriptPaths(nuxt, { entry: true }),
+      ])
+      paths = resolvedPaths
+      nodePaths = resolvedNodePaths
+    }
     opts.tsConfig.compilerOptions = defu(opts.tsConfig.compilerOptions, { paths: { ...paths } })
     opts.nodeTsConfig.compilerOptions = defu(opts.nodeTsConfig.compilerOptions, { paths: { ...nodePaths } })
     // required for the server builder's augmentations (referenced above)
@@ -241,10 +255,11 @@ async function resolveTypescriptPaths (nuxt: Nuxt, options?: ResolveTypePathsOpt
 
   // these types must come from the copies `nuxt` resolves, not from a copy hoisted to the project root
   const nuxtOwnedPackages = packagesToResolve.filter(pkg => pkg === 'nuxt' || pkg.startsWith('nuxt/') || pkg.startsWith('@nuxt/'))
-  const resolved = [
-    ...await resolveTypePaths(nuxtOwnedPackages, [pkgDir, ...nuxt.options.modulesDir], options),
-    ...await resolveTypePaths(packagesToResolve.filter(pkg => !nuxtOwnedPackages.includes(pkg)), nuxt.options.modulesDir, options),
-  ]
+  const [nuxtOwnedResolved, otherResolved] = await Promise.all([
+    resolveTypePaths(nuxtOwnedPackages, [pkgDir, ...nuxt.options.modulesDir], options),
+    resolveTypePaths(packagesToResolve.filter(pkg => !nuxtOwnedPackages.includes(pkg)), nuxt.options.modulesDir, options),
+  ])
+  const resolved = [...nuxtOwnedResolved, ...otherResolved]
 
   const paths: Record<string, [string]> = {}
   const nightlyResolved = new Set<string>()

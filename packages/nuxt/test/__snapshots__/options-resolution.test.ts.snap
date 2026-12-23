@@ -84,11 +84,52 @@ exports[`options resolution > resolves base URL and assets dir 1`] = `
 }
 `;
 
+exports[`options resolution > resolves compatibility date 1`] = `
+{
+  "changes": {
+    "compatibilityDate.default": "2025-01-01",
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves compatibility dates per platform 1`] = `
+{
+  "changes": {
+    "compatibilityDate.cloudflare": "2025-06-01",
+    "compatibilityDate.default": "2025-01-01",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves compatibility version 4 1`] = `
 {
   "changes": {},
   "diagnostics": [
     "NUXT_B5029",
+  ],
+}
+`;
+
+exports[`options resolution > resolves compiler scan disabled 1`] = `
+{
+  "changes": {
+    "compiler.scan": false,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves component islands deprecated keys 1`] = `
+{
+  "changes": {
+    "experimental.componentIslands": "<removed>",
+    "experimental.componentIslands.remoteIsland": true,
+  },
+  "diagnostics": [
+    "NUXT_B5053",
+    "NUXT_B5053",
   ],
 }
 `;
@@ -109,6 +150,17 @@ exports[`options resolution > resolves component islands local and remote 1`] = 
     "experimental.componentIslands.remoteIsland": true,
   },
   "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves component islands v2 1`] = `
+{
+  "changes": {
+    "experimental.componentIslands": true,
+  },
+  "diagnostics": [
+    "NUXT_B5053",
+  ],
 }
 `;
 
@@ -241,12 +293,12 @@ exports[`options resolution > resolves defaults 1`] = `
 {
   "diagnostics": [],
   "options": {
+    "_dynamicPayloadRouteRuleKeys": [],
     "_installedModules": [],
-    "_majorVersion": 4,
     "_modules": [],
-    "_nitroMajor": 3,
     "_noScriptsPageSources": [],
     "_nuxtConfigFiles": [],
+    "_payloadRouteRuleKeys": [],
     "_prepare": false,
     "_rendererPlugins": [],
     "_requiredModules": {},
@@ -289,7 +341,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "rootAttrs": {
         "id": "__nuxt",
       },
-      "rootId": "__nuxt",
       "rootTag": "div",
       "spaLoaderAttrs": {
         "id": "__nuxt-loader",
@@ -298,7 +349,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "teleportAttrs": {
         "id": "teleports",
       },
-      "teleportId": "teleports",
       "teleportTag": "div",
       "viewTransition": {
         "enabled": false,
@@ -321,6 +371,12 @@ exports[`options resolution > resolves defaults 1`] = `
     "buildDir": "<tmp>/project/.nuxt",
     "buildId": "<uuid>",
     "builder": "@nuxt/vite-builder",
+    "compatibilityDate": {
+      "default": "",
+    },
+    "compiler": {
+      "scan": true,
+    },
     "components": {
       "dirs": [
         {
@@ -330,6 +386,7 @@ exports[`options resolution > resolves defaults 1`] = `
         "~/components",
       ],
     },
+    "csp": false,
     "css": [],
     "debug": false,
     "dev": false,
@@ -347,7 +404,9 @@ exports[`options resolution > resolves defaults 1`] = `
       "url": "http://localhost:3000",
     },
     "devServerHandlers": [],
-    "devtools": {},
+    "devtools": {
+      "enabled": true,
+    },
     "dir": {
       "app": "<tmp>/project/app",
       "assets": "assets",
@@ -404,7 +463,7 @@ exports[`options resolution > resolves defaults 1`] = `
         },
       },
       "deferPrefetchHints": true,
-      "early404": false,
+      "early404": true,
       "emitRouteChunkError": "automatic",
       "enforceModuleCompatibility": false,
       "entryImportMap": true,
@@ -413,7 +472,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "extractSerializablePageMeta": true,
       "granularCachedData": true,
       "headNext": true,
-      "inlineErrorRendering": true,
       "inlineRouteRules": false,
       "layoutChunk": true,
       "lazyHydration": true,
@@ -423,7 +481,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "nitroAutoImports": false,
       "nitroViteEnvironment": true,
       "noVueServer": false,
-      "normalizeComponentNames": true,
       "normalizePageNames": true,
       "parallelBuild": true,
       "parseErrorData": true,
@@ -435,7 +492,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "restoreState": false,
       "runtimeBaseURL": false,
       "scanPageMeta": "after-resolve",
-      "serverAppConfig": true,
       "serverPathFallback": true,
       "sharedPrerenderData": true,
       "spaLoadingTemplateLocation": "body",
@@ -445,7 +501,7 @@ exports[`options resolution > resolves defaults 1`] = `
         "botRegex": /bot\\\\b\\|crawl\\|spider\\|slurp\\|facebookexternalhit\\|google\\\\b\\|bing\\\\b\\|yandex\\\\b\\|baidu\\\\b\\|duckduck/i,
         "enabled": false,
       },
-      "staticRoutes": false,
+      "staticRoutes": true,
       "strictRouteTypes": false,
       "stripNeverHydratedData": false,
       "templateDiagnostics": true,
@@ -495,9 +551,14 @@ exports[`options resolution > resolves defaults 1`] = `
     ],
     "ignorePrefix": "-",
     "imports": {
+      "autoImport": true,
       "dirs": [],
       "global": false,
+      "imports": [],
+      "polyfills": true,
+      "presets": [],
       "scan": true,
+      "transform": {},
     },
     "logLevel": "info",
     "modules": [],
@@ -505,6 +566,9 @@ exports[`options resolution > resolves defaults 1`] = `
       "<tmp>/project/node_modules",
     ],
     "nitro": {
+      "devHandlers": [],
+      "handlers": [],
+      "plugins": [],
       "prerender": {},
       "routeRules": {},
       "runtimeConfig": {
@@ -515,14 +579,16 @@ exports[`options resolution > resolves defaults 1`] = `
           "cdnURL": "",
         },
         "appSecret": "",
-        "nitro": {
-          "envPrefix": "NUXT_",
-        },
         "public": {},
       },
-      "tracingChannel": false,
     },
-    "nitroLegacy": false,
+    "nitroLegacy": {
+      "config": false,
+      "h3": false,
+      "imports": false,
+      "runtimeConfig": false,
+      "specifiers": false,
+    },
     "optimization": {
       "asyncTransforms": {
         "asyncFunctions": [
@@ -636,6 +702,7 @@ exports[`options resolution > resolves defaults 1`] = `
         },
       },
     },
+    "pages": {},
     "plugins": [],
     "postcss": {
       "order": "[Function autoprefixerAndCssnanoLast]",
@@ -674,6 +741,7 @@ exports[`options resolution > resolves defaults 1`] = `
     "spaLoadingTemplate": null,
     "srcDir": "<tmp>/project/app",
     "ssr": true,
+    "telemetry": {},
     "test": false,
     "tracingChannel": false,
     "typesDir": "<tmp>/project/.nuxt",
@@ -697,7 +765,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "typeCheck": false,
     },
     "unhead": {
-      "legacy": false,
       "renderSSRHeadOptions": {
         "omitLineBreaks": true,
       },
@@ -802,12 +869,25 @@ exports[`options resolution > resolves dev 1`] = `
 }
 `;
 
-exports[`options resolution > resolves devtools enabled 1`] = `
+exports[`options resolution > resolves devtools disabled 1`] = `
 {
   "changes": {
-    "devtools": "<removed>",
-    "devtools.enabled": true,
+    "devtools.enabled": false,
   },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves devtools enabled 1`] = `
+{
+  "changes": {},
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves extends and theme 1`] = `
+{
+  "changes": {},
   "diagnostics": [],
 }
 `;
@@ -824,6 +904,23 @@ exports[`options resolution > resolves head with viewport 1`] = `
         "content": "width=500",
         "name": "viewport",
       },
+    ],
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves imports options 1`] = `
+{
+  "changes": {
+    "imports.autoImport": false,
+    "imports.dirs": [
+      "utils/**",
+    ],
+    "imports.scan": false,
+    "imports.transform": "<removed>",
+    "imports.transform.include": [
+      /foo/,
     ],
   },
   "diagnostics": [],
@@ -850,6 +947,15 @@ exports[`options resolution > resolves invalid booleans 1`] = `
 }
 `;
 
+exports[`options resolution > resolves invalid compatibility date 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5041",
+  ],
+}
+`;
+
 exports[`options resolution > resolves invalid css entries 1`] = `
 {
   "changes": {
@@ -861,11 +967,33 @@ exports[`options resolution > resolves invalid css entries 1`] = `
 }
 `;
 
+exports[`options resolution > resolves invalid devtools and telemetry 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5041",
+    "NUXT_B5041",
+  ],
+}
+`;
+
 exports[`options resolution > resolves invalid log level 1`] = `
 {
   "changes": {},
   "diagnostics": [
     "NUXT_B5012",
+  ],
+}
+`;
+
+exports[`options resolution > resolves invalid module options 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5041",
+    "NUXT_B5041",
+    "NUXT_B5041",
+    "NUXT_B5041",
   ],
 }
 `;
@@ -919,7 +1047,11 @@ exports[`options resolution > resolves modules with falsy entries 1`] = `
 exports[`options resolution > resolves nitro legacy enabled 1`] = `
 {
   "changes": {
-    "nitroLegacy": true,
+    "nitroLegacy.config": true,
+    "nitroLegacy.h3": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
   },
   "diagnostics": [],
 }
@@ -928,8 +1060,32 @@ exports[`options resolution > resolves nitro legacy enabled 1`] = `
 exports[`options resolution > resolves nitro legacy object 1`] = `
 {
   "changes": {
-    "nitroLegacy": "<removed>",
-    "nitroLegacy.h3": false,
+    "nitroLegacy.config": true,
+    "nitroLegacy.imports": true,
+    "nitroLegacy.runtimeConfig": true,
+    "nitroLegacy.specifiers": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves nitro vite environment disabled 1`] = `
+{
+  "changes": {},
+  "diagnostics": [
+    "NUXT_B5044",
+  ],
+}
+`;
+
+exports[`options resolution > resolves nitro vite environment disabled in tests 1`] = `
+{
+  "changes": {
+    "buildId": "test",
+    "logLevel": "silent",
+    "nitro.runtimeConfig.app.buildId": "test",
+    "runtimeConfig.app.buildId": "test",
+    "test": true,
   },
   "diagnostics": [],
 }
@@ -990,6 +1146,7 @@ exports[`options resolution > resolves no scripts enabled 1`] = `
 exports[`options resolution > resolves pages as object 1`] = `
 {
   "changes": {
+    "pages": "<removed>",
     "pages.pattern": [
       "**/*.vue",
     ],
@@ -998,10 +1155,34 @@ exports[`options resolution > resolves pages as object 1`] = `
 }
 `;
 
+exports[`options resolution > resolves pages disabled 1`] = `
+{
+  "changes": {
+    "pages": "<removed>",
+    "pages.enabled": false,
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves pages enabled 1`] = `
 {
   "changes": {
-    "pages": true,
+    "pages": "<removed>",
+    "pages.enabled": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves pages pattern as string 1`] = `
+{
+  "changes": {
+    "pages": "<removed>",
+    "pages.enabled": true,
+    "pages.pattern": [
+      "**/*.vue",
+    ],
   },
   "diagnostics": [],
 }
@@ -1048,16 +1229,61 @@ exports[`options resolution > resolves prerender error pages 1`] = `
 }
 `;
 
+exports[`options resolution > resolves prerender lists in both prerender and nitro 1`] = `
+{
+  "changes": {
+    "nitro.prerender": "<removed>",
+    "nitro.prerender.ignore": [
+      "/skip",
+      "/also-skip",
+    ],
+    "nitro.prerender.routes": [
+      "/a",
+      "/b",
+      "/c",
+    ],
+    "prerender": "<removed>",
+    "prerender.ignore": [
+      "/skip",
+      "/also-skip",
+    ],
+    "prerender.routes": [
+      "/a",
+      "/b",
+      "/c",
+    ],
+  },
+  "diagnostics": [
+    "NUXT_B5042",
+    "NUXT_B5042",
+  ],
+}
+`;
+
+exports[`options resolution > resolves root and teleport ids customised 1`] = `
+{
+  "changes": {
+    "app.rootAttrs.class": "root",
+    "app.rootAttrs.id": "app",
+    "app.teleportAttrs.id": "modals",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves root and teleport ids disabled 1`] = `
 {
   "changes": {
-    "app.rootAttrs": {},
-    "app.rootAttrs.id": "<removed>",
-    "app.rootId": false,
-    "app.teleportAttrs": {},
-    "app.teleportAttrs.id": "<removed>",
-    "app.teleportId": false,
+    "app.rootAttrs.id": false,
+    "app.teleportAttrs.id": false,
   },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves root and teleport ids undefined 1`] = `
+{
+  "changes": {},
   "diagnostics": [],
 }
 `;
@@ -1090,11 +1316,13 @@ exports[`options resolution > resolves route rules and prerender 1`] = `
     "nitro.routeRules./a.ssr": false,
     "nitro.routeRules./b.prerender": true,
     "prerender": "<removed>",
+    "prerender.crawlLinks": true,
     "prerender.routes": [
       "/a",
     ],
     "routeRules": "<removed>",
     "routeRules./a.ssr": false,
+    "routeRules./b.prerender": true,
   },
   "diagnostics": [],
 }
@@ -1124,13 +1352,13 @@ exports[`options resolution > resolves runtime config 1`] = `
 {
   "changes": {
     "nitro.runtimeConfig.public": "<removed>",
-    "nitro.runtimeConfig.public.nested.value": "",
+    "nitro.runtimeConfig.public.nested.value": null,
     "nitro.runtimeConfig.public.value": "",
-    "nitro.runtimeConfig.secret": "",
+    "nitro.runtimeConfig.secret": null,
     "runtimeConfig.public": "<removed>",
-    "runtimeConfig.public.nested.value": "",
+    "runtimeConfig.public.nested.value": null,
     "runtimeConfig.public.value": "",
-    "runtimeConfig.secret": "",
+    "runtimeConfig.secret": null,
   },
   "diagnostics": [],
 }
@@ -1201,6 +1429,71 @@ exports[`options resolution > resolves ssr streaming enabled 1`] = `
 }
 `;
 
+exports[`options resolution > resolves structured vue asset urls 1`] = `
+{
+  "changes": {
+    "vue.transformAssetUrls.image": "<removed>",
+    "vue.transformAssetUrls.img": "<removed>",
+    "vue.transformAssetUrls.includeAbsolute": true,
+    "vue.transformAssetUrls.source": "<removed>",
+    "vue.transformAssetUrls.tags.BImg": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.image": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.img": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.source": [
+      "src",
+    ],
+    "vue.transformAssetUrls.tags.use": [
+      "xlink:href",
+      "href",
+    ],
+    "vue.transformAssetUrls.tags.video": [
+      "src",
+      "poster",
+    ],
+    "vue.transformAssetUrls.use": "<removed>",
+    "vue.transformAssetUrls.video": "<removed>",
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry disabled 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.enabled": false,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry enabled 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.enabled": true,
+  },
+  "diagnostics": [],
+}
+`;
+
+exports[`options resolution > resolves telemetry object 1`] = `
+{
+  "changes": {
+    "telemetry": "<removed>",
+    "telemetry.seed": "abc",
+  },
+  "diagnostics": [],
+}
+`;
+
 exports[`options resolution > resolves test 1`] = `
 {
   "changes": {
@@ -1217,11 +1510,6 @@ exports[`options resolution > resolves test 1`] = `
 exports[`options resolution > resolves tracing channel enabled 1`] = `
 {
   "changes": {
-    "nitro.tracingChannel": "<removed>",
-    "nitro.tracingChannel.h3": true,
-    "nitro.tracingChannel.nuxt": true,
-    "nitro.tracingChannel.srvx": true,
-    "nitro.tracingChannel.unstorage": true,
     "tracingChannel": "<removed>",
     "tracingChannel.h3": true,
     "tracingChannel.nuxt": true,
@@ -1235,11 +1523,7 @@ exports[`options resolution > resolves tracing channel enabled 1`] = `
 exports[`options resolution > resolves tracing channel in nitro 1`] = `
 {
   "changes": {
-    "nitro.tracingChannel": "<removed>",
-    "nitro.tracingChannel.h3": false,
-    "nitro.tracingChannel.nuxt": true,
     "nitro.tracingChannel.srvx": false,
-    "nitro.tracingChannel.unstorage": true,
     "tracingChannel": "<removed>",
     "tracingChannel.h3": false,
     "tracingChannel.nuxt": true,

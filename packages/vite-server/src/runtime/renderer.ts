@@ -2,14 +2,17 @@ import { joinURL, withQuery } from 'ufo'
 import { SSR_ERROR_PARAM, appendVary, describeError, encodeSSRError, isExpectedError, isJsonRequest } from 'nuxt/internal/renderer/error'
 import type { DescribedError } from 'nuxt/internal/renderer/error'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
-import { mergeHeaders } from 'nuxt/internal/renderer/headers'
+import { appCspHeaders, mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
+import type { CSPRouteRule } from '@nuxt/schema'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
 
 import { withBaseURL, withoutBaseURL } from './base.ts'
 import { createRequestEvent } from './event.ts'
+import { callServerHandler } from './handlers.ts'
+import type { FindServerHandler } from './handlers.ts'
 
 /** The renderer, as `createNuxtRenderer()` returns it. */
 export interface NuxtRenderer {
@@ -21,12 +24,20 @@ export interface NuxtRenderer {
  * them. Keys a module declares through `RouteRuleConfigExtensions` are carried as well.
  */
 export type MatchRouteRules = (path: string, method?: string) => {
-  ssr?: boolean
-  streaming?: boolean
-  noScripts?: boolean
-  prerender?: boolean
-  redirect?: { to: string, status?: number, base?: string } | false
-  headers?: Record<string, string>
+  'ssr'?: boolean
+  'streaming'?: boolean
+  'noScripts'?: boolean
+  'csp'?: CSPRouteRule
+  '~cspRules'?: Record<string, number>
+  '~cspReadings'?: Array<Record<string, number>>
+  'prerender'?: boolean
+  'redirect'?: { to: string, status?: number, base?: string } | false
+  'headers'?: Record<string, string>
+}
+
+interface ErrorRenderState {
+  /** The rules that select the CSP of the request an error page is rendered for, in place of those of the error route. */
+  '~error-csp-rules'?: Pick<ReturnType<MatchRouteRules>, '~cspRules' | '~cspReadings'>
 }
 
 /**
@@ -47,7 +58,12 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
     runtimeConfig,
     buildAssetsURL,
     publicAssetsURL,
-    getRouteRules: event => ({ ssr: true, ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method) }),
+    getRouteRules: event => ({
+      ssr: true,
+      ...matchRouteRules(withBaseURL(event.url.pathname, baseURL), event.req.method),
+      ...(event.context as { nuxt?: ErrorRenderState }).nuxt?.['~error-csp-rules'],
+    }),
+    matchRouteRules: (path, event) => ({ ssr: true, ...matchRouteRules(withBaseURL(path, baseURL), event.req.method) }),
     hooks: () => hooks,
     createResponse: (body, init) => new Response(body, init),
     createDocumentResponse: (chunks, init) => new Response(encodeDocument(chunks), init),
@@ -80,13 +96,21 @@ export function createRendererOptions (runtimeConfig: NuxtRendererOptions['runti
 const PRERENDER_HINTS_HEADER = 'x-nuxt-prerender'
 
 /**
- * A web-standard handler over the renderer: it renders the request, and renders the app's
- * error page for a request the render refused. In development it also serves the live
- * error channel and publishes what it failed on to it. `context` seeds the context of the
- * request event, whose URL the renderer reads relative to `baseURL`. A request outside
- * `baseURL` is redirected under it.
+ * A web-standard handler over the renderer: it responds with the server handler a request
+ * matches in `findServerHandler`, renders any other request, and renders the app's error page
+ * for a request either one refused. In development it also serves the live error channel and
+ * publishes what it failed on to it. `context` seeds the context of the request event, whose
+ * URL the renderer reads relative to `baseURL`. A request outside `baseURL` is redirected
+ * under it.
  */
-export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/'): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: MatchRouteRules, baseURL = '/', findServerHandler?: FindServerHandler): (request: Request, context?: Record<string, unknown>) => Promise<Response> {
+  const devCss = import.meta.dev
+    ? import('./dev-css.ts').then((module) => {
+        module.connectDevClientCss()
+        return module
+      })
+    : undefined
+
   return async function fetch (request: Request, context?: Record<string, unknown>): Promise<Response> {
     if (import.meta.dev) {
       const devErrors = await import('./dev-error.ts')
@@ -97,6 +121,15 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     }
     request.signal.throwIfAborted()
     const event = createRequestEvent(request, context)
+    if (devCss) {
+      const existing = (event.context as { nuxt?: Record<string, unknown> }).nuxt
+      if (!existing?.['~getDevClientCss']) {
+        ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = {
+          ...existing,
+          '~getDevClientCss': (await devCss).getDevClientCss,
+        }
+      }
+    }
     const url = withoutBaseURL(event.url, baseURL)
     if (!url) {
       return new Response(null, { status: 302, headers: { location: withBaseURL(event.url.pathname, baseURL) + event.url.search } })
@@ -105,8 +138,13 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
     if (rules.redirect) {
       return redirectResponse(event, rules.redirect, rules.headers)
     }
-    event.url = url
     try {
+      const handled = findServerHandler && await callServerHandler(findServerHandler, event, url.pathname, rules)
+      if (handled) {
+        return handled
+      }
+      request.signal.throwIfAborted()
+      event.url = url
       const response = await renderer.fetch(event)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
@@ -115,7 +153,7 @@ export function createFetchHandler (renderer: NuxtRenderer, matchRouteRules: Mat
       return response
     } catch (error) {
       request.signal.throwIfAborted()
-      const response = await renderError(renderer, request, error, event, context)
+      const response = await renderError(renderer, request, error, event, rules, context)
       applyHeaders(response, rules.headers)
       if (import.meta.prerender) {
         applyPrerenderHints(event, response)
@@ -147,7 +185,6 @@ function redirectResponse (event: ReturnType<typeof createRequestEvent>, redirec
   return response
 }
 
-const VARIABLE_WIDTH_RE = /\*\*|:\w+[?*+]/
 const LEADING_SEPARATORS_RE = /^(?:[/\\]|%(?:25)*(?:2f|5c))+/i
 const QUERY_UNSAFE_RE = /[#&+;=?]/g
 
@@ -173,9 +210,6 @@ function resolveRedirectTarget (to: string, tail: string): string {
  */
 function redirectTail (path: string, base: string | undefined): string {
   if (!base) { return path }
-  if (VARIABLE_WIDTH_RE.test(base)) {
-    return path.startsWith(base) ? path.slice(base.length) : path
-  }
   return base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), path)
 }
 
@@ -205,7 +239,7 @@ function applyPrerenderHints (event: ReturnType<typeof createRequestEvent>, resp
   response.headers.append(PRERENDER_HINTS_HEADER, paths.map(path => encodeURIComponent(path)).join(', '))
 }
 
-async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, context?: Record<string, unknown>): Promise<Response> {
+async function renderError (renderer: NuxtRenderer, request: Request, error: unknown, event: ReturnType<typeof createRequestEvent>, rules: ReturnType<MatchRouteRules>, context?: Record<string, unknown>): Promise<Response> {
   const described = describeError(error)
   const { status, statusText, message } = described
   const url = new URL(request.url)
@@ -225,42 +259,55 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
     return new Response(JSON.stringify(body), { status, statusText, headers: errorResponseHeaders(event, described, 'application/json;charset=utf-8') })
   }
 
-  const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
-    [SSR_ERROR_PARAM]: encodeSSRError({
-      status,
-      statusText,
-      message,
-      fatal: false,
-      url: request.url,
-      data: described.data,
-      ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
-    }),
-  }), { headers: request.headers }), context)
-  // while prerendering the two renders share one state, so routes the error page asks
-  // for are reported alongside those the failed render collected before it threw
-  const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
-  state['~rendering-error'] = true
-  if (devErrors) {
-    const cause = devErrors.errorCause(error)
-    if (cause !== undefined) {
-      state['~error-cause'] = cause
-    }
-  }
-  ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  if (import.meta.prerender) {
-    ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
-  }
+  const isRenderingError = !!(event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~rendering-error']
 
-  const rendered = await renderer.fetch(errorEvent).catch(() => null)
-  if (rendered) {
-    const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
-    if (report && !import.meta.test) {
-      const html = await rendered.text()
-      // the overlay is a development aid; never let it replace the real error
-      const body = await report.overlay(html).catch(() => html)
-      return new Response(body, { status, statusText, headers: responseHeaders })
+  if (!isRenderingError) {
+    const errorEvent = createRequestEvent(new Request(withQuery(new URL('/__nuxt_error', url).href, {
+      [SSR_ERROR_PARAM]: encodeSSRError({
+        status,
+        statusText,
+        message,
+        fatal: false,
+        url: request.url,
+        data: described.data,
+        ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
+      }),
+    }), { headers: request.headers }), context)
+    // while prerendering the two renders share one state, so routes the error page asks
+    // for are reported alongside those the failed render collected before it threw
+    const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}
+    state['~rendering-error'] = true
+    state['~error-csp-rules'] = { '~cspRules': rules['~cspRules'], '~cspReadings': rules['~cspReadings'] } satisfies ErrorRenderState['~error-csp-rules']
+    if (rules.ssr === false) {
+      state.noSSR = true
     }
-    return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    const getDevClientCss = (context as { nuxt?: Record<string, unknown> } | undefined)?.nuxt?.['~getDevClientCss']
+      ?? (event.context as { nuxt?: Record<string, unknown> }).nuxt?.['~getDevClientCss']
+    if (getDevClientCss) {
+      state['~getDevClientCss'] = getDevClientCss
+    }
+    if (devErrors) {
+      const cause = devErrors.errorCause(error)
+      if (cause !== undefined) {
+        state['~error-cause'] = cause
+      }
+    }
+    ;(errorEvent.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    if (import.meta.prerender) {
+      ;(event.context as { nuxt?: Record<string, unknown> }).nuxt = state
+    }
+
+    const rendered = await renderer.fetch(errorEvent).catch(() => null)
+    if (rendered) {
+      const responseHeaders = errorResponseHeaders(event, described, 'text/html;charset=utf-8', rendered.headers)
+      if (report && !import.meta.test) {
+        const html = await rendered.text()
+        // the overlay is a development aid; never let it replace the real error
+        const body = await report.overlay(html).catch(() => html)
+        return new Response(body, { status, statusText, headers: responseHeaders })
+      }
+      return new Response(rendered.body, { status, statusText, headers: responseHeaders })
+    }
   }
 
   if (report) {
@@ -277,6 +324,9 @@ function errorResponseHeaders (event: ReturnType<typeof createRequestEvent>, des
   const headers = new Headers(event.res.headers)
   if (page) {
     mergeHeaders(headers, page)
+    for (const [name, value] of appCspHeaders(name => event.res.headers.get(name), event.context)) {
+      headers.set(name, value)
+    }
   }
   mergeHeaders(headers, described.headers)
   headers.set('content-type', contentType)

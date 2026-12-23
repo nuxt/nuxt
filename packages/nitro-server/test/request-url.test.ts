@@ -5,7 +5,7 @@ import type { RendererEvent } from 'nuxt/internal/renderer/runtime'
 
 import * as nuxt4 from '../src/runtime/host/nuxt4.ts'
 import { withoutBaseURL } from '../src/runtime/utils/base.ts'
-import { decorateLegacyEvent } from '../src/runtime/compat/decorate.ts'
+import { decorateLegacyEvent } from '../../nitro-compat/src/runtime/decorate.ts'
 
 vi.mock('nitro/runtime-config', () => ({ useRuntimeConfig: () => ({ app: { baseURL: '/foo/' } }) }))
 vi.mock('#internal/nuxt/host', () => vi.importActual('../src/runtime/host/nuxt4.ts'))

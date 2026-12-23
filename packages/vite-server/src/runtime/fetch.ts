@@ -2,14 +2,23 @@ export const fetch: typeof globalThis.fetch = (...args) => globalThis.fetch(...a
 
 type AppFetch = (request: Request, context?: Record<string, unknown>) => Promise<Response>
 
+/** The request an in-process fetch comes from, and the context to give the request it dispatches. */
+type InProcessParent = { req: Request, context?: Record<string, unknown> }
+
+function isInProcessParent (context: unknown): context is InProcessParent {
+  return (context as InProcessParent | undefined)?.req instanceof Request
+}
+
 /**
- * A `fetch` that sends a request for a path (`/...`) to the app handler in-process, with
- * `context` as the context of its request event, and any other request to the platform.
+ * A `fetch` that sends a request for a path (`/...`) to the app handler in-process, and any other
+ * request to the platform. `parent` is the request it comes from, or the context to seed its event
+ * with.
  */
 export function createAppFetch (loadFetch: () => Promise<AppFetch>) {
-  return (resource: RequestInfo | URL, init?: RequestInit, context?: Record<string, unknown>): Promise<Response> => {
+  return (resource: RequestInfo | URL, init?: RequestInit, parent?: Record<string, unknown> | InProcessParent): Promise<Response> => {
     if (typeof resource === 'string' && resource[0] === '/') {
       const signal = init?.signal
+      const context = isInProcessParent(parent) ? parent.context : parent
       return new Promise<Response>((resolve, reject) => {
         const abort = () => reject(signal?.reason)
         if (signal?.aborted) {

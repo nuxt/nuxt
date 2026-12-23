@@ -5,7 +5,7 @@ import { dirname, join } from 'pathe'
 import { describe, expect, it } from 'vitest'
 import { $fetch } from '@nuxt/test-utils/e2e'
 
-import { isBuilt, runsOncePerBuildInMatrix } from './matrix'
+import { runsOncePerBuildInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
 const fixtureURL = new URL('./fixtures/duplicate-vue/', import.meta.url)
@@ -55,7 +55,7 @@ function installPackageWithHoistedVue (rootDir: string) {
   }
 }
 
-const runs = runsOncePerBuildInMatrix && isBuilt
+const runs = runsOncePerBuildInMatrix
 
 if (runs) {
   installPackageWithHoistedVue(fileURLToPath(fixtureURL))

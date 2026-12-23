@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { glob } from 'tinyglobby'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 // Build-time (NUXT_B) catalogs.
 import { buildDiagnostics, bundlerDiagnostics, componentDiagnostics, configDiagnostics, headDiagnostics, pageDiagnostics, pluginDiagnostics } from '@nuxt/kit/internal'
@@ -19,11 +19,23 @@ import { stateDiagnostics } from '../src/app/diagnostics/state.ts'
 import { agentToolDiagnostics } from '../src/app/diagnostics/agent-tools.ts'
 import { serverDiagnostics } from '../../nitro-server/src/runtime/diagnostics.ts'
 import { nitroBuildDiagnostics } from '../../nitro-server/src/diagnostics.ts'
-import { prerenderDiagnostics, rendererDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
+import { nitroCompatServerDiagnostics } from '../../nitro-compat/src/runtime/diagnostics.ts'
+import { nitroCompatBuildDiagnostics } from '../../nitro-compat/src/diagnostics.ts'
+import { prerenderDiagnostics, rendererDiagnostics, streamingDevDiagnostics } from '../src/runtime/server/renderer/diagnostics.ts'
 import { runtimeConfigDiagnostics } from '../src/runtime/server/runtime-config/diagnostics.ts'
 
 // `nuxt/config` continues kit's B5xxx configuration range, so it has to be swept too.
 import { optionsDiagnostics } from '../src/config/diagnostics.ts'
+
+// hoisted above the imports: `import.meta.dev` gates entries out of production builds, so without
+// this the catalogs load without their development-only entries and the sweeps below go blind
+vi.hoisted(() => {
+  vi.stubGlobal('__TEST_DEV__', true)
+})
+
+afterAll(() => {
+  vi.unstubAllGlobals()
+})
 
 const catalogs = {
   buildDiagnostics,
@@ -44,7 +56,10 @@ const catalogs = {
   agentToolDiagnostics,
   serverDiagnostics,
   nitroBuildDiagnostics,
+  nitroCompatServerDiagnostics,
+  nitroCompatBuildDiagnostics,
   rendererDiagnostics,
+  streamingDevDiagnostics,
   runtimeConfigDiagnostics,
   prerenderDiagnostics,
   optionsDiagnostics,
@@ -53,6 +68,12 @@ const catalogs = {
 const packagesDir = fileURLToPath(new URL('../..', import.meta.url))
 
 describe('diagnostics catalog', () => {
+  it('loads the development-only entries the sweeps have to see', () => {
+    // without the `__TEST_DEV__` flag above these come back empty or short, and the sweeps below go quiet
+    expect(Object.keys(appDiagnostics).length).toBeGreaterThan(0)
+    expect(Object.keys(streamingDevDiagnostics)).toContain('NUXT_E8020')
+  })
+
   it('has no duplicate codes across every catalog', () => {
     // Codes live in separate defineDiagnostics() calls, so nothing but this
     // global sweep can catch two diagnostics sharing a code.

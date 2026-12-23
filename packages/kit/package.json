@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/kit",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -28,8 +28,7 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "consola": "catalog:build",
@@ -104,7 +103,6 @@
     "radix3": "1.1.2",
     "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
-    "untyped": "catalog:build",
     "vite": "catalog:vite",
     "vitest": "catalog:dev"
   },
@@ -121,7 +119,6 @@
   },
   "inlinedDependencies": {
     "c12": "4.0.0-rc.4",
-    "pkg-types": "2.4.0",
-    "untyped": "2.0.0"
+    "pkg-types": "2.4.0"
   }
 }

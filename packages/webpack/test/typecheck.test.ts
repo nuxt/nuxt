@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'pathe'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 
 import '../src/impl.ts'
 import { clientPlugins } from '../src/configs/client.ts'
@@ -111,7 +112,7 @@ describe('resolveTypeCheckTsConfig', () => {
   it('fails a production build when no tsconfig can be found', async () => {
     const rootDir = project([])
 
-    await expect(resolveTypeCheckTsConfig(createContext(rootDir, { dev: false }).nuxt)).rejects.toMatchObject({ code: 'NUXT_B7041' })
+    await withDiagnosticsAsync(() => expect(resolveTypeCheckTsConfig(createContext(rootDir, { dev: false }).nuxt)).rejects.toMatchObject({ code: 'NUXT_B7041' }), 'NUXT_B7041')
   })
 
   it('skips type checking when typescript is missing', async () => {
@@ -127,7 +128,7 @@ describe('resolveTypeCheckTsConfig', () => {
   it('fails a production build when typescript is missing', async () => {
     missingPackages = ['typescript']
 
-    await expect(resolveTypeCheckTsConfig(createContext(project(['tsconfig.json']), { dev: false }).nuxt)).rejects.toMatchObject({ code: 'NUXT_B7040' })
+    await withDiagnosticsAsync(() => expect(resolveTypeCheckTsConfig(createContext(project(['tsconfig.json']), { dev: false }).nuxt)).rejects.toMatchObject({ code: 'NUXT_B7040' }), 'NUXT_B7040')
   })
 })
 

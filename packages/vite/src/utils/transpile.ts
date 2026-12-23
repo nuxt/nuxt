@@ -1,6 +1,7 @@
 import { useNuxt } from '@nuxt/kit'
 import escapeRegExp from 'escape-string-regexp'
-import { normalize } from 'pathe'
+import { isAbsolute, normalize } from 'pathe'
+import { withoutTrailingSlash } from 'ufo'
 
 interface Envs {
   isDev: boolean
@@ -22,7 +23,23 @@ function resolveTranspile (envs: Envs): Array<string | RegExp> {
 }
 
 export function getTranspilePatterns (envs: Envs): RegExp[] {
-  return resolveTranspile(envs).map(pattern => typeof pattern === 'string' ? new RegExp(escapeRegExp(pattern)) : pattern)
+  return resolveTranspile(envs).map(pattern => typeof pattern === 'string' ? toTranspilePattern(pattern) : pattern)
+}
+
+/**
+ * An absolute directory, like the root of a local or linked module, matches its own
+ * files but not the dependencies installed beneath it.
+ */
+function toTranspilePattern (pattern: string): RegExp {
+  if (!isAbsolute(pattern)) {
+    return new RegExp(escapeRegExp(pattern))
+  }
+  const filePrefix = pattern.startsWith('/') ? '(?:file:\\/\\/)?' : '(?:file:\\/\\/\\/)?'
+  if (pattern === '/') {
+    return new RegExp(`^${filePrefix}(?=[\\\\/])(?![^?#]*[\\\\/]node_modules[\\\\/])`)
+  }
+  const dir = escapeRegExp(withoutTrailingSlash(pattern)).replace(/\//g, '[\\\\/]')
+  return new RegExp(`^${filePrefix}${dir}(?=[\\\\/?#]|$)(?![^?#]*[\\\\/]node_modules[\\\\/])`)
 }
 
 /** The string patterns of `build.transpile`, for `optimizeDeps.exclude`. */

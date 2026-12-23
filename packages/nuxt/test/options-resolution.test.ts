@@ -12,7 +12,12 @@ const rootDirWithoutApp = join(tmp, 'project-without-app')
 mkdirSync(join(rootDir, 'app'), { recursive: true })
 mkdirSync(rootDirWithoutApp, { recursive: true })
 
-afterAll(() => rmSync(tmp, { recursive: true, force: true }))
+vi.stubEnv('NUXT_TELEMETRY_DISABLED', '')
+
+afterAll(() => {
+  vi.unstubAllEnvs()
+  rmSync(tmp, { recursive: true, force: true })
+})
 
 function resolveOptions (config: NuxtConfig) {
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -95,7 +100,21 @@ const cases: Record<string, NuxtConfig> = {
   'components as object': { components: { global: true } },
   'pages enabled': { pages: true },
   'pages as object': { pages: { pattern: ['**/*.vue'] } },
+  'pages disabled': { pages: false },
+  'pages pattern as string': { pages: { enabled: true, pattern: '**/*.vue' } },
+  'imports options': { imports: { autoImport: false, scan: false, dirs: ['utils/**'], transform: { include: [/foo/] } } },
+  'compiler scan disabled': { compiler: { scan: false } },
+  'invalid module options': { imports: { global: 'yes' as never, dirs: 'utils' as never }, pages: { pattern: 1 as never }, compiler: { scan: 0 as never } },
   'devtools enabled': { devtools: { enabled: true } },
+  'devtools disabled': { devtools: false },
+  'telemetry enabled': { telemetry: true },
+  'telemetry disabled': { telemetry: false },
+  'telemetry object': { telemetry: { seed: 'abc' } },
+  'invalid devtools and telemetry': { devtools: 'yes' as never, telemetry: { enabled: 'no' } },
+  'compatibility date': { compatibilityDate: '2025-01-01' },
+  'compatibility dates per platform': { compatibilityDate: { default: '2025-01-01', cloudflare: '2025-06-01' } },
+  'invalid compatibility date': { compatibilityDate: 20250101 as never },
+  'extends and theme': { extends: ['../base'], theme: '../theme' },
   'sourcemap enabled': { sourcemap: true },
   'sourcemap disabled': { sourcemap: false },
   'sourcemap object': { sourcemap: { client: 'hidden' } },
@@ -105,7 +124,9 @@ const cases: Record<string, NuxtConfig> = {
   'spaLoadingTemplate path': { spaLoadingTemplate: 'loading.html' },
   'spaLoadingTemplate enabled': { spaLoadingTemplate: true },
   'head with viewport': { app: { head: { meta: [{ name: 'viewport', content: 'width=500' }], charset: 'latin1' } } },
-  'root and teleport ids disabled': { app: { rootId: false as never, teleportId: false } },
+  'root and teleport ids disabled': { app: { rootAttrs: { id: false }, teleportAttrs: { id: false } } },
+  'root and teleport ids undefined': { app: { rootAttrs: { id: undefined }, teleportAttrs: { id: undefined } } },
+  'root and teleport ids customised': { app: { rootAttrs: { id: 'app', class: 'root' }, teleportAttrs: { id: 'modals' } } },
   'view transitions in app': { app: { viewTransition: true } },
   'view transitions in experimental': { experimental: { viewTransition: { enabled: 'always', types: ['slide'] } } },
   'base URL and assets dir': { app: { baseURL: '/base/', buildAssetsDir: 'assets', cdnURL: 'https://cdn.example.com' } },
@@ -115,9 +136,13 @@ const cases: Record<string, NuxtConfig> = {
   'route chunk error legacy reload': { experimental: { emitRouteChunkError: 'reload' as never } },
   'component islands local': { experimental: { componentIslands: 'local' } },
   'component islands local and remote': { experimental: { componentIslands: 'local+remote' } },
+  'component islands v2': { experimental: { componentIslands: 'v2' } },
+  'component islands deprecated keys': { experimental: { componentIslands: { version: 'v2', selectiveClient: 'deep', remoteIsland: true } } },
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
+  'nitro vite environment disabled': { experimental: { nitroViteEnvironment: false } },
+  'nitro vite environment disabled in tests': { test: true, experimental: { nitroViteEnvironment: false } },
   'prerender error pages': { experimental: { prerenderErrorPages: [404, 200, 500] } },
   'postcss order preset': { postcss: { order: 'cssnanoLast' } },
   'typescript hoist disabled': { typescript: { hoist: false as never, builder: 'vite' } },
@@ -129,8 +154,10 @@ const cases: Record<string, NuxtConfig> = {
   'aliases, ignore, extensions and watch': { alias: { '#custom': '/custom' }, ignore: ['**/*.foo'], ignorePrefix: '_', extensions: ['.md'], watch: ['a', /b/] },
   'allowed hosts': { devServer: { host: 'example.com', allowedHosts: ['a.example.com'] }, vite: { server: { allowedHosts: ['b.example.com'] } } },
   'route rules and prerender': { routeRules: { '/a': { ssr: false } }, prerender: { routes: ['/a'] } as never, nitro: { routeRules: { '/b': { prerender: true } }, prerender: { crawlLinks: true } } },
+  'prerender lists in both prerender and nitro': { prerender: { routes: ['/a', '/b'], ignore: ['/skip'] }, nitro: { prerender: { routes: ['/b', '/c'], ignore: ['/also-skip'] } } },
   'runtime config': { runtimeConfig: { secret: null as never, public: { value: undefined as never, nested: { value: null as never } } } },
   'vue options': { vue: { compilerOptions: { comments: true }, propsDestructure: false, transformAssetUrls: { img: ['data-src'] } } },
+  'structured vue asset urls': { vue: { transformAssetUrls: { includeAbsolute: true, tags: { BImg: ['src'] } } as never } },
   'vite overrides': { vite: { root: '/custom-root', mode: 'staging', define: { FOO: '1' }, optimizeDeps: { exclude: ['x'] }, build: { assetsDir: 'static' } } },
   'webpack overrides': { builder: 'webpack', webpack: { analyze: false, cssSourceMap: true, optimizeCSS: false, loaders: { scss: {} } } },
   'compatibility version 4': { future: { compatibilityVersion: 4 as never } },
@@ -156,5 +183,9 @@ describe('options resolution', async () => {
   it.each(Object.entries(cases))('resolves %s', async (_name, config) => {
     const { options, diagnostics } = await resolveOptions(config)
     expect({ changes: diff(baseline.options, options), diagnostics }).toMatchSnapshot()
+  })
+
+  it.each(['v1', { version: 'v1', selectiveClient: true }])('throws for legacy component islands (%o)', (componentIslands) => {
+    expect(() => resolveOptions({ experimental: { componentIslands: componentIslands as never } })).toThrow(expect.objectContaining({ code: 'NUXT_B5052' }))
   })
 })

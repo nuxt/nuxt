@@ -1,6 +1,7 @@
 import { describe, expectTypeOf, it } from 'vitest'
+import type { CompatibilityDates } from 'compatx'
 
-import type { ComponentsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtModule, NuxtOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
+import type { ComponentsOptions, ImportsOptions, NuxtBuilder, NuxtConfig, NuxtDebugOptions, NuxtImport, NuxtModule, NuxtOptions, ResolvedNitroLegacyOptions, TracingChannelOptions, ViewTransitionOptions } from '../src/index.ts'
 
 describe('nuxt.config input', () => {
   it('accepts shorthand values', () => {
@@ -10,6 +11,7 @@ describe('nuxt.config input', () => {
     expectTypeOf<{ sourcemap: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ debug: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ builder: 'webpack' }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ builder: 'my-custom-builder' }>().toExtend<NuxtConfig>()
     expectTypeOf<{ modules: [false, null, undefined] }>().toExtend<NuxtConfig>()
     expectTypeOf<{ app: { viewTransition: true } }>().toExtend<NuxtConfig>()
     expectTypeOf<{ build: { analyze: true } }>().toExtend<NuxtConfig>()
@@ -19,6 +21,15 @@ describe('nuxt.config input', () => {
     expectTypeOf<{ tracingChannel: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ nitroLegacy: true }>().toExtend<NuxtConfig>()
     expectTypeOf<{ nitroLegacy: { h3: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ unhead: { legacy: true } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ pages: true }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ pages: { pattern: '**/*.vue' } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ imports: { autoImport: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ compiler: { scan: false } }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ telemetry: true }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ devtools: false }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ compatibilityDate: '2025-01-01' }>().toExtend<NuxtConfig>()
+    expectTypeOf<{ extends: ['../base'], theme: '../theme' }>().toExtend<NuxtConfig>()
   })
 })
 
@@ -27,7 +38,7 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['components']>().toEqualTypeOf<ComponentsOptions>()
     expectTypeOf<NuxtOptions['sourcemap']>().toEqualTypeOf<{ server: boolean | 'hidden' | 'nosource', client: boolean | 'hidden' | 'nosource' }>()
     expectTypeOf<NuxtOptions['debug']>().toEqualTypeOf<NuxtDebugOptions | false>()
-    expectTypeOf<NuxtOptions['builder']>().toEqualTypeOf<'@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rsbuild-builder' | '@nuxt/rspack-builder' | NuxtBuilder>()
+    expectTypeOf<NuxtOptions['builder']>().toEqualTypeOf<'@nuxt/vite-builder' | '@nuxt/webpack-builder' | '@nuxt/rsbuild-builder' | '@nuxt/rspack-builder' | (string & {}) | NuxtBuilder>()
     expectTypeOf<NuxtOptions['modules']>().toEqualTypeOf<Array<NuxtModule<any> | string | [NuxtModule | string, Record<string, any>]>>()
     expectTypeOf<NuxtOptions['spaLoadingTemplate']>().toEqualTypeOf<string | boolean | null>()
     expectTypeOf<NuxtOptions['app']['viewTransition']>().toEqualTypeOf<ViewTransitionOptions>()
@@ -37,7 +48,30 @@ describe('resolved options', () => {
     expectTypeOf<NuxtOptions['experimental']['payloadExtraction']>().toEqualTypeOf<boolean | 'client'>()
     expectTypeOf<NuxtOptions['experimental']['ssrStreaming']>().toEqualTypeOf<{ enabled: boolean, botRegex: RegExp }>()
     expectTypeOf<NuxtOptions['tracingChannel']>().toEqualTypeOf<false | TracingChannelOptions>()
+    expectTypeOf<NuxtOptions['nitroLegacy']>().toEqualTypeOf<ResolvedNitroLegacyOptions>()
     expectTypeOf<NuxtOptions['routeRules']>().not.toBeNullable()
+    expectTypeOf<NuxtOptions['unhead']>().not.toHaveProperty('legacy')
+    expectTypeOf<NuxtOptions['unhead']>().toHaveProperty('renderSSRHeadOptions')
+    expectTypeOf<NuxtOptions['pages']>().toEqualTypeOf<{ enabled?: boolean, pattern?: string[] }>()
+    expectTypeOf<NuxtOptions['compiler']['scan']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']>().toExtend<ImportsOptions>()
+    expectTypeOf<NuxtOptions['imports']['autoImport']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['scan']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['global']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['polyfills']>().toEqualTypeOf<boolean>()
+    expectTypeOf<NuxtOptions['imports']['dirs']>().toEqualTypeOf<string[]>()
+    expectTypeOf<NuxtOptions['imports']['imports']>().toEqualTypeOf<NuxtImport[]>()
+    expectTypeOf<NuxtOptions['imports']['presets']>().toEqualTypeOf<Exclude<ImportsOptions['presets'], undefined>>()
+    expectTypeOf<NuxtOptions['imports']['transform']>().toEqualTypeOf<{ exclude?: RegExp[], include?: RegExp[] }>()
+    expectTypeOf<NuxtOptions['imports']['virtualImports']>().toEqualTypeOf<string[] | undefined>()
+    expectTypeOf<NuxtOptions['telemetry']>().toEqualTypeOf<{ enabled?: boolean, [key: string]: any }>()
+    expectTypeOf<NuxtOptions['devtools']>().toEqualTypeOf<{ enabled: boolean, [key: string]: any }>()
+    expectTypeOf<NuxtOptions['compatibilityDate']>().toEqualTypeOf<CompatibilityDates>()
+  })
+
+  it('do not include the layer sources', () => {
+    expectTypeOf<NuxtOptions>().not.toHaveProperty('extends')
+    expectTypeOf<NuxtOptions>().not.toHaveProperty('theme')
   })
 
   it('keep the properties that resolve to the same type', () => {

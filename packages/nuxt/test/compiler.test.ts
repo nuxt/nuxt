@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { withDiagnostics } from '../../../test/capture-console.ts'
 import { defineKeyedFunctionFactory } from '../src/compiler/runtime'
 import { findSFCScriptBlocks, parseStaticExportIdentifiers, parseStaticFunctionCall } from '../src/core/utils/parse-utils.ts'
 import type { FunctionCallMetadata } from '../src/core/utils/parse-utils.ts'
@@ -23,7 +24,9 @@ describe('defineKeyedFunctionFactory', () => {
       factory: fn,
     })
 
-    expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: https://nuxt.com/docs/5.x/errors/e1007]`)
+    withDiagnostics(() => {
+      expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: https://nuxt.com/docs/5.x/errors/e1007]`)
+    }, 'NUXT_E1007')
   })
 
   it('should expose the factory function on a non-enumerable `__nuxt_factory` property', () => {

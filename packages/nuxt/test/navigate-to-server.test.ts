@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { withDiagnostics } from '../../../test/capture-console.ts'
+
 const nuxtApp = {
   ssrContext: {} as Record<string, unknown>,
   callHook: () => Promise.resolve(),
@@ -39,12 +41,22 @@ describe('navigateTo on the server', () => {
     (url, external) => {
       vi.stubGlobal('__TEST_SERVER__', true)
 
-      expect(() => navigateTo(url, { external, open: { target: '_blank' } })).toThrow(
-        expect.objectContaining({ code: 'NUXT_E2002' }),
-      )
-      expect(nuxtApp.ssrContext['~renderResponse']).toBeUndefined()
+      withDiagnostics(() => {
+        expect(() => navigateTo(url, { external, open: { target: '_blank' } })).toThrow(
+          expect.objectContaining({ code: 'NUXT_E2002' }),
+        )
+        expect(nuxtApp.ssrContext['~renderResponse']).toBeUndefined()
+      }, 'NUXT_E2002')
     },
   )
+
+  it('requires `external` to open an external URL', () => {
+    vi.stubGlobal('__TEST_SERVER__', true)
+    withDiagnostics(() => {
+      expect(() => navigateTo('https://example.com', { open: { target: '_blank' } })).toThrow(expect.objectContaining({ code: 'NUXT_E2001' }))
+      expect(nuxtApp.ssrContext['~renderResponse']).toBeUndefined()
+    }, 'NUXT_E2001')
+  })
 
   it('redirects without the `open` option', async () => {
     vi.stubGlobal('__TEST_SERVER__', true)

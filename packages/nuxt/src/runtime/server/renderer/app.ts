@@ -1,8 +1,9 @@
-import { createHead, prepareHeadInput } from '@unhead/vue/server'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import { createHead } from '@unhead/vue/server'
+import { prepareHeadInput } from 'unhead/server'
+import type { CreateServerHeadOptions } from 'unhead/types'
 import { createStreamableHead } from '@unhead/vue/stream/server'
 import type { NuxtPayload, NuxtSSRContext } from '#app/types'
-import { NUXT_NO_SSR, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SSR_STREAMING, appHead, unheadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_NO_SSR, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SOURCE_DATE_EPOCH, NUXT_SSR_STREAMING, appHead, unheadOptions } from 'nuxt/internal/renderer-config'
 import { appEvent, getRequestState } from './runtime'
 import type { NuxtRendererOptions, NuxtRequestState, RendererEvent } from './runtime'
 import { urlHash } from './url'
@@ -20,10 +21,10 @@ function createServerHead (withAppHead: boolean): NuxtSSRContext['head'] {
     ? appHeadOptions ||= { ...unheadOptions, init: [...unheadOptions.init || [], prepareHeadInput(appHead)] }
     : unheadOptions
   if (!NUXT_SSR_STREAMING) {
-    return createHead(options) as NuxtSSRContext['head']
+    return createHead(options)
   }
   const { head } = createStreamableHead({ ...options, writesBodyTags: true })
-  return head as NuxtSSRContext['head']
+  return head
 }
 
 export function createSSRContext (options: NuxtRendererOptions, event: RendererEvent, withAppHead = false): NuxtSSRContext {
@@ -47,7 +48,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
     if (sharedDataCache) {
       ssrContext['~sharedPrerenderCache'] = sharedDataCache
     }
-    ssrContext.payload.prerenderedAt = Date.now()
+    ssrContext.payload.prerenderedAt = NUXT_SOURCE_DATE_EPOCH ?? Date.now()
   }
 
   return ssrContext
@@ -55,7 +56,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
 
 export function setSSRError (ssrContext: NuxtSSRContext, error: NuxtPayload['error'] & { url: string }): void {
   ssrContext.error = true
-  ssrContext.payload = { error }
+  ssrContext.payload.error = error
   const url = new URL(error.url)
   ssrContext.url = url.pathname + url.search + url.hash
 }

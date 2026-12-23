@@ -1,7 +1,8 @@
-import type { NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
+import type { CSPRouteRule, NuxtRequestEvent, RequestEvent } from '@nuxt/schema'
 import type { DevErrorObserveOptions, DevErrorReport } from '../dev-error'
-import type { NuxtSSRContext } from '#app/types'
+import type { NuxtIslandRequestInput, NuxtIslandResponse, NuxtSSRContext } from '#app/types'
 import type { NuxtServerRendererHooks, ServerHookable } from '../../../server/hooks'
+import type { PrerenderCspHeaders } from '../../../server/csp'
 
 /**
  * The request event the renderer reads. A server runtime whose own event has another
@@ -35,10 +36,21 @@ export interface RendererRouteRules {
   ssr?: boolean
   streaming?: boolean
   noScripts?: boolean
+  csp?: CSPRouteRule
+  /** Internal CSP route-rule markers mapping stable rule IDs to positive specificity ranks. */
+  ['~cspRules']?: Record<string, number>
+  /** The `~cspRules` of each reading of the request path, when the readings match different CSP rules. */
+  ['~cspReadings']?: Array<Record<string, number>>
   prerender?: boolean
   redirect?: unknown
   isr?: number | boolean | object
-  cache?: false | { maxAge?: number }
+  cache?: false | {
+    maxAge?: number
+    varies?: readonly string[]
+    allowCookies?: readonly string[]
+    allowAuthorization?: boolean
+    sendCacheControl?: boolean
+  }
 }
 
 /** Hooks the renderer calls while rendering a route. */
@@ -61,6 +73,11 @@ export interface NuxtRendererOptions {
   publicAssetsURL: (...path: string[]) => string
   /** Route rules matched for a request, with any base URL applied by the caller. */
   getRouteRules: (event: RendererEvent) => RendererRouteRules
+  /**
+   * Route rules matched for a path relative to the base URL, as `getRouteRules` reads them for a
+   * request to that path. The event is the request being rendered.
+   */
+  matchRouteRules: (path: string, event: RendererEvent) => RendererRouteRules
   /** Hooks the surrounding server runtime exposes to modules. */
   hooks: () => RendererHooks
   /** Response constructor, so a runtime can provide a faster implementation than the platform's `Response`. */
@@ -76,6 +93,8 @@ export interface NuxtRendererOptions {
   writeEarlyHints?: (event: RendererEvent, hints: { link: string }) => void
   /** Render an island request, when the runtime serves islands. */
   renderIsland?: (event: RendererEvent) => Promise<Response> | Response
+  /** Render an island for a page request without an HTTP round trip, when the runtime serves islands. */
+  renderIslandInProcess?: (event: RendererEvent, input: NuxtIslandRequestInput) => Promise<NuxtIslandResponse | { raw: Response }>
   /** Dev-only: called once a route has rendered without an error. */
   onRenderSuccess?: (event: RendererEvent) => void
   /**
@@ -112,10 +131,18 @@ export interface NuxtRequestState {
   '~rendering-error'?: boolean
   /** Dev-only: CSS module URLs the builder has loaded for this request. */
   '~devClientCss'?: string[]
+  /** Dev-only: reads the CSS module URLs the builder has loaded, before and after the app renders. */
+  '~getDevClientCss'?: () => string[] | undefined | Promise<string[] | undefined>
   /** Dev-only: serialized cause of the error being rendered. */
   '~error-cause'?: unknown
   /** Headers the failed render had set, for the server runtime to send with its error response. */
   '~response-headers'?: Headers
+  /** Per-request CSP nonce generated for an uncached SSR render. */
+  '~cspNonce'?: string
+  /** The CSP headers, by name, that Nuxt's renderer last wrote on this event. */
+  '~cspHeaderWritten'?: Record<string, string>
+  /** Full HTTP CSP headers computed during prerender, including directives stripped from `<meta>`. */
+  '~cspPrerender'?: PrerenderCspHeaders
 }
 
 export function getRequestState (event: RendererEvent): NuxtRequestState | undefined {
