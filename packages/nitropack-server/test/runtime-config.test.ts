@@ -3,6 +3,7 @@ import { rollup } from 'rollup'
 import type { Plugin } from 'rollup'
 import { describe, expect, it, vi } from 'vitest'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtime-config.ts'
 
 vi.mock('#nitro-internal-virtual/app-config', () => ({ appConfig: {} }))
@@ -84,7 +85,7 @@ describe('runtimeConfigPlugin', () => {
   })
 
   it('should throw in strict mode when nitro\'s module was not replaced', async () => {
-    const error = await bundle({ entry: `export const useRuntimeConfig = () => ({})` }, true).catch(error => error)
+    const error = await withDiagnosticsAsync(() => bundle({ entry: `export const useRuntimeConfig = () => ({})` }, true).catch(error => error), 'NUXT_B9012')
     expect(JSON.stringify({ ...error, message: error.message })).toContain('NUXT_B9012')
   })
 })

@@ -38,6 +38,7 @@ import type { NuxtAppConfig, NuxtBuilder, NuxtConfig, NuxtOptions, NuxtServerBui
 import type { NuxtIgnoreOptions } from './ignore.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { ComponentsOptions } from './components.ts'
+import type { CSPConfig } from './csp.ts'
 import type { KeyedFunction, KeyedFunctionFactory, NuxtCompilerOptions } from './compiler.ts'
 import type { DevServerHandler, NitroConfig, NitroLegacyOptions, PrerenderOptions, RendererPluginEntry, ResolveNuxtNitroConfig, RouteRuleConfig, ServerHandler, ServerPlugin, TracingChannelOptions } from './nitro.ts'
 
@@ -1353,11 +1354,21 @@ export interface ConfigSchema {
     /**
      * Experimental component islands support with `<NuxtIsland>` and `.island.vue` files.
      *
-     * By default it is set to 'auto', which means it will be enabled only when there are islands, server components or server pages in your app.
+     * By default it is set to `'auto'`, which enables component islands only when there are islands, server components or server pages in your app.
+     *
+     * Islands wrap each `v-load-client` component in comment markers that the client hydrates.
+     * Use `{ remoteIsland: true }` or `'local+remote'` to also enable remote islands.
+     * `'v2'` is a deprecated alias of `true`.
      *
      * @default 'auto'
      */
-    componentIslands: true | 'auto' | 'local' | 'local+remote' | Partial<{ remoteIsland: boolean, selectiveClient: boolean | 'deep' }> | false
+    componentIslands: true | 'auto' | 'local' | 'local+remote' | 'v2' | Partial<{
+      remoteIsland: boolean
+      /** @deprecated Nuxt 5 only has one islands implementation, so this is ignored. */
+      version: 'v2'
+      /** @deprecated `v-load-client` works without it, so this is ignored. */
+      selectiveClient: boolean | 'deep'
+    }> | false
 
     /**
      * Resolve `~`, `~~`, `@` and `@@` aliases located within layers with respect to their layer source and root directories.
@@ -1608,9 +1619,9 @@ export interface ConfigSchema {
     navigateToEarlyReturn: boolean
 
     /**
-     * Cache Nuxt build artifacts based on a hash of the configuration and source files.
+     * Cache the output of production builds, and reuse it while the resolved options, the files of each local layer, the lockfiles, the generated templates and the other files the build read are unchanged.
      *
-     * This only covers the Vue app's client and server builds. Their hash is computed from source files within `srcDir` and `shared/`, excluding `serverDir` and `public/`.
+     * The server output is cached too when the server builds as a Vite environment and does not prerender.
      * @default false
      */
     buildCache: boolean
@@ -2031,7 +2042,7 @@ export interface ConfigSchema {
    *
    * @private
    */
-  _installedModules: Array<{ meta: ModuleMeta, module: NuxtModule, timings?: Record<string, number | undefined>, entryPath?: string }>
+  _installedModules: Array<{ meta: ModuleMeta, module: NuxtModule, timings?: Record<string, number | undefined>, entryPath?: string, resolvedPath?: string }>
 
   /**
    *
@@ -2140,8 +2151,9 @@ export interface ConfigSchema {
    *
    * Each handler accepts the same `route`, `method` and `middleware` options as `serverHandlers`, with the handler function itself as `handler`.
    * With Nitro v2 (`@nuxt/nitropack-server`), each handler is mounted on its `route` as a
-   * prefix, and `method` and `middleware` are ignored. `@nuxt/vite-server` does not serve
-   * development handlers.
+   * prefix, and `method` and `middleware` are ignored. `@nuxt/vite-server` only serves route
+   * handlers that modules register with `addDevServerHandler()` for the `nuxt` server API. It
+   * does not serve entries set here, or middleware handlers.
    */
   devServerHandlers: DevServerHandler[]
 
@@ -2179,6 +2191,18 @@ export interface ConfigSchema {
    * @see [Untracing naming registry](https://github.com/unjs/untracing)
    */
   tracingChannel: boolean | TracingChannelOptions
+
+  /**
+   * Built-in Content Security Policy (CSP), Subresource Integrity (SRI), and SSG `<meta>` CSP support.
+   *
+   * Pass `true` or `'strict'` for a strict nonce/hash-based policy, `'none'` to author all directives
+   * from scratch, or an options object to customise directives, reporting, nonces, SRI, and SSG meta output.
+   *
+   * Disabled by default (`false`) with zero runtime or bundle cost.
+   *
+   * @default false
+   */
+  csp: CSPConfig
 
   /**
    * Opt-in Nitro v2 compatibility for your own server code (the `server/` directory

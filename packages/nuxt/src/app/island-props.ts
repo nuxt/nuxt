@@ -1,9 +1,17 @@
+import { camelize } from 'vue'
 import type { Component } from 'vue'
 
 export type UnsafeIslandPropKey = 'template'
 export type ReservedRootIslandPropKey = 'as' | 'hasOwnProperty'
 
 const RESERVED_ROOT_ISLAND_PROP_KEYS: ReservedRootIslandPropKey[] = ['as', 'hasOwnProperty']
+
+interface PropsOptions {
+  props?: string[] | Record<string, unknown>
+  extends?: PropsOptions
+  mixins?: PropsOptions[]
+  __vccOpts?: PropsOptions
+}
 
 /**
  * Find a `template` key anywhere in island props. With the Vue runtime compiler bundled, a
@@ -48,14 +56,15 @@ export function findUnsafeIslandPropKey (value: unknown): UnsafeIslandPropKey | 
  *
  * @internal
  */
-export function findReservedRootIslandPropKey (value: unknown, component: Component): ReservedRootIslandPropKey | undefined {
+export function findReservedRootIslandPropKey (value: unknown, component: Component, globalMixins: readonly object[] = []): ReservedRootIslandPropKey | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     return
   }
-  const options = component as { props?: string[] | Record<string, unknown>, inheritAttrs?: boolean }
+  const options = ((component as PropsOptions).__vccOpts ?? component) as { inheritAttrs?: boolean }
+  const declared = collectIslandPropNames(component, globalMixins)
   for (const key of Object.keys(value)) {
     const attr = (key[0] === '^' ? key.slice(1) : key) as ReservedRootIslandPropKey
-    if (!RESERVED_ROOT_ISLAND_PROP_KEYS.includes(attr) || declaresProp(options.props, key)) {
+    if (!RESERVED_ROOT_ISLAND_PROP_KEYS.includes(attr) || declared.has(camelize(key))) {
       continue
     }
     if (attr === 'as' && options.inheritAttrs === false) {
@@ -65,9 +74,47 @@ export function findReservedRootIslandPropKey (value: unknown, component: Compon
   }
 }
 
-function declaresProp (props: string[] | Record<string, unknown> | undefined, name: string): boolean {
+/**
+ * Keep only the request props an island declares.
+ * The caller of an islands v2 request then cannot add attributes such as `onclick` to the island's root.
+ *
+ * @internal
+ */
+export function pickDeclaredIslandProps (props: Record<string, any> | undefined, component: Component, globalMixins: readonly object[] = []): Record<string, any> {
   if (!props) {
-    return false
+    return {}
   }
-  return Array.isArray(props) ? props.includes(name) : Object.hasOwn(props, name)
+  const names = collectIslandPropNames(component, globalMixins)
+  const out: Record<string, any> = {}
+  for (const key of Object.keys(props)) {
+    if (names.has(camelize(key))) {
+      out[key] = props[key]
+    }
+  }
+  return out
+}
+
+function collectIslandPropNames (component: Component, globalMixins: readonly object[]): Set<string> {
+  const names = collectDeclaredPropNames(component as PropsOptions, new Set())
+  for (const mixin of globalMixins) {
+    collectDeclaredPropNames(mixin as PropsOptions, names)
+  }
+  return names
+}
+
+// Vue merges the props declared through `extends` and `mixins`.
+// Class components keep theirs on `__vccOpts`.
+function collectDeclaredPropNames (component: PropsOptions | undefined, names: Set<string>): Set<string> {
+  const options = component?.__vccOpts ?? component
+  if (!options) {
+    return names
+  }
+  for (const name of Array.isArray(options.props) ? options.props : Object.keys(options.props ?? {})) {
+    names.add(camelize(name))
+  }
+  collectDeclaredPropNames(options.extends, names)
+  for (const mixin of options.mixins ?? []) {
+    collectDeclaredPropNames(mixin, names)
+  }
+  return names
 }

@@ -7,6 +7,7 @@ import { findWorkspaceDir } from 'pkg-types'
 
 import type { NitroConfig, Nuxt, NuxtConfig } from '@nuxt/schema'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import type { LoadNuxtConfigOptions } from '../src/loader/config.ts'
 import { diffNuxtConfig, loadNuxtConfig } from '../src/loader/config.ts'
 import { getLayerDirectories } from '../src/layers.ts'
@@ -81,7 +82,7 @@ describe('loadNuxtConfig', () => {
     })\n`,
   }, async (dir) => {
     const layerDir = join(dir, 'layers/foo')
-    const config = await loadNuxtConfig({ cwd: dir })
+    const config = await withDiagnosticsAsync(() => loadNuxtConfig({ cwd: dir }), 'NUXT_B5029')
     const [rootDirectories, layerDirectories] = getLayerDirectories({ options: config } as Nuxt)
 
     expect(config.dir.app).toBe(join(dir, 'custom-app'))
@@ -640,6 +641,6 @@ describe('loadNuxtConfig without nuxt installed', () => {
     ...files,
     'nuxt.config.ts': 'export default defineNuxtConfig({})\n',
   }, async (dir) => {
-    await expect(loadConfigWithoutNuxt({ cwd: dir })).rejects.toMatchObject({ code: 'NUXT_B8006' })
+    await withDiagnosticsAsync(() => expect(loadConfigWithoutNuxt({ cwd: dir })).rejects.toMatchObject({ code: 'NUXT_B8006' }), 'NUXT_B8006')
   }))
 })

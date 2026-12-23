@@ -31,14 +31,14 @@
     "nostics": "catalog:app-runtime",
     "ofetch": "catalog:app-runtime",
     "pathe": "catalog:app-runtime",
-    "rolldown": "catalog:vite",
     "srvx": "catalog:nitro-runtime",
     "ufo": "catalog:app-runtime",
     "unimport": "catalog:build",
     "unstorage": "catalog:nitro-runtime"
   },
   "peerDependencies": {
-    "nitro": "*"
+    "nitro": "*",
+    "rolldown": "^1.1.5"
   },
   "peerDependenciesMeta": {
     "nitro": {
@@ -49,6 +49,7 @@
     "@nuxt/schema": "workspace:*",
     "h3": "catalog:dev",
     "nitro": "catalog:nitro-runtime",
+    "rolldown": "catalog:vite",
     "tsdown": "catalog:dev",
     "vitest": "catalog:dev"
   },

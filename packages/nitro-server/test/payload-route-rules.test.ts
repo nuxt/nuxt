@@ -6,6 +6,7 @@ import { createNitro } from 'nitro/builder'
 import { createNormalizedRouteRulesRouter, normalizeRouteRuleLookupPath } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import type { Nitro } from 'nitro/types'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { setupPayloadRouteRules } from '../src/app-manifest.ts'
 
 const fixtureDir = resolve(import.meta.dirname, '../../../test/fixtures/minimal')
@@ -104,16 +105,21 @@ describe('payload route rules', () => {
     })
   })
 
-  it('copies the server rules of a route to its `_payload.js` url', async () => {
-    await withPayloadRules({
+  it.for([4, 5] as const)('copies the server rules of a route to its `_payload.js` url on a Nuxt %i host', async (major) => {
+    await withDiagnosticsAsync(() => withPayloadRules({
+      modules: [(_options, nuxt) => { nuxt._version = `${major}.0.0` }],
       experimental: { renderJsonPayloads: false } as NuxtConfig['experimental'],
       routeRules: {
         '/admin/cached': { isr: 60 },
       },
     }, (nitro) => {
       expect(resolvePathRules(nitro, '/admin/cached/_payload.json')).toMatchObject({ isr: 60 })
-      expect(resolvePathRules(nitro, '/admin/cached/_payload.js')).toMatchObject({ isr: 60 })
-    })
+      if (major === 4) {
+        expect(resolvePathRules(nitro, '/admin/cached/_payload.js')).toMatchObject({ isr: 60 })
+      } else {
+        expect(resolvePathRules(nitro, '/admin/cached/_payload.js')).not.toHaveProperty('isr')
+      }
+    }), 'NUXT_B5030')
   })
 
   it('copies the rules of a trailing optional param to its payload urls under the rules of a more specific key, except to one a static key derives', () => {

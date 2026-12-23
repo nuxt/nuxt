@@ -3,7 +3,7 @@ import type { CachedHandlerOptions, Nitro, NitroConfig, NitroDevEventHandler, Ni
 import type { EventHandler, EventHandlerRequest, EventHandlerResponse, EventHandlerWithFetch, H3Event } from 'nitro/h3'
 import type {} from 'nitro/cache'
 import type { DevServerLog, NuxtIslandContext, NuxtIslandResponse, NuxtRenderChunkContext, NuxtRenderCloseContext, NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtRenderRouteContext } from '#app/types'
-import type { NitroServerHost, NuxtRequestContext, RouteRuleConfigExtensions, RuntimeConfig, ServerImportsOptions, TracingChannelOptions } from 'nuxt/schema'
+import type { CSPRouteRule, NitroServerHost, NuxtRequestContext, RouteRuleConfigExtensions, RuntimeConfig, ServerImportsOptions, TracingChannelOptions } from 'nuxt/schema'
 
 /**
  * Per-channel toggles for `tracingChannel`: Nitro's own {@link NitroTracingChannelOptions}, plus the
@@ -54,6 +54,9 @@ declare module 'h3/rules' {
   // configuration typed by nitro accepts them too
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface RouteRuleConfig extends RouteRuleConfigExtensions {}
+  interface RouteRules {
+    csp?: CSPRouteRule
+  }
   interface RouteRuleConfig {
     ssr?: boolean
     streaming?: boolean

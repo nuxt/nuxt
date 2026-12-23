@@ -19,12 +19,15 @@ ignoreWorkspaceCycles: true
 overrides:
   "@nuxt/kit": "workspace:*"
   "@nuxt/schema": "workspace:*"
+  # one AST types copy shared by oxc-walker, oxc-parser and rolldown, whichever rolldown is installed
+  "@oxc-project/types": "0.159.0"
   "@types/node": "24.19.5"
   "@vue/compiler-sfc": "3.5.47"
   fork-ts-checker-webpack-plugin>minimatch: "^11.0.13"
   nuxt: "workspace:*"
   oxc-parser: "0.159.0"
-  rolldown: "1.3.3"
+  # convergence override: edges whose range admits 1.3.3 (e.g. vite's `~1.3.2`) get 1.3.3, newer rolldown ranges are untouched
+  "rolldown@": "1.3.3"
   vite: "8.4.0"
   vue: "3.5.47"
 
@@ -64,6 +67,9 @@ minimumReleaseAgeExclude:
   - unstorage
   - unwasm
 
+include:
+  ./pnpm-catalog.yaml: [catalog, catalog.unused]
+
 catalogs:
   # imported in the nuxt app runtime (packages/nuxt/src/app, head/runtime, pages/runtime)
   app-runtime:
@@ -97,8 +103,8 @@ catalogs:
     destr: ^2.0.5
     flru: ^1.0.2
     my-bad: ^1.3.1
-    nitro: ^3.0.261211-rc
-    srvx: ^1.0.10
+    nitro: ^3.0.261221-rc
+    srvx: ^1.0.11
     unstorage: ^2.0.0-beta.0
 
   # nitro v2 server runtime (packages/nitropack-server)
@@ -203,7 +209,6 @@ catalogs:
     postcss-url: ^10.1.4
     rc9: ^3.1.0
     scule: ^1.3.0
-    seroval: ^1.9.3
     std-env: ^4.3.0
     tinyexec: ^1.5.1
     tinyglobby: ^0.2.17
@@ -244,7 +249,6 @@ catalogs:
     '@rspack/core': 2.3.7
     '@testing-library/vue': 8.1.0
     '@types/babel__core': 7.20.5
-    '@types/estree': 1.0.11
     '@types/hash-sum': 1.0.2
     '@types/node': 24.19.5
     '@types/picomatch': 4.0.3
@@ -272,8 +276,8 @@ catalogs:
     eslint-plugin-perfectionist: 5.14.0
     eslint-typegen: 2.3.2
     fast-check: 4.11.0
-    h3: ^2.1.1
-    h3-next: 'npm:h3@^2.1.1'
+    h3: ^2.1.2
+    h3-next: 'npm:h3@^2.1.2'
     happy-dom: 21.0.4
     html-validate: 11.29.0
     htmlnano: 3.8.0
@@ -295,6 +299,7 @@ catalogs:
     simple-git-hooks: 2.14.0
     tinyexec: 1.5.1
     tsdown: 0.23.7
+    turbo: 2.11.17
     typescript: 6.0.3
     unocss: 66.14.0
     valibot: 1.6.0
@@ -304,10 +309,13 @@ catalogs:
     vue-tsc: 3.4.1
     zod: 4.6.7
 
-catalogPrune: true
 minimumReleaseAgeExcludePrune: true
 permissions:
   '@unhead/vue':
     skills: false
+  arktype:
+    skills: false
   nostics:
+    skills: false
+  tsdown:
     skills: false

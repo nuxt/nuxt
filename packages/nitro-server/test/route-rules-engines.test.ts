@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 import { defu } from 'defu'
 import { alternatePathReadings, createMatcherFromFind } from 'h3/rules'
@@ -13,10 +13,31 @@ import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 import { generateRouteRulesCorpusPaths } from '../../../test/route-rules-corpus.ts'
 import { getReadingRouteRules } from '../src/runtime/utils/route-rule-readings.ts'
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
 import { loadRouting } from './routing-module.ts'
 import type { RoutingModule } from './routing-module.ts'
 
 const state = vi.hoisted(() => ({ routing: undefined as RoutingModule | undefined }))
+
+let logs: ConsoleCapture
+beforeAll(() => {
+  logs = captureConsole()
+})
+afterEach(() => {
+  try {
+    logs.expectOnly([
+      /^\[NUXT_B40(?:2[267]|3[0-6])\]/m,
+      /^\[NUXT_B7022\]/m,
+      /^\[h3\] rules:/m,
+    ])
+  } finally {
+    logs.clear()
+  }
+})
+afterAll(() => {
+  logs.restore()
+})
 
 vi.mock('nitro', () => ({ definePlugin: (plugin: unknown) => plugin }))
 vi.mock('nitro/app', async () => {

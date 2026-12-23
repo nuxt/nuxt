@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { tryUseNitro, updateRuntimeConfig } from '@nuxt/kit'
 import { configDiagnostics, getRuntimeConfigSchema } from '@nuxt/kit/internal'
 import { z } from 'zod'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 
 const fixtureDir = fileURLToPath(new URL('./modules-fixture', import.meta.url))
@@ -103,14 +104,14 @@ describe('updateRuntimeConfig', () => {
   it('should throw when a module assigns a schema to the runtime config', async () => {
     const buildDir = await mkdtemp(join(tmpdir(), 'nuxt-update-runtime-config-'))
     try {
-      await expect(loadNuxt({
+      await withDiagnosticsAsync(() => expect(loadNuxt({
         cwd: fixtureDir,
         ready: true,
         overrides: {
           buildDir,
           modules: [(_options, nuxt) => { nuxt.options.runtimeConfig.public.token = z.string() as any }],
         },
-      })).rejects.toThrow('`runtimeConfig.public.token` is a schema, but schemas can only be declared in `nuxt.config` or with `updateRuntimeConfig()`.')
+      })).rejects.toThrow('`runtimeConfig.public.token` is a schema, but schemas can only be declared in `nuxt.config` or with `updateRuntimeConfig()`.'), 'NUXT_B5033')
     } finally {
       await rm(buildDir, { recursive: true, force: true })
     }
