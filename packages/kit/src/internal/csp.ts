@@ -9,7 +9,7 @@ const META_UNSUPPORTED = ['frame-ancestors', 'report-uri', 'sandbox']
 // `;` ends a directive and `,` starts another policy
 const UNSAFE_SOURCE_RE = /[^\x21-\x7E]|[;,]/
 /** Keywords, which match in any case, unlike the value of a nonce or hash. */
-const KEYWORD_RE = /^'[a-z-]+'$/i
+const KEYWORD_RE = /^'(?!nonce-)[a-z-]+'$/i
 /** Sources that `'strict-dynamic'` turns off, which allow any script. */
 const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
