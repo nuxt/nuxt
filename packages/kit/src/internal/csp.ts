@@ -14,8 +14,8 @@ const KEYWORD_RE = /^'[a-z-]+'$/i
 const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
 const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
-/** A comment, an element that only contains text, or the opening tag of a `<head>` or `<meta>`. */
-const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>([\s\S]*?)<\/\1\s*>|<(head|meta)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>/gi
+/** A comment, an element that only contains text, or another opening tag. Only a quote after `=` starts a quoted value. */
+const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:[\s/](?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*)?)>([\s\S]*?)<\/\1\s*>|<([a-z][^\s/>]*)((?:[\s/](?:[^>=]|=\s*(?:"[^"]*"|'[^']*'|(?!["'\s])))*)?)>/gi
 /** Attributes of a `<meta>` that declares the encoding, skipping what is inside quoted values. */
 const CHARSET_RE = /^(?:[^"']|"[^"]*"|'[^']*')*?\s(?:charset\s*=|http-equiv\s*=\s*["']?content-type)/i
 /** Attributes that include `src`, skipping what is inside quoted values. */

@@ -193,6 +193,18 @@ describe('insertStaticCsp', () => {
   })
 
   it.each([
+    '<div data-example="<script>"></div>',
+    '<div data-example=\'<style>\'></div>',
+    '<br/><p title=it\'s>it\'s</p>',
+    '<img alt="a > b" data-example="<!--">',
+  ])('hashes the elements after %s', (before) => {
+    const html = insertStaticCsp(`<head></head>${before}<script>start()</script><style>.a{}</style>`, createNuxt(true))
+    const policy = parse(/content="([^"]*)"/.exec(html)![1])
+    expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)
+    expect(policy['style-src']!.split(' ').slice(2)).toEqual([sha256('.a{}')])
+  })
+
+  it.each([
     ['<!-- <head><meta charset="utf-8"> --><html>', '<head>', '<title>a</title></head></html>'],
     ['<!-- <meta charset="utf-8"> --><head><title><meta charset="utf-8"></title>', '<META CharSet=utf-8>', '</head>'],
   ])('ignores tags in comments and text when it places the policy after %s', (before, target, after) => {
