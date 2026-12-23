@@ -457,7 +457,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
   })
 
   it('shows a forwarded slot the page adds or removes after mount', async () => {
-    const { page, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
+    const { page, pageErrors, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
     try {
       const names = ['outer-fallback', 'inner-fallback', 'deep-fallback']
       const contents = () => Promise.all(names.map(async name => (await page.locator(`#forwarded-slots .forwarded-${name}`).innerText()).trim()))
@@ -469,6 +469,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
         await expect.poll(contents).toEqual(['outer fallback', 'inner fallback', 'inner fallback'])
       }
       expect(requests.filter(request => request.includes('/__nuxt_island/'))).toEqual([])
+      expect(pageErrors).toEqual([])
       expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
       expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
     } finally {
@@ -477,7 +478,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
   })
 
   it('hydrates the page slots an island forwards into another island', async () => {
-    const { page, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
+    const { page, pageErrors, consoleLogs, requests } = await renderPage('/island-forwarded-slots')
     try {
       const island = page.locator('#forwarded-slots')
       const textOf = async (name: string) => (await island.locator(`.forwarded-${name}`).textContent())!.replace(/\s+/g, ' ').trim()
@@ -505,6 +506,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
       expect(await again.locator('.forwarded-deep').innerText()).toBe('inner fallback')
 
       expect(requests.filter(request => request.includes('/__nuxt_island/'))).toEqual([])
+      expect(pageErrors).toEqual([])
       expect(consoleLogs.filter(l => l.type === 'error')).toEqual([])
       expect(consoleLogs.filter(l => l.text.includes('Hydration'))).toEqual([])
     } finally {
