@@ -1289,15 +1289,6 @@ export interface ConfigSchema {
     webmcp: boolean | { navigate?: boolean, schema?: string | false }
 
     /**
-     * Whether to enable the experimental `<NuxtClientFallback>` component for rendering content on the client if there's an error in SSR.
-     *
-     * @deprecated Use `<NuxtErrorBoundary retry-on-client>` instead, which catches server-side errors
-     * (see `experimental.ssrErrorBoundary`) and re-renders its default slot on the client.
-     * @default false
-     */
-    clientFallback: boolean
-
-    /**
      * Allow `<NuxtErrorBoundary>` to catch errors thrown while server-rendering its default slot.
      *
      * When enabled, the boundary renders its `#error` slot on the server (with the caught error

@@ -131,11 +131,6 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Declare the schema in `nuxt.config` to choose one, or report the conflict to the module authors.',
       docs: false,
     },
-    NUXT_B5035: {
-      why: '`experimental.clientFallback` and `<NuxtClientFallback>` are deprecated: `<NuxtErrorBoundary>` now catches server-side errors and can retry on the client.',
-      fix: 'Replace `<NuxtClientFallback>` with `<NuxtErrorBoundary retry-on-client>`, moving fallback content into the `#error` slot (and dropping `retry-on-client` where you used `keep-fallback`). Make sure `experimental.ssrErrorBoundary` is enabled, then remove `experimental.clientFallback` from your `nuxt.config`.',
-      docs: false,
-    },
     NUXT_B5036: {
       why: (p: { filePath: string, error: string }) => `The Nuxt schema in \`${p.filePath}\` was skipped because the runtime could not load it: ${p.error}`,
       fix: (p: { hint: string, installCommand?: string }) => p.installCommand ? `${p.hint} Alternatively, run \`${p.installCommand}\` and Nuxt will load it through jiti instead.` : p.hint,

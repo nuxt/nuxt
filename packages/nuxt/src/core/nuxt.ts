@@ -113,7 +113,7 @@ const framework: NuxtFramework = vueFramework
 const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
-const REMOVED_EXPERIMENTAL_OPTIONS = ['externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
+const REMOVED_EXPERIMENTAL_OPTIONS = ['clientFallback', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
 const REMOVED_OPTIONS = ['generate']
 const REMOVED_APP_OPTIONS = ['rootId', 'teleportId']
 

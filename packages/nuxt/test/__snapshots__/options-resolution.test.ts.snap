@@ -433,7 +433,6 @@ exports[`options resolution > resolves defaults 1`] = `
       "checkOutdatedBuildInterval": 3600000,
       "chromeDevtoolsProjectSettings": true,
       "clearBuildHooks": true,
-      "clientFallback": false,
       "clientNodeCompat": false,
       "clientNodePlaceholder": true,
       "compileHints": true,

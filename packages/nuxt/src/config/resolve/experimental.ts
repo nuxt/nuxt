@@ -113,7 +113,6 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     noVueServer: false,
     templateDiagnostics: true,
     webmcp: false,
-    clientFallback: false,
     crossOriginPrefetch: false,
     speculationRules: true,
     deferPrefetchHints: true,
