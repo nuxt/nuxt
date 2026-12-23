@@ -1,10 +1,10 @@
 import type { ComponentInternalInstance, VNode } from 'vue'
 import { defineComponent, getCurrentInstance } from 'vue'
-import { ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
+import { ssrRenderVNode, ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
 import { type IslandTeleportMarker, writeMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { ssrContextOf } from './render-state'
-import { type PushFn, chain, renderVNodesToBuffer, unroll } from './buffer'
+import { type PushFn, chain, unroll } from './buffer'
 import { insideClientComponent } from './client-component'
 
 /**
@@ -55,6 +55,8 @@ export const NestedIslandTeleport = /* @__PURE__ */ defineComponent({
   props: ['to', 'content'],
   ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance) {
     const { to, content } = instance.props as { to: string, content: VNode[] }
-    ssrRenderTeleport(push, contentPush => contentPush(renderVNodesToBuffer(content, instance, null)), to, false, instance)
+    ssrRenderTeleport(push, (contentPush) => {
+      for (const vnode of content) { ssrRenderVNode(contentPush, vnode, instance) }
+    }, to, false, instance)
   },
 })
