@@ -16,7 +16,7 @@ describe('cspHeadPlugin', () => {
 
   it('sets the nonce of the page on tags that need it', async () => {
     document.head.innerHTML = '<meta property="csp-nonce" nonce="PAGE">'
-    createHead({ document, plugins: [cspHeadPlugin()] }).push({
+    createHead({ document, plugins: [cspHeadPlugin(true)] }).push({
       style: [{ id: 'style', innerHTML: '.late{color:red}' }],
       script: [
         { id: 'script', innerHTML: 'window.__late = true' },
@@ -34,12 +34,19 @@ describe('cspHeadPlugin', () => {
     expect(nonces).toEqual({ 'style': 'PAGE', 'script': 'PAGE', 'own-nonce': 'OWN', 'json': null, 'preload': 'PAGE', 'canonical': null })
   })
 
+  it('leaves styles to a policy that does not list hashes', async () => {
+    createHead({ document, plugins: [cspHeadPlugin(false)] }).push({ style: ['@import url("/theme.css");'] })
+    await vi.runAllTimersAsync()
+    expect(document.querySelector('style')?.textContent).toBe('@import url("/theme.css");')
+    expect(document.adoptedStyleSheets).toEqual([])
+  })
+
   it('adopts the styles that the HTML of a page without a nonce does not have', async () => {
     document.head.innerHTML = '<style>.initial{color:red}</style>'
     const other = new CSSStyleSheet()
     document.adoptedStyleSheets = [other]
 
-    const head = createHead({ document, plugins: [cspHeadPlugin()] })
+    const head = createHead({ document, plugins: [cspHeadPlugin(true)] })
     head.push({ style: ['.initial{color:red}'] })
     const late = head.push({ style: [{ innerHTML: '.late{color:blue}', media: 'print' }] })
     await vi.runAllTimersAsync()

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { compileCsp, headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
 import type { SerializableHead } from '@unhead/vue/types'
 import type { Unimport } from 'unimport'
@@ -202,7 +202,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
             ]
           : []
         const optionsExpr = nuxt.options.csp
-          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspHeadPlugin()] }`
+          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspHeadPlugin(${!!compileCsp(nuxt)?.hash.includes('\'nuxt-style\'')})] }`
           : 'unheadOptions'
         if (!ssrStreamingEnabled) {
           return [

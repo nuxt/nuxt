@@ -3,8 +3,11 @@ import { readCspNonceMeta, stampNonce } from './tags'
 
 const CLOSE_STYLE_RE = /<\/style/gi
 
-/** Lets the policy of the page allow the scripts and styles that are added to its head in the browser. */
-export function cspHeadPlugin (): HeadPlugin {
+/**
+ * Lets the policy of the page allow the scripts and styles that are added to its head in the browser.
+ * `hashesStyles` is whether the policy of a page without a nonce lists the hashes of its styles.
+ */
+export function cspHeadPlugin (hashesStyles: boolean): HeadPlugin {
   const nonce = readCspNonceMeta()
   if (nonce) {
     return {
@@ -14,7 +17,7 @@ export function cspHeadPlugin (): HeadPlugin {
   }
   return {
     key: 'nuxt:csp',
-    hooks: 'adoptedStyleSheets' in document ? { 'tags:afterResolve': adoptLateStyles() } : {},
+    hooks: hashesStyles && 'adoptedStyleSheets' in document ? { 'tags:afterResolve': adoptLateStyles() } : {},
   }
 }
 
