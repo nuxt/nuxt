@@ -46,7 +46,8 @@ On pages that use hashes:
 
 - `'strict-dynamic'` is replaced with `'self'`, as browsers do not extend its trust to the static imports of a module. Add the origins of third-party scripts to `script-src`. Fallbacks for older browsers that allow any script, such as `https:`, are left out.
 - Inline scripts added after navigating in the browser are blocked. Load them with `src` instead.
-- Inline styles added after navigating are applied as constructed stylesheets, which do not support `@import`. They always apply after stylesheets loaded with a `<link>`, even one that follows them in the head. This does not happen if `style-src` is `'none'` or allows `'unsafe-inline'`, or with `reportOnly`, which reports these styles instead. Styles applied this way include those of remote islands, which you can deny by setting `style-src` to `'none'` in `csp.directives`, but not with a header alone.
+- Inline scripts and styles added in a `render:html` hook are blocked, as the hook runs after the hashes are computed. Add them with `useHead` instead.
+- Inline styles added after navigating are applied as constructed stylesheets, which do not support `@import`. They always apply after stylesheets loaded with a `<link>`, even one that follows them in the head. This does not happen if `style-src` is `'none'` or allows `'unsafe-inline'`, or with `reportOnly`, which reports these styles instead. Styles applied this way include those of remote islands, which you can deny by setting `style-src` to `'none'` in `csp.directives` (and `style-src-elem`, if you set it), but not with a header alone.
 - `frame-ancestors`, `report-uri` and `sandbox` are left out of a `<meta>` tag, which does not support them. Set those as a header on your host.
 
 ::warning
