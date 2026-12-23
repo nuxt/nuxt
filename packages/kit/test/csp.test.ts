@@ -88,7 +88,7 @@ describe('compileCsp', () => {
     }
   })
 
-  it.each([[[]], [true]])('does not allow anything in a directive set to %j', (value) => {
+  it.each([[[]], [true], [['\'none\'', '\'NONE\'']]])('does not allow anything in a directive set to %j', (value) => {
     const { nonce, hash } = compileCsp(createNuxt({ directives: { 'script-src': value, 'img-src': value } }, { app: { cdnURL: 'https://cdn.example.com' } }))!
     for (const policy of [nonce, hash]) {
       expect(parse(policy)).toMatchObject({ 'script-src': '\'none\'', 'img-src': '\'none\'' })

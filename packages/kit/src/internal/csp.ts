@@ -51,7 +51,7 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
     })
     if (value !== true) { csp.directives[name] = sources }
     if (!sources.length && name.includes('-src')) { sources.push('\'none\'') }
-    const normalized = sources.map(source => KEYWORD_RE.test(source) ? source.toLowerCase() : source)
+    const normalized = [...new Set(sources.map(source => KEYWORD_RE.test(source) ? source.toLowerCase() : source))]
     // browsers ignore `'none'` in a list with other sources, such as one merged from two layers
     directives.set(name, normalized.length > 1 ? normalized.filter(source => source !== '\'none\'') : normalized)
   }
