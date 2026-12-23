@@ -1,5 +1,6 @@
 import type { H3Event } from 'nitro/h3'
 
+import { trackEndedResponse } from './ended-response.ts'
 import { getNodeResponse, restoreHeaders, restoreNodeResponse, snapshotHeaders, snapshotNodeResponse } from './header-snapshot.ts'
 import { attachLegacyHookRunner } from './hook-registry.ts'
 
@@ -80,9 +81,10 @@ export async function applyLegacyRenderResponse (event: H3Event, hooks: LegacyHo
   let outerStatusMessage = beforeCallState.statusText
   let outerStatusCodeSet = false
   let outerStatusMessageSet = false
+  let hasOuterEnded = trackEndedResponse(event)
 
   const flushOuter = (commit: boolean) => {
-    const dropped = outerBodyWritten && (body === undefined || typeof outerBody !== 'string')
+    const dropped = hasOuterEnded() || (outerBodyWritten && (body === undefined || typeof outerBody !== 'string'))
     if (dropped || (!commit && outerBodyWritten && outerBody !== outerInitialBody)) {
       restoreEventState(beforeCallState)
     } else if (commit) {
@@ -116,6 +118,7 @@ export async function applyLegacyRenderResponse (event: H3Event, hooks: LegacyHo
     outerInitialBody = replacement ?? body?.html
     outerBody = outerInitialBody
     outerBodyWritten = false
+    hasOuterEnded = trackEndedResponse(event)
   }
 
   const payload = attachLegacyHookRunner<LegacyRenderResponse>({
@@ -166,16 +169,17 @@ export async function applyLegacyRenderResponse (event: H3Event, hooks: LegacyHo
       headers: listenerHeaders,
     }
 
+    const hasEnded = trackEndedResponse(event)
+    const isDropped = () => hasEnded() || (bodyWritten && (body === undefined || typeof localBody !== 'string'))
     let succeeded = false
     try {
       await listener(legacyResponse, { event })
-      if (!(bodyWritten && (body === undefined || typeof localBody !== 'string'))) {
+      if (!isDropped()) {
         applyPayloadMetadata(legacyResponse, listenerHeaders, statusCodeSet, statusMessageSet)
       }
       succeeded = true
     } finally {
-      const dropped = bodyWritten && (body === undefined || typeof localBody !== 'string')
-      if (dropped || (!succeeded && bodyWritten && localBody !== initialBody)) {
+      if (isDropped() || (!succeeded && bodyWritten && localBody !== initialBody)) {
         restoreEventState(beforeState)
       } else if (succeeded && bodyWritten && typeof localBody === 'string' && localBody !== initialBody) {
         replacement = localBody

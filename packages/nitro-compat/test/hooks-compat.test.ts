@@ -6,12 +6,14 @@ import { mkdtemp, writeFile } from 'node:fs/promises'
 import { openAsBlob } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { brotliCompress } from 'node:zlib'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { HookableCore, createHooks } from 'hookable'
 import { H3, HTTPError, mockEvent } from 'nitro/h3'
 
 import { nitroCompatServerDiagnostics } from '../src/runtime/diagnostics.ts'
-import { markUpstreamResponse } from '../src/runtime/ended-response.ts'
+import { getEndedResponse, markUpstreamResponse } from '../src/runtime/ended-response.ts'
 import { hasLegacyHookListener, observeLegacyHooks } from '../src/runtime/hook-registry.ts'
 import { markStreamedResponse } from '../src/runtime/render-response.ts'
 import { applyLegacyRenderBefore } from '../src/runtime/render-before.ts'
@@ -537,6 +539,34 @@ describe('nitro v2 runtime hook bridge', () => {
     }
 
     expect(report).toHaveBeenCalledTimes(1)
+  })
+
+  it('drops the headers of a hook that compresses the body and calls `send`', async () => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+    const hooks = createHooks()
+    plugin({ hooks } as any)
+
+    hooks.hook('beforeResponse', (event: any) => { event.res.headers.set('x-kept', '1') })
+    for (const hook of ['beforeResponse', 'afterResponse']) {
+      hooks.hook(hook, async (event: any, response: any) => {
+        event.res.headers.set('vary', 'Accept-Encoding')
+        event.res.headers.delete('content-length')
+        event.res.headers.set('content-encoding', 'br')
+        send(event, await promisify(brotliCompress)(response.body))
+      })
+    }
+
+    const event = mockEvent('http://localhost/')
+    const response = new Response('<html></html>', { headers: { 'content-type': 'text/html', 'content-length': '13' } })
+    await hooks.callHook('response', response, event)
+
+    expect(await response.text()).toBe('<html></html>')
+    for (const headers of [response.headers, event.res.headers]) {
+      expect(Object.fromEntries(headers)).toEqual({ 'content-type': 'text/html', 'content-length': '13', 'x-kept': '1' })
+    }
+    expect(getEndedResponse(event)).toBeUndefined()
+    expect(report.mock.calls).toEqual([[{ hook: 'beforeResponse' }], [{ hook: 'afterResponse' }]])
   })
 
   it('keeps cookies a hook adds to both the event and the response', async () => {

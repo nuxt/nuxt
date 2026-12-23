@@ -1,7 +1,7 @@
 import { definePlugin } from 'nitro'
 
 import { nitroCompatServerDiagnostics } from './diagnostics.ts'
-import { hasUpstreamResponse } from './ended-response.ts'
+import { hasUpstreamResponse, trackEndedResponse } from './ended-response.ts'
 import { getNodeResponse, restoreHeaders, restoreNodeResponse, snapshotHeaders, snapshotNodeResponse } from './header-snapshot.ts'
 import type { HeaderSnapshot } from './header-snapshot.ts'
 import { LEGACY_RESPONSE_HOOKS, attachLegacyHookRunner, hasLegacyHookListener, markLegacyHookBridge, observeLegacyHooks } from './hook-registry.ts'
@@ -14,7 +14,7 @@ import { isStreamedResponse } from './render-response.ts'
  * body is recovered from a clone for buffered responses; a streamed body, and a
  * replacement written back, cannot be honoured and are reported. A hook writing to the
  * event reaches headers that no longer go to the wire, so those are diffed onto the response
- * per listener unless that listener also tried to replace the body, in which case its
+ * per listener unless that listener also tried to replace or `send` the body, in which case its
  * header writes (on the event, response, and unsent Node response) are rolled back so the
  * headers still match the body that is sent.
  */
@@ -73,8 +73,13 @@ export default definePlugin((nitroApp) => {
       let beforeCallStatusText = eventRes?.statusText
       let outerBodyReplaced = false
       let outerCurrentBody = body
+      let hasOuterEnded = trackEndedResponse(event)
 
       const flushOuter = (applyChanges: boolean) => {
+        if (hasOuterEnded()) {
+          outerBodyReplaced = true
+          report('NUXT_E8008', hook)
+        }
         if (outerBodyReplaced) {
           if (beforeCallEvent && eventHeaders) {
             restoreHeaders(beforeCallEvent, eventHeaders)
@@ -105,6 +110,7 @@ export default definePlugin((nitroApp) => {
         beforeCallNode = nodeRes && !nodeRes.headersSent ? snapshotNodeResponse(nodeRes) : undefined
         beforeCallStatus = eventRes?.status
         beforeCallStatusText = eventRes?.statusText
+        hasOuterEnded = trackEndedResponse(event)
       }
 
       const payload = attachLegacyHookRunner({
@@ -150,11 +156,16 @@ export default definePlugin((nitroApp) => {
           response,
         }
 
+        const hasEnded = trackEndedResponse(event)
         let succeeded = false
         try {
           await listener(event, legacyResponse)
           succeeded = true
         } finally {
+          if (hasEnded()) {
+            bodyReplaced = true
+            report('NUXT_E8008', hook)
+          }
           if (bodyReplaced) {
             if (beforeEvent && eventHeaders) {
               restoreHeaders(beforeEvent, eventHeaders)

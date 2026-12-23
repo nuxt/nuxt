@@ -1,12 +1,15 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { inspect } from 'node:util'
+import { inspect, promisify } from 'node:util'
+import { brotliCompress } from 'node:zlib'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { createHooks as createHookable } from 'hookable'
 import { mockEvent } from 'nitro/h3'
 import { FastResponse } from 'srvx'
 
 import { prepareLegacyEvent } from '../../nitro-compat/src/runtime/event.ts'
+import { getEndedResponse } from '../../nitro-compat/src/runtime/ended-response.ts'
+import { send } from '../../nitro-compat/src/runtime/h3-v1-app.ts'
 import type { LegacyH3Event } from '../../nitro-compat/src/runtime/h3-v1.ts'
 import { hasLegacyHookListener, observeLegacyHooks } from '../../nitro-compat/src/runtime/hook-registry.ts'
 import { applyLegacyRenderResponse, applyLegacyRenderResponseTo, isStreamedResponse, markStreamedResponse, rememberRenderBody } from '../../nitro-compat/src/runtime/render-response.ts'
@@ -44,6 +47,25 @@ describe('legacy `render:response` hook', () => {
     expect(event.res.headers.get('content-security-policy')).toBe(`script-src 'nonce-abc'`)
     expect(event.res.headers.get('x-from-payload')).toBe('yes')
     expect(event.res.headers.get('content-type')).toBe('text/html')
+  })
+
+  it.each([true, false])('drops the headers of a listener that compresses the body and calls `send` (observed: %s)', async (observed) => {
+    const compress = async (response: any, { event }: any) => {
+      event.res.headers.set('vary', 'Accept-Encoding')
+      event.res.headers.set('content-encoding', 'br')
+      send(event, await promisify(brotliCompress)(response.body))
+    }
+    const hookable = createHookable()
+    observeLegacyHooks(hookable)
+    hookable.hook('render:response', compress)
+
+    const event = mockEvent('http://nuxt/')
+    event.res.headers.set('content-type', 'text/html')
+    const replaced = await applyLegacyRenderResponse(event, observed ? hookable : createHooks(compress), toRenderBody('<html></html>'))
+
+    expect(replaced).toBeUndefined()
+    expect(Object.fromEntries(event.res.headers)).toEqual({ 'content-type': 'text/html' })
+    expect(getEndedResponse(event)).toBeUndefined()
   })
 
   it('deletes a header removed from the payload', async () => {
