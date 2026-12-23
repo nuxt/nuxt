@@ -24,7 +24,7 @@ interface KeyedFunctionsOptions {
   alias: Record<string, string>
   rootDir: string
   // TODO: remove in Nuxt 5
-  getAutoImports: () => Promise<Import[]>
+  getAutoImports: () => Promise<Map<string, Import>> | undefined
   /**
    * Whether `source` is required for every keyed function. When enabled, keyed functions
    * registered without a `source` (or with a `RegExp` source) are no longer matched.
@@ -211,9 +211,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
           }
         }
 
-        const autoImports = await options.getAutoImports()
-        // auto-imported name -> source (without alias resolution and with extension)
-        const autoImportsToSources = new Map<string, string>(autoImports.map(i => [i.as || i.name, i.from]))
+        const autoImports = options.requireSource ? undefined : await options.getAutoImports()
 
         /**
          * @param localName the local name of the function to get the meta for
@@ -240,7 +238,7 @@ export const KeyedFunctionsPlugin = (options: KeyedFunctionsOptions) => createUn
             if (!options.requireSource) {
               const backwardsCompatibleFnMeta = sourcesToMetas.get('') // functions without a source or with a regex fall under ''
               if (backwardsCompatibleFnMeta?.source === undefined) {
-                const autoImportResolvedSource = stripExtension(resolveAlias(autoImportsToSources.get(localName) ?? ''))
+                const autoImportResolvedSource = stripExtension(resolveAlias(autoImports?.get(localName)?.from ?? ''))
                 if (autoImportResolvedSource === source) {
                   return backwardsCompatibleFnMeta
                 }

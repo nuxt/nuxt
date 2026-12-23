@@ -7,7 +7,7 @@ import {
 import type { KeyedFunctionFactory, Nuxt } from '@nuxt/schema'
 import { createScanPluginContext } from '../src/compiler/utils'
 import type { DeepPartial } from '#app/config.ts'
-import type { Import } from 'unimport'
+import { type Import, createUnimport } from 'unimport'
 
 const fetchFactory: KeyedFunctionFactory = { name: 'createUseFetch', source: '#app/composables/fetch', argumentLength: 3 }
 // deliberately registered with an extension
@@ -210,7 +210,7 @@ describe('scanFileForFactories', () => {
 })
 
 describe('keyed function factories plugin', () => {
-  function createTransform (getAutoImports: () => Promise<Import[]> = () => Promise.resolve([]), alias: Record<string, string> = {}) {
+  function createTransform (getAutoImports: () => Promise<Map<string, Import>> | undefined = () => Promise.resolve(new Map()), alias: Record<string, string> = {}) {
     const plugin = KeyedFunctionFactoriesPlugin({ factories: [fetchFactory, keyFactory], alias, getAutoImports }).raw({}, {} as any) as {
       transform: { handler: (code: string, id: string) => Promise<{ code: string } | undefined> }
     }
@@ -340,7 +340,7 @@ export const make = async () => {
 
   describe('auto-imports', () => {
     const alias = { '#app': '/nuxt/app' }
-    const autoImport = (from: string): Import[] => [{ from, name: 'createUseFetch', as: 'createUseFetch' }]
+    const autoImport = (from: string): Map<string, Import> => new Map([['createUseFetch', { from, name: 'createUseFetch', as: 'createUseFetch' }]])
     const id = '/app/composables/useApiFetch.ts'
 
     it('should transform auto-imported factories, preferring explicit imports', async () => {
@@ -358,6 +358,28 @@ export const make = async () => {
     it('should not transform auto-imported factory from wrong source', async () => {
       const transform = createTransform(() => Promise.resolve(autoImport('#app/some-other-place')), alias)
       expect(await transform(`export const useApiFetch = createUseFetch({ baseURL: '/api' })`, id)).toBeUndefined()
+    })
+
+    it('should reflect auto-imports added after the first transform', async () => {
+      const unimport = createUnimport({})
+      const transform = createTransform(() => unimport.getImportMap(), alias)
+      const code = `export const useApiFetch = createUseFetch({ baseURL: '/api' })`
+
+      expect(await transform(code, id)).toBeUndefined()
+
+      await unimport.modifyDynamicImports(imports => [
+        ...imports,
+        { from: '#app/composables/fetch', name: 'createUseFetch', as: 'createUseFetch' },
+      ])
+
+      expect(await transform(code, id)).toBe(`export const useApiFetch = createUseFetch.__nuxt_factory({ baseURL: '/api' })`)
+    })
+
+    it('should handle an undefined auto-imports getter result', async () => {
+      const transform = createTransform(() => undefined, alias)
+      expect(await transform(`export const useApiFetch = createUseFetch({ baseURL: '/api' })`, id)).toBeUndefined()
+      expect(await transform(`import { createUseFetch } from '#app/composables/fetch'\nexport const useApiFetch = createUseFetch({ baseURL: '/api' })`, id))
+        .toBe(`import { createUseFetch } from '#app/composables/fetch'\nexport const useApiFetch = createUseFetch.__nuxt_factory({ baseURL: '/api' })`)
     })
   })
 })

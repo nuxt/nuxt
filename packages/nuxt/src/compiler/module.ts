@@ -35,7 +35,7 @@ export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
       addBuildPlugin(KeyedFunctionFactoriesPlugin({
         factories: nuxt.options.optimization.keyedComposableFactories,
         alias: nuxt.options.alias,
-        getAutoImports: () => unimport?.getImports() || Promise.resolve([]),
+        getAutoImports: () => unimport?.getImportMap(),
       }))
 
       // Scan user composables directories for factory-created keyed functions
@@ -59,7 +59,7 @@ export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
         keyedFunctions: normalizedKeyedFunctions,
         getKeyedFunctions: () => normalizedKeyedFunctions,
         alias: nuxt.options.alias,
-        getAutoImports: () => unimport?.getImports() || Promise.resolve([]),
+        getAutoImports: () => unimport?.getImportMap(),
         rootDir: nuxt.options.rootDir,
         requireSource: nuxt.options.future.compatibilityVersion >= 5,
         dev: nuxt.options.dev,

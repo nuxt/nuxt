@@ -1,12 +1,12 @@
 import type { KeyedFunction } from '@nuxt/schema'
 import { describe, expect, it, vi } from 'vitest'
 import { KeyedFunctionsPlugin } from '../src/compiler/plugins/keyed-functions'
-import type { Import } from 'unimport'
+import { type Import, createUnimport } from 'unimport'
 
 type TransformHandler = (code: string, id: string) => Promise<{ code: string } | undefined>
 
 function createTransform (options: Partial<Parameters<typeof KeyedFunctionsPlugin>[0]> & { keyedFunctions: KeyedFunction[] }) {
-  const plugin = KeyedFunctionsPlugin({ alias: {}, getAutoImports: () => Promise.resolve([]), rootDir: '/', requireSource: false, ...options }).raw({}, {} as any) as {
+  const plugin = KeyedFunctionsPlugin({ alias: {}, getAutoImports: () => Promise.resolve(new Map()), rootDir: '/', requireSource: false, ...options }).raw({}, {} as any) as {
     transform: { filter: { code?: { include: RegExp } }, handler: TransformHandler }
   }
   const transform = async (code: string, id = 'plugin.ts') => (await plugin.transform.handler(code, id))?.code.trim()
@@ -69,9 +69,9 @@ describe('keyed functions plugin', () => {
     { name: 'useRegexKey', argumentLength: 1, source: /regex/ },
   ]
 
-  const autoImports: Import[] = [
-    { from: '#app', name: 'useAutoImported', as: 'useAutoImported' },
-  ]
+  const autoImports = new Map<string, Import>([
+    ['useAutoImported', { from: '#app', name: 'useAutoImported', as: 'useAutoImported' }],
+  ])
 
   const transform = createTransform({ keyedFunctions, getAutoImports: () => Promise.resolve(autoImports) })
 
@@ -508,6 +508,36 @@ useKeyTwo(...args)
     ])('should not inject keys for %s', async (_, code) => {
       expect(await strictTransform(code)).toBeUndefined()
     })
+
+    it('should not call getAutoImports', async () => {
+      const getAutoImports = vi.fn(() => Promise.resolve(autoImports))
+      const transform = createTransform({ keyedFunctions, getAutoImports, requireSource: true })
+
+      expect(await transform(`import { useKey } from '#app'\nuseKey()`)).toContain('/* nuxt-injected */')
+      expect(getAutoImports).not.toHaveBeenCalled()
+    })
+  })
+
+  it('should reflect auto-imports added after the first transform', async () => {
+    const unimport = createUnimport({})
+    const unimportTransform = createTransform({ keyedFunctions, getAutoImports: () => unimport.getImportMap() })
+    const code = `import { useAutoImported } from '#app'\nuseAutoImported()`
+
+    expect(await unimportTransform(code)).toBeUndefined()
+
+    await unimport.modifyDynamicImports(imports => [
+      ...imports,
+      { from: '#app', name: 'useAutoImported', as: 'useAutoImported' },
+    ])
+
+    expect(await unimportTransform(code)).toContain('/* nuxt-injected */')
+  })
+
+  it('should handle an undefined auto-imports getter result', async () => {
+    const noAutoImportsTransform = createTransform({ keyedFunctions, getAutoImports: () => undefined })
+
+    expect(await noAutoImportsTransform(`import { useKey } from '#app'\nuseKey()`)).toContain('/* nuxt-injected */')
+    expect(await noAutoImportsTransform(`import { useAutoImported } from '#app'\nuseAutoImported()`)).toBeUndefined()
   })
 })
 
