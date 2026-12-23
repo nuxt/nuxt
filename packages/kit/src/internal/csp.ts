@@ -85,7 +85,14 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
   for (const tag of ['script', 'style'] as const) {
     const sources = directives.get(targets[tag])
     const isStrict = sources?.includes('\'strict-dynamic\'')
-    if (!sources || sources.includes('\'none\'') || (sources.includes('\'unsafe-inline\'') && !isStrict)) { continue }
+    if (!sources || sources.includes('\'none\'')) { continue }
+    // a nonce allows the scripts on the CDN, but hashes do not
+    const withCdn = cdnOrigin && tag === 'script' ? [...new Set([...sources, cdnOrigin])] : sources
+    if (sources.includes('\'unsafe-inline\'') && !isStrict) {
+      directives.set(targets[tag], withCdn)
+      withNonce.set(targets[tag], withCdn)
+      continue
+    }
     const inline = [...hashInlineTags(spaTemplate, tag), PLACEHOLDERS[tag]]
     withNonce.set(targets[tag], [...sources, ...inline])
     if (dev && tag === 'style') {
@@ -94,7 +101,7 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
       continue
     }
     // trust from `'strict-dynamic'` does not reach the static imports of a module allowed by its hash
-    const hosts = isStrict ? ['\'self\'', ...cdnOrigin ? [cdnOrigin] : [], ...sources.filter(source => source !== '\'strict-dynamic\'' && !BROAD_SOURCE_RE.test(source))] : sources
+    const hosts = isStrict ? ['\'self\'', ...withCdn.filter(source => source !== '\'strict-dynamic\'' && !BROAD_SOURCE_RE.test(source))] : withCdn
     directives.set(targets[tag], [...hosts, ...tag === 'style' ? [EMPTY_HASH] : [], ...inline])
   }
   const hash = serialize(directives)

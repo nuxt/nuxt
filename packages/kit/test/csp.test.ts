@@ -146,6 +146,21 @@ describe('compileCsp', () => {
     }
   })
 
+  it.each<[Record<string, string[] | false>, string | undefined, string | undefined]>([
+    [{ 'script-src': ['\'self\''] }, '\'self\' \'nuxt-script\'', '\'self\' https://cdn.example.com \'nuxt-script\''],
+    [{ 'script-src-elem': ['\'self\''], 'script-src': ['\'none\''] }, '\'none\'', '\'none\''],
+    [{ 'script-src': ['\'self\'', '\'unsafe-inline\''] }, '\'self\' \'unsafe-inline\' https://cdn.example.com', '\'self\' \'unsafe-inline\' https://cdn.example.com'],
+    [{ 'script-src': ['\'none\''] }, '\'none\'', '\'none\''],
+    [{ 'script-src': false }, undefined, undefined],
+  ])('allows scripts from `app.cdnURL` where no nonce does with %j', (directives, nonce, hash) => {
+    const policy = compileCsp(createNuxt({ directives }, { app: { cdnURL: 'https://cdn.example.com/' } }))!
+    expect(parse(policy.nonce)['script-src']).toBe(nonce)
+    expect(parse(policy.hash)['script-src']).toBe(hash)
+    if (directives['script-src-elem']) {
+      expect(parse(policy.hash)['script-src-elem']).toContain('https://cdn.example.com')
+    }
+  })
+
   it('allows what each builder needs in development', () => {
     const vite = compileCsp(createNuxt({ directives: { 'upgrade-insecure-requests': true } }, { dev: true }))!
     expect(parse(vite.nonce)).toMatchObject({ 'connect-src': '\'self\' ws: wss:', 'style-src': '\'self\' \'nuxt-style\'', 'script-src': '\'strict-dynamic\' \'nuxt-script\'' })
