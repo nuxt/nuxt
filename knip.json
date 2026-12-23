@@ -179,7 +179,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "ohash",
         "vue-devtools-stub",
         "@babel/plugin-proposal-decorators",
         "@babel/plugin-syntax-typescript"
@@ -299,7 +298,6 @@
         "raw-loader",
         "rolldown-string",
         "time-fix-plugin",
-        "tinyglobby",
         "unenv",
         "unplugin",
         "url-loader",
