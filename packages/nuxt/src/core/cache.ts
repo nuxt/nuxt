@@ -915,10 +915,11 @@ function getHashedOptions (nuxt: Nuxt, ignored = IGNORED_OPTIONS, seen?: WeakMap
 
 function getPathReplacements (nuxt: Nuxt): Array<[string, string]> {
   const { buildDir, rootDir, typesDir } = nuxt.options
+  // by default, `buildDir` and `typesDir` are the same directory until `buildDir` moves
+  const hasMoved = typesDir === join(rootDir, '.nuxt') && buildDir === join(rootDir, 'node_modules/.cache/nuxt/.nuxt')
   return [
     [buildDir, '<buildDir>'],
-    // the default `typesDir` is the same directory as `buildDir` until that moves
-    ...typesDir === join(rootDir, '.nuxt') ? [[typesDir, '<buildDir>'] as [string, string]] : [],
+    ...hasMoved ? [[typesDir, '<buildDir>'] as [string, string]] : [],
     [relative(rootDir, buildDir), '<buildDir>'],
   ]
 }
