@@ -181,14 +181,14 @@ const NITRO_VIRTUAL_PREFIX_RE = new RegExp(`^${escapeRE(NITRO_VIRTUAL_PREFIX)}`)
  * string referencing the per-component style chunks by output-relative paths,
  * which we inline into the ssr entry where those paths resolve.
  */
-const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles'])
+const DEFERRED_KEYS = new Set<keyof NuxtBuildOutputs>(['clientManifest', 'clientPrecomputed', 'entryChunkName', 'entryIds', 'ssrStyles', 'sriHashes'])
 
 /**
  * Deferred build outputs whose provider returns its final value synchronously
  * once nothing is left to wait for. Such a value is inlined in `load()`, and only
  * a pending one is deferred.
  */
-const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName'])
+const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName', 'sriHashes'])
 
 /**
  * Named exports a deferred build output provides. Each one gets its own
@@ -696,13 +696,13 @@ function hashVirtual (code: string | undefined, replacements: PathReplacements):
 
 const NITRO_VIRTUAL_EXCLUDE_RE = /^(?:\.\.?(?:[\\/]|$)|[\0\\/]|[a-z]:[\\/])/i
 
-function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   const virtuals: Record<string, string> = {}
   const replacements = (root: string) => getBuildDirReplacements(root, nitro.options.buildDir, nuxt.options.typesDir)
   let server: ViteDevServer | undefined
 
   if (nuxt.options.dev) {
-    nuxt.hook('app:templatesGenerated', async () => {
+    const reloadChanged = async () => {
       const environment = server?.environments.ssr
       if (!environment) { return }
       for (const specifier in virtuals) {
@@ -713,7 +713,10 @@ function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
           await environment.reloadModule(module)
         }
       }
-    })
+    }
+    nuxt.hook('app:templatesGenerated', reloadChanged)
+    // the renderer config contains the CSP of route rules, which can change without any app template
+    nitro.hooks.hook('build:reload', reloadChanged)
   }
 
   const resolveIdHook: {

@@ -145,12 +145,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
                   if (!input && !build.rolldownOptions.input && !build.lib && typeof build.ssr !== 'string') {
                     continue
                   }
-                  logger.restoreAll()
-                  try {
-                    await builder.build(environment)
-                  } finally {
-                    logger.wrapAll()
-                  }
+                  await builder.build(environment)
                   await nuxt.callHook('vite:compiled')
                 }
               },

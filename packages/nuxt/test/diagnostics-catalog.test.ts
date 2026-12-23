@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync } from 'node:fs'
 import { glob } from 'tinyglobby'
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 // Build-time (NUXT_B) catalogs.
 import { buildDiagnostics, bundlerDiagnostics, componentDiagnostics, configDiagnostics, headDiagnostics, pageDiagnostics, pluginDiagnostics } from '@nuxt/kit/internal'
@@ -30,7 +30,11 @@ import { optionsDiagnostics } from '../src/config/diagnostics.ts'
 // hoisted above the imports: `import.meta.dev` gates entries out of production builds, so without
 // this the catalogs load without their development-only entries and the sweeps below go blind
 vi.hoisted(() => {
-  ;(globalThis as { __TEST_DEV__?: boolean }).__TEST_DEV__ = true
+  vi.stubGlobal('__TEST_DEV__', true)
+})
+
+afterAll(() => {
+  vi.unstubAllGlobals()
 })
 
 const catalogs = {

@@ -15,10 +15,12 @@ const tmpDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-ssr-external-re
 afterAll(() => rm(tmpDir, { recursive: true, force: true }))
 
 await writeFiles(tmpDir, {
+  'package.json': JSON.stringify({ type: 'module' }),
   'node_modules/esm/package.json': JSON.stringify({ type: 'module' }),
   'node_modules/esm/dist/index.js': 'export default 1',
   'node_modules/cjs/package.json': JSON.stringify({}),
   'node_modules/cjs/index.js': 'module.exports = 1',
+  'node_modules/no-pkg/index.js': 'module.exports = 1',
 })
 
 const importer = join(tmpDir, 'app.vue')
@@ -54,6 +56,14 @@ describe('fetchModuleWithResolve', () => {
     await expect(fetch('to-cjs')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/cjs/index.js')).href, type: 'commonjs' })
     await expect(fetch('to-mjs')).resolves.toMatchObject({ type: 'module' })
     await expect(fetch('to-cts')).resolves.toMatchObject({ type: 'commonjs' })
+    expect(fetchModule).not.toHaveBeenCalled()
+  })
+
+  it('stops at node_modules when a package has no package.json', async () => {
+    const { fetch, fetchModule } = setup({
+      'to-no-pkg': { id: join(tmpDir, 'node_modules/no-pkg/index.js') },
+    })
+    await expect(fetch('to-no-pkg')).resolves.toEqual({ externalize: pathToFileURL(join(tmpDir, 'node_modules/no-pkg/index.js')).href, type: 'commonjs' })
     expect(fetchModule).not.toHaveBeenCalled()
   })
 

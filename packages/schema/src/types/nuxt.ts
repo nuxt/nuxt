@@ -4,6 +4,7 @@ import type { NuxtIgnoreMatcher } from './ignore.ts'
 import type { NuxtModule } from './module.ts'
 import type { NuxtHooks, NuxtLayout, NuxtMiddleware, NuxtPage, WatchEvent } from './hooks.ts'
 import type { Component } from './components.ts'
+import type { CSPSourceDirective } from './csp.ts'
 import type { NuxtOptions, NuxtServerBuilder } from './config.ts'
 import type { NuxtDebugContext } from './debug.ts'
 import type { Import } from 'unimport'
@@ -143,6 +144,8 @@ export interface NuxtBuildOutputs {
   entryChunkName: () => string | Promise<string>
   /** Module body exporting the entry module IDs used for inline style extraction. */
   entryIds: () => string | Promise<string>
+  /** Module body exporting build-time Subresource Integrity hashes keyed by client asset file path. */
+  sriHashes: () => string | Promise<string>
 }
 
 /**
@@ -389,6 +392,16 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuildState'?: Map<string, { save: () => unknown, restore: (state: any) => void }>
+  /**
+   * CSP sources registered by modules with `addCspSources()`, by directive.
+   * @internal
+   */
+  '_cspSources'?: Map<CSPSourceDirective, Set<string>>
+  /**
+   * ID of each CSP route rule, by method and normalized path.
+   * @internal
+   */
+  '_cspRuleIds'?: Map<string, number>
 
   /**
    * The client build, while it runs alongside the server build.

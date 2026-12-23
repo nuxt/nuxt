@@ -49,10 +49,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })
@@ -87,10 +84,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })
@@ -127,10 +121,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })

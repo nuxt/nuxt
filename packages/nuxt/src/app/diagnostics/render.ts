@@ -31,11 +31,6 @@ export const renderDiagnostics = !import.meta.dev
           fix: 'Wrap the page component\'s template in a single root element (e.g. a `<div>`).',
           docs: false,
         },
-        NUXT_E4005: {
-          why: (p: { name: string }) => `Server component "${p.name}" must have a single root element. (HTML comments are considered elements as well.)`,
-          fix: 'Wrap the server component\'s template in a single root element (e.g. a `<div>`).',
-          docs: false,
-        },
         NUXT_E4006: {
           why: 'SSR rendering failed inside `<NuxtClientFallback>`, falling back to client-side rendering.',
           fix: 'Fix the SSR error in the wrapped component. The client-side fallback will be used until then.',
@@ -69,11 +64,6 @@ export const renderDiagnostics = !import.meta.dev
         NUXT_E4012: {
           why: (p: { name: string, status: number, detail: string }) => `Failed to parse island response for \`${p.name}\` (HTTP ${p.status}): ${p.detail}`,
           fix: 'Check that the server component endpoint is returning valid HTML. The server may have returned an error page.',
-        },
-        NUXT_E4013: {
-          why: (p: { source: number }) => `The v-for range expects an integer value but got ${p.source}.`,
-          fix: 'Use `Math.floor()` or `Math.round()` to convert the value to an integer.',
-          docs: false,
         },
         NUXT_E4014: {
           why: (p: { dir: string }) => `No pages found. \`<NuxtPage>\` requires at least one page component in the \`${p.dir}/\` directory.`,
@@ -116,11 +106,6 @@ export const renderDiagnostics = !import.meta.dev
           fix: 'Move the attributes onto an element inside the slot, or wrap the content in a single vdom root.',
           docs: false,
         },
-        NUXT_E4022: {
-          why: 'A vapor component cannot be teleported as an interactive island. Island client hydration reads the wrapped component from its VNode, which a vapor slot does not expose.',
-          fix: 'Use a vdom component for `nuxtClient` islands.',
-          docs: false,
-        },
         NUXT_E4023: {
           why: (p: { name: string }) => `\`${p.name}\` is not a globally registered component, so preloading it did nothing. Only global components can be preloaded, as a local import is resolved by the component that imports it.`,
           fix: (p: { name: string }) => `Register \`${p.name}\` globally (\`components/global/\`, or \`global: true\` when adding it from a module), or remove the call.`,
@@ -134,6 +119,46 @@ export const renderDiagnostics = !import.meta.dev
         NUXT_E4025: {
           why: '`<NuxtErrorBoundary>` caught an error during server-side rendering and rendered its `#error` slot instead of its default slot.',
           fix: 'Fix the error thrown by the content of the boundary, or handle it with the `@error` event.',
+          docs: false,
+        },
+        NUXT_E4026: {
+          why: (p: { slot: string }) => `The content of the island's \`${p.slot}\` slot holds unbalanced fragment comments (\`<!--[-->\` or \`<!--]-->\`), so it is not hydrated.`,
+          fix: 'Check that the slot content does not hold raw `<!--[-->` or `<!--]-->` comments, such as ones from `v-html`.',
+          docs: false,
+        },
+        NUXT_E4027: {
+          why: (p: { src: string }) => `No loader is registered for the island chunk \`${p.src}\`.`,
+          fix: 'Mark the component with `v-load-client` in a `.vue` template so it is scanned at build time.',
+          docs: false,
+        },
+        NUXT_E4028: {
+          why: (p: { max: number }) => `Island HTML has more than ${p.max} slot placeholders for the page's slots, so the others render their fallback.`,
+          fix: 'Render fewer slot placeholders in the island, for example by paginating a `v-for` over a slot.',
+          docs: false,
+        },
+        NUXT_E4029: {
+          why: (p: { max: number }) => `Island HTML nests slots in slot fallbacks more than ${p.max} deep, so the deeper slots are not rendered.`,
+          fix: (p: { max: number }) => `Nest slots at most ${p.max} fallbacks deep in the island.`,
+          docs: false,
+        },
+        NUXT_E4030: {
+          why: (p: { name: string }) => `\`<${p.name} v-load-client>\` has no scanned client chunk, as with a \`<component :is>\` target, so it rendered inline without island markers and stays static on the client.`,
+          fix: 'Put `v-load-client` on the tag of a component imported in the file\'s `<script>` or auto-imported, so the build scans it.',
+          docs: false,
+        },
+        NUXT_E4031: {
+          why: (p: { slot: string, name: string }) => `Slot \`${p.slot}\` of \`<${p.name} v-load-client>\` was not rendered on the server and could not be rendered without slot props, so the client gets no content for it.`,
+          fix: 'Render the slot in the component on the server, or make the slot render without slot props.',
+          docs: false,
+        },
+        NUXT_E4032: {
+          why: (p: { name: string, islandKey: string }) => `\`<NuxtIsland name="${p.name}">\` has no valid marker nonces in the inline payload (\`islandNonces["${p.islandKey}"]\`), so it is fetched again instead of hydrated. This can happen when the page HTML was cached or changed after rendering.`,
+          fix: 'Serve the page HTML with the payload it was rendered with, and do not change it after rendering.',
+          docs: false,
+        },
+        NUXT_E4033: {
+          why: (p: { slot: string, name: string }) => `Slot \`${p.slot}\` of \`<${p.name} v-load-client>\` was called on the client with slot props the server did not render it with, so it renders the slot's fallback content.`,
+          fix: 'The slot content only exists for the slot props the server rendered. Render client-driven content inside the client component, or pass the data as props.',
           docs: false,
         },
       },

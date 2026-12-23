@@ -6,6 +6,8 @@ import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
+import { setupCsp } from '../csp/setup.ts'
+import { nuxtIslandPath } from '../islands-v2/module.ts'
 import { setupChromeDevtools } from './chrome-devtools.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
@@ -49,11 +51,7 @@ function isPagesEnabled (nuxt: Nuxt) {
  * can see (and override) them.
  */
 export function addBuiltinsBeforeModules (nuxt: Nuxt) {
-  // TODO: revert when deep server component config is properly bundle-split: https://github.com/nuxt/nuxt/pull/29956
-  const islandsConfig = nuxt.options.experimental.componentIslands
-  if (nuxt.options.dev || !(typeof islandsConfig === 'object' && islandsConfig.selectiveClient === 'deep')) {
-    addBuiltinComponent(nuxt, ['NuxtWelcome', 'welcome'])
-  }
+  addBuiltinComponent(nuxt, ['NuxtWelcome', 'welcome'])
 
   for (const component of builtinComponents) {
     addBuiltinComponent(nuxt, component)
@@ -97,7 +95,7 @@ export function addBuiltinsAfterModules (nuxt: Nuxt) {
   const { experimental } = nuxt.options
 
   if (experimental.componentIslands) {
-    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island'])
+    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island', { filePath: nuxtIslandPath }])
   }
 
   if (experimental.deferPrefetchHints) {
@@ -153,6 +151,8 @@ export function addBuiltinsAfterModules (nuxt: Nuxt) {
   if (nuxt.options.dev && experimental.chromeDevtoolsProjectSettings) {
     setupChromeDevtools(nuxt)
   }
+
+  setupCsp(nuxt)
 }
 
 /**

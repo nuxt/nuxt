@@ -24,6 +24,7 @@ const knownMatcher = (_method: string, path: string) => path === '/known' ? 1 : 
 let matcher: (method: string, path: string) => unknown = knownMatcher
 
 vi.mock('nuxt/internal/renderer-config', () => ({
+  NUXT_CSP: false,
   get NUXT_PAGE_MATCHER () {
     return matcher
   },

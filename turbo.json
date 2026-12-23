@@ -64,8 +64,49 @@
       "outputs": [".nuxt/**"]
     },
     "//#test:prepare": {
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
       "outputs": ["test/fixtures/*/.nuxt/**"],
       "tags": ["ci:cpus:4"]
+    },
+    "//#ci:browser": {
+      "inputs": ["scripts/ci-browser.sh", "pnpm-workspace.yaml"],
+      "outputs": [".ci-browser/**"],
+      "tags": ["ci:os:ubuntu"]
+    },
+    "//#ci:fixtures:vite": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:fixtures:webpack": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:8"]
+    },
+    "//#ci:fixtures:nitro2-vite": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:fixtures:nitro2-webpack": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:8"]
+    },
+    "//#ci:e2e:1": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:e2e:2": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
+    },
+    "//#ci:e2e:3": {
+      "dependsOn": ["//#ci:browser", "//#test:prepare"],
+      "inputs": ["$TURBO_DEFAULT$", "!docs/**", "!.github/**", "!*.md"],
+      "tags": ["ci", "ci:os:ubuntu", "ci:cpus:4"]
     },
     "//#lint": {},
     "//#lint:ci": {

@@ -18,7 +18,7 @@ import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 import _routes, { handleHotUpdate } from '#build/routes'
 import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
-import { pageIslandRoutes } from '#build/components.islands.mjs'
+import { pageIslandRoutes } from '#build/components.islands'
 import { serverPathFallback, staticRoutes, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
@@ -259,7 +259,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     // prerendered payload).
     const hasDeferredRoute = import.meta.client
       && nuxtApp.isHydrating
-      && nuxtApp.payload.prerenderedAt
+      && nuxtApp.payload.prerenderedAt !== undefined
       && nuxtApp.payload.path
       && initialURL.replace(PATH_TRAILING_SLASH_RE, '') !== nuxtApp.payload.path.replace(PATH_TRAILING_SLASH_RE, '')
       && isSamePath(router.currentRoute.value.path, nuxtApp.payload.path)

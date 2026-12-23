@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { headDiagnostics, resolveCspRendererConfig, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
 import type { SerializableHead } from '@unhead/vue/types'
 import type { Unimport } from 'unimport'
@@ -194,12 +194,20 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       dependsOn: [],
       getContents () {
         const client = JSON.stringify(resolveNuxtUnhead('@unhead/vue/client'))
+        const csp = resolveCspRendererConfig(nuxt)
+        const cspImports = csp.hasNonce
+          ? [`import { cspClientNoncePlugin } from ${JSON.stringify(resolve(distDir, 'csp/runtime/client-nonce.client'))};`]
+          : []
+        const optionsExpr = csp.hasNonce
+          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspClientNoncePlugin()] }`
+          : 'unheadOptions'
         if (!ssrStreamingEnabled) {
           return [
             `import { createHead } from ${client};`,
+            ...cspImports,
             `import unheadOptions from '#build/unhead-options.mjs';`,
             `export { appComponentHead } from '#build/unhead.config.mjs';`,
-            `export const createClientHead = () => createHead(unheadOptions);`,
+            `export const createClientHead = () => createHead(${optionsExpr});`,
           ].join('\n')
         }
         // `createStreamableHead` consumes the `window.__unhead__` queue populated during SSR
@@ -207,9 +215,10 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
         return [
           `import { createHead } from ${client};`,
           `import { createStreamableHead } from ${JSON.stringify(resolveNuxtUnhead('@unhead/vue/stream/client'))};`,
+          ...cspImports,
           `import unheadOptions from '#build/unhead-options.mjs';`,
           `export { appComponentHead } from '#build/unhead.config.mjs';`,
-          `export const createClientHead = () => createStreamableHead(unheadOptions) || createHead(unheadOptions);`,
+          `export const createClientHead = () => { const opts = ${optionsExpr}; return createStreamableHead(opts) || createHead(opts); };`,
         ].join('\n')
       },
     })
