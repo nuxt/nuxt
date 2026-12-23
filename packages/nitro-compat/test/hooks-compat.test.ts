@@ -1600,6 +1600,83 @@ describe('nitro v2 plugin wrapper', () => {
     expect(callHookWith).toHaveBeenCalledWith(expect.any(Function), 'custom', 1)
   })
 
+  it.each([
+    ['HookableCore', () => new HookableCore<Record<string, (...args: any[]) => any>>()],
+    ['hooks without `_hooks`', () => {
+      const registered = new Map<string, Array<(...args: any[]) => any>>()
+      const facade = {
+        hook (name: string, fn: (...args: any[]) => any) {
+          registered.set(name, [...registered.get(name) ?? [], fn])
+          return () => { facade.removeHook(name, fn) }
+        },
+        removeHook (name: string, fn: (...args: any[]) => any) {
+          const list = registered.get(name)
+          const index = list?.indexOf(fn) ?? -1
+          if (index !== -1) {
+            list!.splice(index, 1)
+          }
+        },
+        callHook: async (name: string, ...args: any[]) => {
+          for (const fn of [...registered.get(name) ?? []]) {
+            await fn(...args)
+          }
+        },
+      }
+      return facade
+    }],
+  ])('preserves response rollback and once-only listeners when dispatching via v5 `callHookWith` (%s)', async (_, create) => {
+    const report = vi.spyOn(nitroCompatServerDiagnostics, 'NUXT_E8008').mockImplementation(() => ({}) as any)
+    onTestFinished(() => { report.mockRestore() })
+
+    const hooks = create() as any
+    const nitroApp = { hooks }
+    plugin(nitroApp as any)
+
+    const onceSeen: unknown[] = []
+    wrapLegacyPlugin((app: any) => {
+      const original = app.hooks.callHook
+      app.hooks.callHook = (name: string, ...args: any[]) => {
+        if (name === 'beforeResponse') {
+          return app.hooks.callHookWith(async (fns: Array<(...a: any[]) => any>, hookArgs: any[]) => {
+            for (const fn of fns) {
+              await fn(...hookArgs)
+            }
+          }, name, ...args)
+        }
+        return original(name, ...args)
+      }
+
+      app.hooks.hook('beforeResponse', (event: any) => {
+        event.res.headers.set('x-valid', '1')
+      })
+      app.hooks.hook('beforeResponse', (event: any, response: any) => {
+        event.res.headers.set('x-rolled-back', '1')
+        response.body = 'replaced'
+      })
+      app.hooks.hookOnce('beforeResponse', (event: any, response: any) => {
+        onceSeen.push(response.body)
+        event.res.headers.set('x-once', '1')
+      })
+    }, 'modules/runtime/plugin.ts')(nitroApp as any)
+
+    const res1 = new Response('original', { headers: { 'content-type': 'text/html', 'content-length': '8' } })
+    await hooks.callHook('response', res1, { res: { headers: new Headers() } })
+    expect(await res1.text()).toBe('original')
+    expect(res1.headers.get('x-valid')).toBe('1')
+    expect(res1.headers.get('x-rolled-back')).toBe(null)
+    expect(res1.headers.get('x-once')).toBe('1')
+    expect(onceSeen).toEqual(['original'])
+    expect(report).toHaveBeenCalledWith({ hook: 'beforeResponse' })
+
+    const res2 = new Response('second', { headers: { 'content-type': 'text/html', 'content-length': '6' } })
+    await hooks.callHook('response', res2, { res: { headers: new Headers() } })
+    expect(await res2.text()).toBe('second')
+    expect(res2.headers.get('x-valid')).toBe('1')
+    expect(res2.headers.get('x-rolled-back')).toBe(null)
+    expect(res2.headers.get('x-once')).toBe(null)
+    expect(onceSeen).toEqual(['original'])
+  })
+
   it('reaches the listeners through a `callHook` a v2 plugin decorates', async () => {
     const listener = vi.fn()
     const decorator = vi.fn()
