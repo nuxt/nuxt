@@ -680,4 +680,32 @@ describe('resolveCspRendererConfig', () => {
 
     expect(app.plugins.map(plugin => plugin.src)).toEqual([expect.stringMatching(/webpack-nonce\.client\.[cm]?[jt]s$/)])
   })
+
+  it('registers CSP when the first rule to enable it is added in nitro:config', async () => {
+    const { createHooks } = await import('hookable')
+    const { runWithNuxtContext } = await import('@nuxt/kit')
+    const { setupCsp } = await import('../src/csp/setup.ts')
+    const hooks = createHooks()
+    const base = mockNuxt({ csp: false })
+    const nuxt = {
+      ...base,
+      options: { ...base.options, builder: '@nuxt/vite-builder', app: { buildAssetsDir: '/_nuxt/', cdnURL: '' }, experimental: {} },
+      hooks,
+      hook: hooks.hook.bind(hooks),
+      callHook: hooks.callHook.bind(hooks),
+      buildOutputs: {},
+    } as any
+
+    runWithNuxtContext(nuxt, () => setupCsp(nuxt))
+    expect(nuxt.buildOutputs.sriHashes).toBeUndefined()
+
+    const routeRules: Record<string, any> = { '/late': { csp: true } }
+    const sync = vi.fn()
+    nuxt._nitro = { options: { routeRules }, routing: { sync } }
+    await runWithNuxtContext(nuxt, () => hooks.callHook('app:templates', { plugins: [] }))
+
+    expect(routeRules['/late']['~cspRules']).toBeDefined()
+    expect(sync).toHaveBeenCalled()
+    expect(nuxt.buildOutputs.sriHashes).toBeDefined()
+  })
 })

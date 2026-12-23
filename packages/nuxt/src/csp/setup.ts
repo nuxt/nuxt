@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { resolve } from 'pathe'
-import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, resolvePath, setBuildOutput } from '@nuxt/kit'
+import { addPlugin, addRsbuildPlugin, addRspackPlugin, addVitePlugin, addWebpackPlugin, resolvePath, setBuildOutput, tryUseNitro } from '@nuxt/kit'
 import { addClientBuildState, assignCspRouteRuleIds, buildDiagnostics, resolveCspRendererConfig, resolveSriHashKey, waitForClientBuild } from '@nuxt/kit/internal'
 import type { CspRendererConfig } from '@nuxt/kit/internal'
 import type { CSPHashAlgorithm, Nuxt, NuxtPlugin } from '@nuxt/schema'
@@ -11,27 +11,22 @@ import type { CspViolationDetail } from './runtime/format-violation.ts'
 
 const SRI_ASSET_RE = /\.(?:[cm]?js|css)$/i
 
-/**
- * Configure built-in CSP, SRI, and route-rule markers after modules have resolved.
- * Registers nothing when CSP is disabled (unless `experimental.inlineRouteRules` may enable it per page).
- */
+/** Configure built-in CSP, SRI, and route-rule markers after modules have resolved. Registers nothing while CSP is disabled. */
 export function setupCsp (nuxt: Nuxt): void {
   const csp = resolveCspRendererConfig(nuxt)
   if (csp.enabled) {
     registerCsp(nuxt, csp)
     return
   }
-  if (nuxt.options.experimental.inlineRouteRules) {
-    // inline route rules are known once pages are scanned, after the app has resolved its plugins
-    nuxt.hooks.hookOnce('app:templates', async (app) => {
-      const resolved = resolveCspRendererConfig(nuxt)
-      if (resolved.enabled) {
-        for (const plugin of registerCsp(nuxt, resolved)) {
-          app.plugins.push({ ...plugin, src: await resolvePath(plugin.src) })
-        }
+  // a route rule can still enable CSP, from `nitro:config` or inline in a page, once the app has resolved its plugins
+  nuxt.hooks.hookOnce('app:templates', async (app) => {
+    const resolved = resolveCspRendererConfig(nuxt)
+    if (resolved.enabled) {
+      for (const plugin of registerCsp(nuxt, resolved)) {
+        app.plugins.push({ ...plugin, src: await resolvePath(plugin.src) })
       }
-    })
-  }
+    }
+  })
 }
 
 function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
@@ -39,13 +34,19 @@ function registerCsp (nuxt: Nuxt, csp: CspRendererConfig): NuxtPlugin[] {
   const plugins: NuxtPlugin[] = []
 
   assignCspRouteRuleIds(nuxt)
-  nuxt.hook('nitro:init', (nitro) => {
+  const assignNitroRuleIds = (nitro: { options: unknown }) => {
     const rules = (nitro.options as { routeRules?: Record<string, Record<string, any>> }).routeRules
     if (rules) {
       assignCspRouteRuleIds(nuxt, rules)
       ;(nitro as { routing?: { sync?: () => void } }).routing?.sync?.()
     }
-  })
+  }
+  const nitro = tryUseNitro()
+  if (nitro) {
+    assignNitroRuleIds(nitro)
+  } else {
+    nuxt.hook('nitro:init', assignNitroRuleIds)
+  }
 
   if (nuxt.options.dev && !nuxt.options.test) {
     plugins.push(addPlugin({ src: resolve(runtimeDir, 'dev-violations.client'), _skipTypes: true }))
