@@ -79,6 +79,14 @@ describe('islands v2 `nuxt-client` alias', () => {
     expect(alias.warnings).toEqual([expect.stringMatching(/`nuxt-client`.*deprecated/)])
     expect(directive.warnings).toEqual([])
   })
+
+  it('suggests a condition that keeps falsy values static', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { fixes } = await scan('<Counter :nuxt-client="enabled" />')
+    warn.mockRestore()
+
+    expect(fixes).toEqual([expect.stringContaining('`v-load-client="!!(condition)"`')])
+  })
 })
 
 function compile (template: string, ssr: boolean): string {
@@ -96,6 +104,7 @@ function compile (template: string, ssr: boolean): string {
 async function scan (template: string) {
   const targets: Array<[string, ScannedImport]> = []
   const warnings: string[] = []
+  const fixes: Array<string | undefined> = []
   const warned = new Set<string>()
   await scanSfcSource(`<template><div>${template}</div></template>`, FILE, {
     root: '/app',
@@ -105,8 +114,10 @@ async function scan (template: string) {
     warn (key, report) {
       if (warned.has(key)) { return }
       warned.add(key)
-      warnings.push(report().message)
+      const diagnostic: Error & { fix?: string } = report()
+      warnings.push(diagnostic.message)
+      fixes.push(diagnostic.fix)
     },
   })
-  return { targets, warnings }
+  return { targets, warnings, fixes }
 }
