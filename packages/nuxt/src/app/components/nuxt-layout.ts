@@ -1,4 +1,4 @@
-import type { DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode } from 'vue'
+import type { DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode, VNodeProps } from 'vue'
 import { Suspense, computed, defineComponent, h, inject, mergeProps, nextTick, onBeforeUnmount, onMounted, provide, shallowReactive, shallowRef, unref } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
@@ -48,15 +48,18 @@ const nuxtLayoutProps = {
 
 type KeysOfUnion<T> = T extends unknown ? keyof T : never
 type ValueOfUnion<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? T[K] : never : never
+type StripIndexSignature<T> = 0 extends (1 & T)
+  ? never
+  : {
+      [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: T[K]
+    }
 
-// a layout whose props can't be resolved is typed as `any`, which would accept every attribute
-type ResolvedLayoutProps = { [K in keyof NuxtLayouts]: string extends keyof NuxtLayouts[K] ? never : NuxtLayouts[K] }[keyof NuxtLayouts]
+// Drop `any` and index signatures so an unresolved layout does not widen `<NuxtLayout>` to accept every attribute.
+type ResolvedLayoutProps = { [K in keyof NuxtLayouts]: StripIndexSignature<NuxtLayouts[K]> }[keyof NuxtLayouts]
 
-// attributes that are not props of `<NuxtLayout>` are passed on to the layout, so the props of every
-// layout are accepted. They are merged into one object (not a union of each layout's props) to keep
-// the component type intact, and are optional because the layout is not known yet.
+// Merge every layout's props into one optional object (rather than a union) to keep `DefineComponent` intact.
 type LayoutProps = {
-  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
+  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps | keyof VNodeProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
 }
 
 export default defineComponent({

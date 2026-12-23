@@ -69,6 +69,12 @@ declare module 'nuxt/app' {
       someProp: number
       function: () => void
     }
+    withIndexSignature: {
+      indexedKnownProp: boolean
+      name: number
+      [key: string]: unknown
+    }
+    withAnyProps: any
   }
 }
 
@@ -637,13 +643,22 @@ describe('layouts', () => {
   })
 
   it('NuxtLayout accepts the props of the layouts', () => {
-    // attributes on `<NuxtLayout>` are passed on to the layout as props
     type Props = InstanceType<typeof NuxtLayout>['$props']
     expectTypeOf<Props['aProp']>().toEqualTypeOf<number | undefined>()
     expectTypeOf<Props['someProp']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<Props['function']>().toEqualTypeOf<(() => void) | undefined>()
+    expectTypeOf<Props['indexedKnownProp']>().toEqualTypeOf<boolean | undefined>()
     expectTypeOf<Props>().not.toHaveProperty('unknownProp')
-    // it does not replace the props of `<NuxtLayout>` itself
     expectTypeOf<Props>().toHaveProperty('fallback')
+
+    h(NuxtLayout, { aProp: 42, someProp: 1, function: () => {}, indexedKnownProp: true })
+    // @ts-expect-error Invalid layout prop type
+    h(NuxtLayout, { aProp: 'invalid' })
+    // @ts-expect-error Layout prop named `name` does not override NuxtLayout's own `name` prop
+    h(NuxtLayout, { name: 123 })
+    // @ts-expect-error Unknown prop rejected even when a layout has an index signature or `any`
+    const _unknownProp: Props = { unknownProp: true }
+    void _unknownProp
   })
 
   it('setPageLayout recognizes named layouts and props', () => {
