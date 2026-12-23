@@ -103,7 +103,7 @@ describe('server-rendered CSP', () => {
     { 'cache-control': 'private', 'CDN-Cache-Control': 'public, max-age=600' },
     { 'Netlify-CDN-Cache-Control': 's-maxage=600' },
     { 'Surrogate-Control': 'max-age=600' },
-  ])('allows inline tags by hash when a shared cache can store a response with %o', async (headers) => {
+  ])('allows inline tags by hash when a shared cache can store a response with %j', async (headers) => {
     for (const { policy, state } of [await render({}, { rules: { headers } }), await render({}, { event: createEvent(Object.entries(headers) as Array<[string, string]>) })]) {
       expect(state.nonce).toBeUndefined()
       expect(policy).not.toContain('nonce-')
@@ -116,7 +116,7 @@ describe('server-rendered CSP', () => {
     { 'cache-control': 'no-cache' },
     { 'cache-control': 'public, max-age=0, must-revalidate' },
     { 'x-powered-by': 'public, max-age=600' },
-  ])('uses a nonce when a shared cache cannot reuse a response with %o', async (headers) => {
+  ])('uses a nonce when a shared cache cannot reuse a response with %j', async (headers) => {
     expect((await render({}, { rules: { headers } })).state.nonce).toBeTruthy()
   })
 
