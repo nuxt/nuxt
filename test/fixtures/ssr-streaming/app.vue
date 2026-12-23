@@ -8,6 +8,8 @@ const PrefetchProbe = defineAsyncComponent(() => import('./components/PrefetchPr
   <div>
     <div class="stream-progress" />
     <PrefetchProbe v-if="route.path === '/'" />
-    <NuxtPage />
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
   </div>
 </template>

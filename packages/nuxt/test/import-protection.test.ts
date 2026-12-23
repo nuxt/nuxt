@@ -1,7 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { runWithNuxtContext } from '@nuxt/kit'
+import { installModules } from '@nuxt/kit/internal'
 import { ImpoundPlugin } from 'impound'
-import { createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
-import type { NuxtOptions } from '../schema.ts'
+import { addImportProtectionPlugins, createImportProtectionIdFilter, createImportProtectionPatterns } from '../src/core/plugins/import-protection.ts'
+import type { Nuxt, NuxtOptions } from '../schema.ts'
 
 const testsToTriggerOn = [
   ['~/nuxt.config', 'app.vue', true],
@@ -64,17 +69,130 @@ describe('import protection', () => {
 
     expect(await transformWithImportProtection('nuxt/server', 'server/api/hello.ts', 'nitro-app')).toBeFalsy()
   })
-})
 
-const transformWithImportProtection = (id: string, importer: string, context: 'nitro-app' | 'nuxt-app' | 'shared', errors: string[] = []) => {
-  const plugin = ImpoundPlugin.rollup({
-    cwd: '/root',
-    patterns: createImportProtectionPatterns({
+  it('should build a native resolveId filter that passes all denied specifiers and rejects safe ones', () => {
+    const patterns = createImportProtectionPatterns({
       options: {
         _installedModules: [
           // @ts-expect-error an incomplete module
           { entryPath: 'some-nuxt-module' },
         ],
+        rootDir: '/root',
+        srcDir: '/root/src/',
+        serverDir: '/root/src/server',
+      } satisfies Partial<NuxtOptions> as NuxtOptions,
+    }, { context: 'nuxt-app' })
+
+    const filter = createImportProtectionIdFilter([{ patterns }])
+    expect(filter).toBeInstanceOf(RegExp)
+
+    for (const [id, , isProtected] of testsToTriggerOn) {
+      if (isProtected) {
+        expect(filter!.test(id), `expected filter to allow denied id ${id}`).toBe(true)
+      }
+    }
+    expect(filter!.test('../server/api/test.ts')).toBe(true)
+    expect(filter!.test('./some-nuxt-module')).toBe(true)
+    expect(filter!.test('./some-nuxt-module?raw')).toBe(true)
+    expect(filter!.test('vue')).toBe(false)
+    expect(filter!.test('./Button.vue')).toBe(false)
+    expect(filter!.test('../utils/tv')).toBe(false)
+    expect(filter!.test('#imports')).toBe(false)
+  })
+
+  it('should not set hook-level order pre on Vite import protection resolveId', async () => {
+    const added: Array<{ resolveId?: unknown }> = []
+    const hooks: Array<(ctx: { config: { plugins: unknown[], environments: Record<string, object> } }) => Promise<void>> = []
+    const nuxt = {
+      options: {
+        dev: false,
+        rootDir: '/root',
+        srcDir: '/root/app',
+        serverDir: '/root/server',
+        dir: { shared: 'shared' },
+        _installedModules: [],
+      },
+      hook: (name: string, fn: (ctx: { config: { plugins: unknown[], environments: Record<string, object> } }) => Promise<void>) => {
+        if (name === 'vite:extend') {
+          hooks.push(fn)
+        }
+      },
+    } as unknown as Nuxt
+
+    runWithNuxtContext(nuxt, () => addImportProtectionPlugins(nuxt))
+    const config = { plugins: [] as unknown[], environments: { client: {}, ssr: {} } }
+    for (const fn of hooks) {
+      await fn({ config })
+    }
+    for (const plugin of config.plugins.flat()) {
+      added.push(plugin as { resolveId?: unknown })
+    }
+    const resolveIds = added.map(p => p.resolveId).filter(Boolean) as Array<{ order?: string, filter?: { id?: RegExp } }>
+    expect(resolveIds.length).toBeGreaterThan(0)
+    for (const hook of resolveIds) {
+      expect(hook.filter?.id).toBeInstanceOf(RegExp)
+      expect(hook.order).toBeUndefined()
+    }
+  })
+})
+
+describe('import protection of a linked module', () => {
+  let dir: string
+  let installedModules: NuxtOptions['_installedModules']
+
+  beforeAll(async () => {
+    dir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-import-protection-')))
+    const packages = {
+      'linked-library': { '.': './index.mjs', './nuxt': './module.mjs' },
+      'linked-module': { '.': './module.mjs', './runtime': './index.mjs' },
+    }
+    await mkdir(join(dir, 'app/node_modules'), { recursive: true })
+    for (const [name, exports] of Object.entries(packages)) {
+      await mkdir(join(dir, name))
+      await writeFile(join(dir, name, 'package.json'), JSON.stringify({ name, exports }))
+      await writeFile(join(dir, name, 'index.mjs'), 'export const library = true\n')
+      await writeFile(join(dir, name, 'module.mjs'), 'export default () => {}\n')
+      await symlink(join(dir, name), join(dir, 'app/node_modules', name), 'junction')
+    }
+
+    const nuxt = {
+      hook: () => () => {},
+      callHook: () => Promise.resolve(),
+      options: {
+        rootDir: join(dir, 'app'),
+        alias: {},
+        build: { transpile: [] },
+        modulesDir: [join(dir, 'app/node_modules')],
+        _layers: [],
+        _installedModules: [],
+      },
+    } as unknown as Nuxt
+    await installModules(new Map(Object.keys(packages).map(name => [name, {}])), new Set(), nuxt)
+    installedModules = nuxt.options._installedModules
+  })
+
+  afterAll(() => rm(dir, { recursive: true, force: true }))
+
+  it.each([
+    ['linked-library', false],
+    ['linked-library/nuxt', true],
+    ['linked-module', true],
+    ['linked-module/runtime', false],
+  ])('should handle an import of %s (protected: %s)', async (id, isProtected) => {
+    const result = await transformWithImportProtection(id, 'components/Component.vue', 'nuxt-app', [], installedModules)
+    expect(!!result).toBe(isProtected)
+  })
+})
+
+// @ts-expect-error an incomplete module
+const someNuxtModule: NuxtOptions['_installedModules'][number] = { entryPath: 'some-nuxt-module' }
+
+const transformWithImportProtection = (id: string, importer: string, context: 'nitro-app' | 'nuxt-app' | 'shared', errors: string[] = [], installedModules = [someNuxtModule]) => {
+  const plugin = ImpoundPlugin.rollup({
+    cwd: '/root',
+    patterns: createImportProtectionPatterns({
+      options: {
+        _installedModules: installedModules,
         rootDir: '/root',
         srcDir: '/root/src/',
         serverDir: '/root/src/server',

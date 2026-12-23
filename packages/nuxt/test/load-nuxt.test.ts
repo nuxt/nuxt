@@ -10,6 +10,8 @@ import { logger, resolvePath, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { findWorkspaceDir } from 'pkg-types'
 import { _generateTypes } from '../../kit/src/template.ts'
 import { configDiagnostics } from '@nuxt/kit/internal'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { loadNuxt } from '../src/index.ts'
 import type { NitroConfig, NuxtConfig, NuxtOptions } from '../schema.ts'
 import type { NuxtPerfProfiler } from '../src/core/perf.ts'
@@ -123,11 +125,14 @@ describe('loadNuxt', () => {
   it('profiles CLI startup and config loading when `debug.perf` is set by the environment', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
     ;(globalThis as any).__nuxt_cli__ = { startTime: Date.now() - 1000 }
     onTestFinished(() => { delete (globalThis as any).__nuxt_cli__ })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -138,14 +143,18 @@ describe('loadNuxt', () => {
     expect(startup!.duration).toBeGreaterThanOrEqual(950)
     expect(config).toMatchObject({ memoryUnmeasured: true })
     expect(config!.duration).toBeGreaterThanOrEqual(45)
+    logs.expectNoLogs()
   })
 
   it('profiles config loading without a CLI start time', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -155,6 +164,7 @@ describe('loadNuxt', () => {
     expect(report.phases.find(p => p.name === 'startup')).toBeUndefined()
     expect(config!.duration).toBeGreaterThanOrEqual(45)
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
+    logs.expectNoLogs()
   })
 
   it('reports options that were removed', async () => {
@@ -230,6 +240,7 @@ describe('loadNuxt', () => {
         "nuxt:pages",
         "nuxt:meta",
         "nuxt:components",
+        "nuxt:islands-v2",
         "nuxt:compiler",
         "nuxt:imports",
         "nuxt:nuxt-config-schema",

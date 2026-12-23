@@ -14,8 +14,10 @@ function cleanDist (outDir: string) {
 
 const RUNTIME_TREES = [
   'src/app',
+  'src/csp/runtime',
   'src/head/runtime',
   'src/components/runtime',
+  'src/islands-v2/runtime',
   'src/pages/runtime',
   'src/compiler/runtime',
   'src/webmcp/runtime',
@@ -32,6 +34,7 @@ const RUNTIME_NEVER_BUNDLE = [
   /^#build(\/|$)/,
   /^#internal(\/|$)/,
   /^#imports$/,
+  /^#islands-v2-manifest$/,
   /^#pages(\/|$)/,
   /^#unhead(\/|$)/,
   /^nuxt(\/|$)/,

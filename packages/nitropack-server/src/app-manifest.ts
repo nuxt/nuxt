@@ -4,7 +4,7 @@ import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import type { Nitro, NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
-import { isDynamicRouteRuleKey, normalizeRouteRuleKey, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
+import { isDynamicRouteRuleKey, normalizeRouteRuleKey, resolveBuildId, resolveBuildTimestamp, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { compareRoutes } from 'rou3'
 
@@ -16,12 +16,11 @@ import { relativeWithDot } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
-  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
-  const buildTimestamp = Date.now()
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: resolveBuildId(nuxt) }
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
   const tempDir = join(nuxt.options.buildDir, 'manifest')
+  const bundledManifest = join(nuxt.options.buildDir, 'app-manifest.json')
 
   nitroConfig.prerender ||= {}
   nitroConfig.prerender.ignore ||= []
@@ -42,7 +41,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     },
   )
 
-  nuxt.options.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+  nuxt.options.alias['#app-manifest'] = bundledManifest
 
   // keeps the generated tsconfigs independent of the build id
   addTemplate({
@@ -59,18 +58,20 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   // write stub manifest before build so external import of #app-manifest can be resolved
   if (!nuxt.options._prepare && !nuxt.options.dev) {
     nuxt.hook('build:before', async () => {
-      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
+      const manifest = JSON.stringify({
+        id: resolveBuildId(nuxt),
+        timestamp: resolveBuildTimestamp(nuxt),
         prerendered: [],
-      }))
+      })
+      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
+      await fsp.writeFile(join(tempDir, `meta/${resolveBuildId(nuxt)}.json`), manifest)
+      await fsp.writeFile(bundledManifest, manifest)
     })
   }
 
   nuxt.hook('nitro:config', (config) => {
     config.alias ||= {}
-    config.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+    config.alias['#app-manifest'] = bundledManifest
   })
 
   nuxt.hook('nitro:init', (nitro) => {
@@ -92,18 +93,19 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
         }
       }
 
+      // read here, as they change when the build cache cannot be used
+      const id = resolveBuildId(nuxt)
+      const timestamp = resolveBuildTimestamp(nuxt)
       const manifest = {
-        id: buildId,
-        timestamp: buildTimestamp,
+        id,
+        timestamp,
         prerendered: nuxt.options.dev ? [] : [...prerenderedRoutes].sort(),
       }
 
       await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, 'latest.json'), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
-      }))
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify(manifest))
+      await fsp.writeFile(join(tempDir, 'latest.json'), JSON.stringify({ id, timestamp }))
+      await fsp.writeFile(join(tempDir, `meta/${id}.json`), JSON.stringify(manifest))
+      await fsp.writeFile(bundledManifest, JSON.stringify(manifest))
     })
   })
 }

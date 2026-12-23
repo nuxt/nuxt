@@ -1,13 +1,14 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
-import { addRoute, createRouter } from 'rou3'
+import { addRoute, createRouter, findRoute } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { addTemplate, getLayerDirectories } from '@nuxt/kit'
 import { kServerApi } from '@nuxt/kit/internal'
-import type { Nuxt, ServerHandler } from '@nuxt/schema'
+import type { DevServerHandler, Nuxt, ServerHandler } from '@nuxt/schema'
 
 import { distDir } from './dirs.ts'
 import { isPrerendering } from './prerender.ts'
+import type { FindServerHandler, ServerHandlerFunction, ServerHandlerRoute } from './runtime/handlers.ts'
 
 const ROUTE_ENCODE_RE = /[^\x21-\x7E]|["#<>`]/gu
 
@@ -29,6 +30,42 @@ export function servedServerHandlers (nuxt: Nuxt): ServerHandler[] {
     const declared = [entry.env || []].flat()
     return isNuxtHandler(entry) && !isMiddleware(entry) && (!declared.length || declared.some(name => env.has(name)))
   })
+}
+
+/**
+ * The dev server handlers this builder serves: route handlers `addDevServerHandler()`
+ * resolved for the `nuxt` server API.
+ */
+export function servedDevServerHandlers (nuxt: Nuxt): DevServerHandler[] {
+  return (nuxt.options.devServerHandlers || []).filter(entry =>
+    (entry as unknown as Record<symbol, unknown>)[kServerApi] === 'nuxt'
+    && typeof entry.handler === 'function'
+    && !entry.middleware
+    && !!entry.route,
+  )
+}
+
+/** Build a runtime matcher for portable `nuxt` dev server handlers. */
+export function createDevServerHandlerMatcher (handlers: DevServerHandler[]): FindServerHandler | undefined {
+  if (!handlers.length) {
+    return
+  }
+  const router = createRouter<ServerHandlerRoute>()
+  const catchAll: ServerHandlerFunction[] = []
+  for (const entry of handlers) {
+    const route = (entry.route!.startsWith('/') ? entry.route! : `/${entry.route}`).replace(ROUTE_ENCODE_RE, encodeURIComponent)
+    const method = entry.method?.toUpperCase() || ''
+    const fn = entry.handler as ServerHandlerFunction
+    if (route === '/**' && !method) {
+      catchAll.push(fn)
+      continue
+    }
+    addRoute(router, method, route, { method, handlers: [fn] })
+  }
+  if (catchAll.length) {
+    addRoute(router, '', '/**', { method: '', handlers: catchAll, fallthrough: true })
+  }
+  return (method, path) => findRoute(router, method, path)
 }
 
 /** The server handler registrations a build with or without SSR does not serve. */

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { describe, expect, it, vi } from 'vitest'
 import { filterIslandProps, getIslandHash, serializeIslandProps } from '#app/island-hash'
 import { findReservedRootIslandPropKey, findUnsafeIslandPropKey } from '#app/island-props'
 
@@ -124,6 +125,26 @@ describe('getIslandHash', () => {
       expect(h).not.toMatch(/[-_]/)
     }
   })
+
+  it('matches node:crypto SHA-256 base64url across boundary lengths and Unicode inputs', () => {
+    for (const value of ['', 'a', 'x'.repeat(55), 'x'.repeat(56), 'x'.repeat(64), 'x'.repeat(130), '日本語🎉🚀']) {
+      const actual = getIslandHash({ name: 'Comp', props: { value } })
+      const canonical = JSON.stringify(['Comp', { value }, {}, undefined])
+      const expected = createHash('sha256').update(canonical).digest('base64url').replace(/[-_]/g, '')
+      expect(actual).toBe(expected)
+    }
+  })
+
+  it('matches the JavaScript implementation when the server runtime has node:crypto', () => {
+    const input = { name: 'Comp', props: { value: '日本語🎉🚀' }, context: { url: '/a' } }
+    const fallback = getIslandHash(input)
+    vi.stubGlobal('__TEST_SERVER__', true)
+    try {
+      expect(getIslandHash(input)).toBe(fallback)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 })
 
 describe('findUnsafeIslandPropKey', () => {
@@ -233,5 +254,19 @@ describe('findReservedRootIslandPropKey', () => {
 
   it('does not match keys that merely contain `as`', () => {
     expect(findReservedRootIslandPropKey({ aside: 1, hasChildren: true, canvas: 'x' }, undeclared)).toBeUndefined()
+  })
+
+  it('recognizes reserved props declared through mixins, extends, or __vccOpts', () => {
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { mixins: [{ props: ['as'] }] })).toBeUndefined()
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { extends: { props: { as: String } } })).toBeUndefined()
+    expect(findReservedRootIslandPropKey({ as: 'span' }, { __vccOpts: { props: ['as'] } })).toBeUndefined()
+  })
+
+  it('does not mutate prototype when filtering __proto__ in island props', () => {
+    const parsed = JSON.parse('{"__proto__":{"polluted":1},"ok":2}')
+    const filtered = filterIslandProps(parsed)
+    expect(Object.getPrototypeOf(filtered)).toBeNull()
+    expect(filtered.polluted).toBeUndefined()
+    expect(filtered.ok).toBe(2)
   })
 })

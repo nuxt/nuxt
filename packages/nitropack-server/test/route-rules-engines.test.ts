@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 import { defu } from 'defu'
 import type { Nuxt } from '@nuxt/schema'
@@ -8,9 +8,20 @@ import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { routeRulesMatching } from '../src/route-rules-matching.ts'
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from '../src/route-rules-utils.ts'
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
 import { droppedMiddleware, equivalentPathSpellingArbitrary, headerRouteRulesArbitrary, isSpecPayloadRequest, middlewareRouteRulesArbitrary, middlewareRouteRulesExamples, pathArbitrary, pathSpellingArbitrary, payloadPathVariants, pickClientKeys, routeRulesArbitrary, routeRulesExamples, separatedPathArbitrary, specPathReadings, specReadingKeys, specReadingsRouteRules, specRequestRouteRules, specRouteRules, weakenedRules } from '../../../test/route-rules-spec.ts'
 
 const CACHE_RULE_NAMES = ['cache', 'swr', 'isr']
+
+let logs: ConsoleCapture
+beforeEach(() => {
+  logs = captureConsole()
+})
+afterEach(() => {
+  logs.restore()
+  logs.expectOnly([/^\[NUXT_B7022\]/m])
+})
 
 const state = vi.hoisted(() => ({
   fold: true,

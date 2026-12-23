@@ -21,7 +21,7 @@ describe('setupAppManifest', () => {
     buildDir = await mkdtemp(join(tmpdir(), 'nitropack-manifest-'))
     const hooks: Record<string, () => Promise<void>> = {}
     const nuxt = {
-      options: { buildDir, buildId: 'build-id', dev: false, _prepare: false, alias: {}, app: { buildAssetsDir: '/_nuxt/' }, runtimeConfig: { app: {} } },
+      options: { buildDir, buildId: 'build-id', dev: false, _prepare: false, alias: {} as Record<string, string>, app: { buildAssetsDir: '/_nuxt/' }, runtimeConfig: { app: {} } },
       hook: (name: string, fn: () => Promise<void>) => { hooks[name] = fn },
     }
     setupAppManifest(nuxt as any, { publicAssets: [] }, { baseURL: '/', typesDir: join(buildDir, 'types') })
@@ -29,5 +29,6 @@ describe('setupAppManifest', () => {
 
     const manifest = JSON.parse(await readFile(join(buildDir, 'manifest/meta/build-id.json'), 'utf8'))
     expect(manifest).toEqual({ id: 'build-id', timestamp: expect.any(Number), prerendered: [] })
+    expect(JSON.parse(await readFile(nuxt.options.alias['#app-manifest']!, 'utf8'))).toEqual(manifest)
   })
 })

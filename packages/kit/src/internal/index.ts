@@ -32,10 +32,12 @@ export { lookupNodeModuleSubpath, parseNodeModulePath } from './node-module.ts'
 export type { ParsedNodeModulePath } from './node-module.ts'
 
 export { resolvePackageDeclaration } from './package-declaration.ts'
+export { tryGetPackageScope } from './package-json.ts'
 
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
+export { addBuildInputs, getBuildCacheDir, getDependencyHash, hashBuildValue, isBuildCacheEnabled } from './build-cache.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
 export { resolveAppEntry } from './app-entry.ts'
@@ -65,7 +67,7 @@ export type { ResolveModuleExportNamesOptions } from './exports.ts'
 
 export { kServerApi, kUnusedVariants } from '../nitro.ts'
 
-export { installModules } from '../module/install.ts'
+export { installModules, resolveModuleEntryPath } from '../module/install.ts'
 
 export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../constants.ts'
 
@@ -88,8 +90,10 @@ export { addClientBuildState, buildClientAndServer, restoreClientBuildState, sav
 export type { ClientBuildState } from './client-build-state.ts'
 
 export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
+export { assignCspRouteRuleIds, extractStaticHtmlHashes, isExecutableScriptType, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey, scanHtmlElements } from './csp.ts'
+export type { CspRendererConfig } from './csp.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 
-export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
+export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveBuildTimestamp, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'

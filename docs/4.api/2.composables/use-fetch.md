@@ -246,11 +246,18 @@ All fetch options can be given a `computed` or `ref` value. These will be watche
 **getCachedData default:**
 
 ```ts [Default getCachedData Implementation]
-const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
-  ? nuxtApp.payload.data[key]
-  : nuxtApp.static.data[key]
+const getDefaultCachedData = (key, nuxtApp, ctx) => {
+  if (nuxtApp.isHydrating) {
+    return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
+  }
+
+  if (ctx.cause === 'initial') {
+    return Object.hasOwn(nuxtApp.static.data, key) ? nuxtApp.static.data[key] : undefined
+  }
+}
 ```
-This only caches data when `experimental.payloadExtraction` in `nuxt.config` is enabled.
+
+Nuxt only populates `nuxtApp.static.data` when `experimental.payloadExtraction` in `nuxt.config` is enabled.
 
 ## Return Values
 

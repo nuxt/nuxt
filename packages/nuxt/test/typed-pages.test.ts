@@ -6,6 +6,7 @@ import { withoutTrailingSlash } from 'ufo'
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildNuxt, runWithNuxtContext, writeTypes } from '@nuxt/kit'
 import { buildDiagnostics } from '@nuxt/kit/internal'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import pkg from '../package.json' with { type: 'json' }
 
@@ -80,6 +81,55 @@ describe('typed pages', () => {
     expect(dts).toContain(`'/'`)
     expect(dts).toContain(`'from-module'`)
     expect(pagesExtendCalls).toBe(1)
+  })
+
+  it('skips generating typed-router.d.ts during production builds without typeCheck while keeping type references', async () => {
+    const buildDir = mkdtempSync(join(tmpdir(), 'nuxt-typed-pages-prod-'))
+    onTestFinished(() => rmSync(buildDir, { recursive: true, force: true }))
+
+    const nuxt = await loadNuxt({
+      cwd: pagesFixtureDir,
+      ready: true,
+      overrides: {
+        dev: false,
+        _prepare: false,
+        buildDir,
+        typesDir: buildDir,
+        typescript: { typeCheck: false },
+        experimental: { typedPages: true },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    rmSync(buildDir, { recursive: true, force: true })
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('app:templatesGenerated', {} as any, [], undefined))
+    await writeTypes(nuxt)
+
+    expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types/typed-router.d.ts')
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types="vue-router/auto-routes"')
+
+    const probeRoot = mkdtempSync(join(tmpdir(), 'nuxt-router-import-probe-'))
+    onTestFinished(() => rmSync(probeRoot, { recursive: true, force: true }))
+    const routerDir = join(probeRoot, 'node_modules/vue-router')
+    mkdirSync(routerDir, { recursive: true })
+    writeFileSync(join(routerDir, 'package.json'), JSON.stringify({
+      name: 'vue-router',
+      type: 'module',
+      exports: { './unplugin': './unplugin.mjs' },
+    }))
+    writeFileSync(join(routerDir, 'unplugin.mjs'), 'throw new Error("production evaluated vue-router/unplugin")\n')
+    const { setupTypedRouter } = await import('../src/pages/typed-router.ts')
+    const originalAppDir = nuxt.options.appDir
+    nuxt.options.appDir = probeRoot
+    try {
+      await expect(setupTypedRouter(nuxt, {
+        originalPagePaths: new WeakMap(),
+        resolvePages: () => Promise.reject(new Error('production scanned typed pages')),
+      })).resolves.toBe(true)
+    } finally {
+      nuxt.options.appDir = originalAppDir
+    }
   })
 })
 
@@ -156,15 +206,13 @@ describe('pages without a usable vue-router', () => {
     [false, '4.6.4'],
   ])('fails with the install command outside of prepare (typedPages: %s, vue-router: %s)', async (typedPages, version) => {
     if (!version) { missingPackages.add('vue-router') }
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
-    onTestFinished(() => error.mockRestore())
 
-    await expect(loadNuxt({ cwd: createProject(version), ready: true, overrides: { experimental: { typedPages } } })).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(loadNuxt({ cwd: createProject(version), ready: true, overrides: { experimental: { typedPages } } })).rejects.toMatchObject({
       name: 'NUXT_B1038',
       message: version
         ? `Pages need \`vue-router@${range}\`, but the project has \`vue-router@${version}\` installed.`
         : `Pages need \`vue-router@${range}\`, which the project does not have installed.`,
       fix: 'Run `npm i vue-router` to install it.',
-    })
+    }), version ? ['NUXT_B1023', 'NUXT_B1038'] : 'NUXT_B1038')
   })
 })

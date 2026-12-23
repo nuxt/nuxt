@@ -59,6 +59,8 @@ export { matchRouteRules } from './utils/route-rules'
 
 export {
   deriveSecret,
+  getCspNonce,
+  getPrerenderCspHeaders,
   useAppConfig,
 } from 'nuxt/internal/server-default'
 
@@ -81,7 +83,7 @@ function requirePortableEvent<F extends (event: any, ...args: any[]) => any> (he
 }
 
 export type { AppRouteRules, ServerRoutes } from 'nuxt/schema'
-export type { CorsOptions, EventHandler, ForwardedOptions, NuxtErrorJSON, NuxtErrorLike, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
+export type { CorsOptions, EventHandler, ForwardedOptions, NuxtErrorJSON, NuxtErrorLike, PrerenderCspHeaders, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
 
 /**
  * @see {@link import('nuxt/server').defineHandler}

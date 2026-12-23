@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { normalize } from 'pathe'
-import { readPackageJSON } from './package-json.ts'
+import { tryGetPackageScope } from './package-json.ts'
 import type { PackageJson } from 'pkg-types'
 
 type Exports = Exclude<PackageJson['exports'], undefined>
@@ -47,17 +47,16 @@ export function parseNodeModulePath (path: string | URL): ParsedNodeModulePath {
  * Resolve the public subpath (as exposed through the package `exports` field, if any)
  * that corresponds to a resolved file within `node_modules`.
  */
-export async function lookupNodeModuleSubpath (path: string | URL): Promise<string | undefined> {
-  const resolvedPath = toPath(path)
-  const { name, subpath } = parseNodeModulePath(resolvedPath)
-
-  if (!name || !subpath) {
-    return subpath
-  }
-
-  const { exports } = await readPackageJSON(resolvedPath).catch(() => undefined) || {}
-
-  return (exports && findSubpath(subpath, exports)) || subpath
+export function lookupNodeModuleSubpath (path: string | URL): Promise<string | undefined> {
+  return Promise.resolve().then(() => {
+    const resolvedPath = toPath(path)
+    const { name, subpath } = parseNodeModulePath(resolvedPath)
+    if (!name || !subpath) {
+      return subpath
+    }
+    const exports = tryGetPackageScope(resolvedPath)?.exports as Exports | undefined
+    return (exports && findSubpath(subpath, exports)) || subpath
+  })
 }
 
 function findSubpath (subpath: string, exports: Exports): string | undefined {

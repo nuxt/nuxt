@@ -6,6 +6,7 @@ import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
 import { isDev, runsOnceInMatrix, runsOncePerEnvInMatrix } from './matrix'
 import { buildInProcess, fixturePath, setupFixture } from './utils'
+import { withDiagnosticsAsync } from './capture-console.ts'
 
 const rootDir = fixturePath('vite-server-spa')
 
@@ -66,7 +67,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite static SPA build', () => {
     // that never initialises a server
     // its own build directory, so a concurrently running dev project cannot rewrite the
     // output between the build and the assertions
-    const nuxt = await buildInProcess(rootDir, {
+    const nuxt = await withDiagnosticsAsync(() => buildInProcess(rootDir, {
       buildDir: join(rootDir, 'node_modules/.cache/nuxt/.nuxt-build'),
       nitro: { output: { dir: outputDir } },
       // client build options the builder has to override
@@ -78,7 +79,7 @@ describe.skipIf(!runsOnceInMatrix)('pure vite static SPA build', () => {
           },
         },
       },
-    }, nuxt => targets.push(nuxt.serverBuild.target?.()))
+    }, nuxt => targets.push(nuxt.serverBuild.target?.())), ['NUXT_B7024', 'NUXT_B7025'])
     targets.push(nuxt.serverBuild.target?.())
     expect((nuxt as { _nitro?: unknown })._nitro).toBeUndefined()
     html = await readFile(join(publicDir, 'index.html'), 'utf-8')

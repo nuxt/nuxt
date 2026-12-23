@@ -36,6 +36,12 @@ export default defineNuxtPlugin({
 })
 `
 
+const emptyComponentsIslands = [
+  'export const islandComponents = Object.create(null)',
+  'export const pageIslandRoutes = Object.create(null)',
+  'export const providePageIslandDepth = () => {}',
+].join('\n')
+
 export const componentsPluginTemplate: NuxtPluginTemplate = {
   filename: 'components.plugin.mjs',
   dependsOn: [],
@@ -105,11 +111,11 @@ function collectServerPages (pages?: NuxtPage[]): NuxtPage[] {
 }
 
 export const componentsIslandsTemplate: NuxtTemplate = {
-  filename: 'components.islands.mjs',
+  filename: 'components.islands.server.mjs',
   dependsOn: [],
   getContents ({ app, nuxt }) {
     if (!nuxt.options.experimental.componentIslands) {
-      return 'export const islandComponents = Object.create(null)\nexport const pageIslandRoutes = Object.create(null)\nexport const providePageIslandDepth = () => {}'
+      return emptyComponentsIslands
     }
 
     const components = app.components
@@ -155,6 +161,18 @@ export const componentsIslandsTemplate: NuxtTemplate = {
         : 'export const providePageIslandDepth = () => {}',
     ].join('\n')
   },
+}
+
+export const componentsIslandsClientTemplate: NuxtTemplate = {
+  filename: 'components.islands.client.mjs',
+  dependsOn: [],
+  getContents: () => emptyComponentsIslands,
+}
+
+export const componentsIslandsCompatTemplate: NuxtTemplate = {
+  filename: 'components.islands.mjs',
+  dependsOn: [],
+  getContents: () => 'export * from \'#build/components.islands\'\n',
 }
 
 const NON_VUE_RE = /\b\.(?!vue)\w+$/g

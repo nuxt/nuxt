@@ -22,15 +22,15 @@ const isSetRule = (value: unknown) => value !== undefined && value !== false
 
 /**
  * Whether any of `rules` sets a rule that the rules for a path whose readings match different
- * rules can drop or override: `cache`, `swr`, `isr` or `cors`, an `ssr` other than `true`, or a
- * `cache-control` or `access-control-*` header.
+ * rules can drop or override: `cache`, `swr`, `isr` or `cors`, an `ssr` other than `true`, a
+ * `cache-control` or `access-control-*` header, or `csp`.
  */
 export function needsRouteRuleReadings (rules: unknown[]): boolean {
   return rules.some((rule) => {
     if (rule === undefined || rule === null) { return false }
     if (typeof rule !== 'object') { return true }
-    const { cache, swr, isr, cors, ssr, headers } = rule as Record<string, unknown>
-    if (isSetRule(cache) || isSetRule(swr) || isSetRule(isr) || isSetRule(cors)) { return true }
+    const { cache, swr, isr, cors, ssr, headers, csp } = rule as Record<string, unknown>
+    if (isSetRule(cache) || isSetRule(swr) || isSetRule(isr) || isSetRule(cors) || csp !== undefined) { return true }
     if (ssr !== undefined && ssr !== true) { return true }
     if (headers === undefined || headers === null) { return false }
     return typeof headers !== 'object' || Object.keys(headers).some(name => READING_HEADER_RE.test(name))
