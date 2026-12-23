@@ -131,6 +131,8 @@ const { data: pets } = await usePetStore('/pets')
 const { data: pet } = await usePetStore('/pets/42')
 //      ^? Pet
 await usePetStore('/pets', { method: 'post', body: { name: 'Rex' } })
+await usePetStore('/pets', { method: 'post' })
+//                          ^ body is required
 ```
 
 ```ts
@@ -139,8 +141,6 @@ await usePetStore('/pats')
 //                ^ no GET route matches '/pats'
 await usePetStore('/pets', { method: 'put' })
 //                          ^ no PUT route matches '/pets'
-await usePetStore('/pets', { method: 'post' })
-//                          ^ body is required
 ```
 
 Only the type of `routes` is read, so pass `{} as Routes`; the value is dropped before the request is
@@ -151,8 +151,7 @@ By default, `experimental.strictRouteTypes` is disabled. A path or method the de
 serve still compiles and resolves to `unknown`, as it does for your own server routes. Enable
 [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes)
 to reject declared-route paths and methods that the route set does not serve. Absolute URLs are
-exempt from this check and still compile as `unknown`, since they are not matched against the
-declared routes.
+exempt from this check, and unmatched absolute URLs resolve to `unknown`.
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
@@ -195,3 +194,5 @@ The **function signature** (override mode) is required here. It ensures [`useNux
 In addition to `useFetch` options, `createUseFetch` accepts an `addons` array :badge[v4.6]{color="info" size="xs" class="align-middle"}. Addons are reusable units of behavior defined with [`defineUseFetchAddon`](/docs/api/utils/define-use-fetch-addon). They can declare custom call-site options, run middleware around the handler, extend the returned object, and attach custom logic to the composable.
 
 :read-more{to="/docs/api/utils/define-use-fetch-addon"}
+
+:read-more{to="/docs/guide/recipes/custom-usefetch"}
