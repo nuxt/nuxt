@@ -177,9 +177,19 @@ export function addImportProtectionPlugins (nuxt: Nuxt) {
     rspack: () => ImpoundPlugin.rspack({ cwd: nuxt.options.rootDir, trace, ...sharedMatcher }),
   }, { server: false, prepend: true })
 
+  // app server environments can opt out of import protection while still building the app
+  const isProtected = (name?: string) => !name || nuxt._appServerEnvironmentOptions?.get(name)?.importProtection !== false
+  const skipUnprotected = (plugin: { apply: (compiler: any) => void }) => ({
+    apply (compiler: { options: { name?: string } }) {
+      if (isProtected(compiler.options.name)) {
+        plugin.apply(compiler)
+      }
+    },
+  })
+
   addBuildPlugin({
-    webpack: () => ImpoundPlugin.webpack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher }),
-    rspack: () => ImpoundPlugin.rspack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher }),
+    webpack: () => skipUnprotected(ImpoundPlugin.webpack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher })),
+    rspack: () => skipUnprotected(ImpoundPlugin.rspack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher })),
   })
 
   // In Vite the main impound plugin (resolveId) is prepended to run before Vite's resolver, while
@@ -193,7 +203,10 @@ export function addImportProtectionPlugins (nuxt: Nuxt) {
       : [{ ...nuxtAppMatcher, ...matcherOptions }]
     const vitePlugins = [ImpoundPlugin.vite({ cwd: nuxt.options.rootDir, trace, matchers })].flat()
       .map((p) => {
-        const plugin = Object.assign(p, { name: `nuxt:import-protection:${p.name}` })
+        const plugin = Object.assign(p, {
+          name: `nuxt:import-protection:${p.name}`,
+          applyToEnvironment: (environment: { name: string }) => isProtected(environment.name),
+        })
         if (trace !== true && typeof plugin.resolveId === 'function') {
           const idFilter = createImportProtectionIdFilter(matchers)
           if (idFilter) {

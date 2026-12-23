@@ -2437,6 +2437,12 @@ importers:
         specifier: catalog:dev
         version: 4.3.0(c25261d23783cd21007444c9a42d3305)
 
+  test/fixtures/app-server-environment:
+    dependencies:
+      nuxt:
+        specifier: workspace:*
+        version: link:../../../packages/nuxt
+
   test/fixtures/base-url:
     dependencies:
       nuxt:

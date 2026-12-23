@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'pathe'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { runWithNuxtContext } from '@nuxt/kit'
 import { installModules } from '@nuxt/kit/internal'
 import { ImpoundPlugin } from 'impound'
@@ -133,6 +133,70 @@ describe('import protection', () => {
       expect(hook.filter?.id).toBeInstanceOf(RegExp)
       expect(hook.order).toBeUndefined()
     }
+  })
+
+  function collectHooks<T> (hookName: string) {
+    const hooks: Array<(arg: T) => Promise<void>> = []
+    const nuxt = {
+      options: {
+        dev: false,
+        rootDir: '/root',
+        srcDir: '/root/app',
+        serverDir: '/root/server',
+        dir: { shared: 'shared' },
+        _installedModules: [],
+      },
+      _appServerEnvironments: new Set(['protected', 'unprotected']),
+      _appServerEnvironmentOptions: new Map([['unprotected', { importProtection: false }]]),
+      hook: (name: string, fn: (arg: T) => Promise<void>) => {
+        if (name === hookName) {
+          hooks.push(fn)
+        }
+      },
+    } as unknown as Nuxt
+    runWithNuxtContext(nuxt, () => addImportProtectionPlugins(nuxt))
+    return hooks
+  }
+
+  it('should skip app server environments declared without import protection', async () => {
+    const config = { plugins: [] as unknown[], environments: { client: {}, ssr: {} } }
+    for (const fn of collectHooks<{ config: typeof config }>('vite:extend')) {
+      await fn({ config })
+    }
+    const environmentsOf = async (name: string) => {
+      const applied: string[] = []
+      for (const plugin of config.plugins.flat() as Array<{ name: string, applyToEnvironment: (env: object) => unknown }>) {
+        if (await plugin.applyToEnvironment({ name, config: { consumer: 'server' } })) {
+          applied.push(plugin.name)
+        }
+      }
+      return applied
+    }
+
+    expect(await environmentsOf('ssr')).not.toEqual([])
+    expect(await environmentsOf('protected')).toEqual(await environmentsOf('ssr'))
+    expect(await environmentsOf('unprotected')).toEqual([])
+  })
+
+  it('should skip Rsbuild environments declared without import protection', async () => {
+    const apply = vi.fn()
+    const rspack = vi.spyOn(ImpoundPlugin, 'rspack').mockReturnValue({ apply })
+    const configs = ['ssr', 'protected', 'unprotected'].map(name => ({ name, plugins: [] as Array<{ apply: (compiler: object) => void }> }))
+    for (const fn of collectHooks<typeof configs>('rspack:config')) {
+      await fn(configs)
+    }
+    rspack.mockRestore()
+
+    const appliedIn = (name: string) => {
+      apply.mockClear()
+      for (const plugin of configs.find(config => config.name === name)!.plugins) {
+        plugin.apply({ options: { name } })
+      }
+      return apply.mock.calls.length
+    }
+    expect(appliedIn('ssr')).toBeGreaterThan(0)
+    expect(appliedIn('protected')).toBe(appliedIn('ssr'))
+    expect(appliedIn('unprotected')).toBe(0)
   })
 })
 
