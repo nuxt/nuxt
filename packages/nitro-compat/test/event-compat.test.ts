@@ -740,3 +740,89 @@ describe('decorateLegacyEvent', () => {
     expect(event.app).toBe(own)
   })
 })
+
+describe('v2 cloudflare context', () => {
+  const env = { DB: {} }
+  const context = { waitUntil: () => {} }
+
+  function cloudflareEvent (url: string) {
+    const event = mockEvent(url)
+    Object.defineProperty(event.req, 'runtime', { value: { name: 'cloudflare', cloudflare: { env, context } } })
+    return event
+  }
+
+  it('exposes the request runtime as `event.context.cloudflare`', () => {
+    const event = prepareLegacyEvent(cloudflareEvent('http://nuxt/api/test'))
+
+    expect((event.context as any).cloudflare).toEqual({ request: event.req, env, context })
+  })
+
+  it('forwards the cloudflare runtime to sub-requests made with `event.$fetch`', async () => {
+    let seen: unknown
+    const inner = new H3().get('/api/inner', wrapLegacyHandler((event: any) => {
+      seen = event.context.cloudflare
+      return { ok: true }
+    }) as any)
+    const event = decorateLegacyEvent(cloudflareEvent('http://nuxt/api/outer'), { h3: inner } as any) as any
+
+    await event.$fetch('/api/inner')
+
+    expect(seen).toMatchObject({ env, context })
+    expect((seen as { request: Request }).request.url).toBe('http://nuxt/api/inner')
+  })
+
+  it('falls back to the worker env for a sub-request without a runtime', () => {
+    ;(globalThis as { __env__?: unknown }).__env__ = env
+    try {
+      const event = prepareLegacyEvent(mockEvent('http://nuxt/api/inner'))
+
+      expect((event.context as any).cloudflare).toEqual({ request: event.req, env, context: undefined })
+    } finally {
+      delete (globalThis as { __env__?: unknown }).__env__
+    }
+  })
+
+  it('prefers request runtime bindings over the global worker env', () => {
+    ;(globalThis as { __env__?: unknown }).__env__ = { DB: { source: 'global' } }
+    try {
+      const event = prepareLegacyEvent(cloudflareEvent('http://nuxt/api/test'))
+
+      expect((event.context as any).cloudflare).toEqual({ request: event.req, env, context })
+      expect((event.context as any).cloudflare.env).toBe(env)
+    } finally {
+      delete (globalThis as { __env__?: unknown }).__env__
+    }
+  })
+
+  it('leaves `cloudflare` absent until bindings become available', () => {
+    const event = prepareLegacyEvent(mockEvent('http://nuxt/api/test'))
+
+    expect((event.context as any).cloudflare).toBeUndefined()
+    expect('cloudflare' in event.context).toBe(false)
+
+    Object.defineProperty(event.req, 'runtime', { value: { name: 'cloudflare', cloudflare: { env, context } } })
+    prepareLegacyEvent(event)
+
+    expect((event.context as any).cloudflare).toEqual({ request: event.req, env, context })
+  })
+
+  it('does not clobber a `cloudflare` slot the handler chain already set', () => {
+    const event = cloudflareEvent('http://nuxt/api/test')
+    ;(event.context as any).cloudflare = { own: true }
+    prepareLegacyEvent(event)
+
+    expect((event.context as any).cloudflare).toEqual({ own: true })
+  })
+
+  it('keeps a value assigned after preparation across repeated calls', () => {
+    const event = decorateLegacyEvent(cloudflareEvent('http://nuxt/api/test'))
+    expect((event.context as any).cloudflare).toEqual({ request: event.req, env, context })
+    ;(event.context as any).cloudflare = { own: true }
+    prepareLegacyEvent(event)
+    expect((event.context as any).cloudflare).toEqual({ own: true })
+
+    ;(event.context as any).cloudflare = undefined
+    prepareLegacyEvent(event)
+    expect((event.context as any).cloudflare).toBeUndefined()
+  })
+})

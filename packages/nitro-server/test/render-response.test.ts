@@ -1,8 +1,17 @@
-import { inspect } from 'node:util'
-import { describe, expect, it } from 'vitest'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { inspect, promisify } from 'node:util'
+import { brotliCompress } from 'node:zlib'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { createHooks as createHookable } from 'hookable'
 import { mockEvent } from 'nitro/h3'
 import { FastResponse } from 'srvx'
 
+import { prepareLegacyEvent } from '../../nitro-compat/src/runtime/event.ts'
+import { getEndedResponse } from '../../nitro-compat/src/runtime/ended-response.ts'
+import { send } from '../../nitro-compat/src/runtime/h3-v1-app.ts'
+import type { LegacyH3Event } from '../../nitro-compat/src/runtime/h3-v1.ts'
+import { hasLegacyHookListener, observeLegacyHooks } from '../../nitro-compat/src/runtime/hook-registry.ts'
 import { applyLegacyRenderResponse, applyLegacyRenderResponseTo, isStreamedResponse, markStreamedResponse, rememberRenderBody } from '../../nitro-compat/src/runtime/render-response.ts'
 import { toRenderBody } from '../src/runtime/utils/renderer/render-body.ts'
 
@@ -38,6 +47,25 @@ describe('legacy `render:response` hook', () => {
     expect(event.res.headers.get('content-security-policy')).toBe(`script-src 'nonce-abc'`)
     expect(event.res.headers.get('x-from-payload')).toBe('yes')
     expect(event.res.headers.get('content-type')).toBe('text/html')
+  })
+
+  it.each([true, false])('drops the headers of a listener that compresses the body and calls `send` (observed: %s)', async (observed) => {
+    const compress = async (response: any, { event }: any) => {
+      event.res.headers.set('vary', 'Accept-Encoding')
+      event.res.headers.set('content-encoding', 'br')
+      send(event, await promisify(brotliCompress)(response.body))
+    }
+    const hookable = createHookable()
+    observeLegacyHooks(hookable)
+    hookable.hook('render:response', compress)
+
+    const event = mockEvent('http://nuxt/')
+    event.res.headers.set('content-type', 'text/html')
+    const replaced = await applyLegacyRenderResponse(event, observed ? hookable : createHooks(compress), toRenderBody('<html></html>'))
+
+    expect(replaced).toBeUndefined()
+    expect(Object.fromEntries(event.res.headers)).toEqual({ 'content-type': 'text/html' })
+    expect(getEndedResponse(event)).toBeUndefined()
   })
 
   it('deletes a header removed from the payload', async () => {
@@ -147,16 +175,288 @@ describe('legacy `render:response` hook', () => {
     expect(await applyLegacyRenderResponse(event, hooks, toRenderBody('<html></html>'))).toBe('<html><!--first--><!--second--></html>')
   })
 
-  it('ignores a body replacement once the response is streaming', async () => {
+  it('drops header and status writes when a body replacement is ignored on a streamed response', async () => {
     const event = mockEvent('http://nuxt/')
+    event.res.status = 200
+    event.res.statusText = 'OK'
+    event.res.headers.set('content-type', 'text/html')
+    event.res.headers.append('set-cookie', 'keep=1')
 
-    const body = await applyLegacyRenderResponse(event, createHooks((response) => {
+    const body = await applyLegacyRenderResponse(event, createHooks((response, { event }) => {
       response.body = '<html>replaced</html>'
+      response.headers['content-encoding'] = 'br'
       response.headers['x-streamed'] = 'yes'
+      delete response.headers['content-type']
+      event.res.headers.append('set-cookie', 'dropped=1')
+      response.statusCode = 503
+      response.statusMessage = 'Unavailable'
     }), undefined)
 
     expect(body).toBeUndefined()
-    expect(event.res.headers.get('x-streamed')).toBe('yes')
+    expect(event.res.headers.get('content-encoding')).toBe(null)
+    expect(event.res.headers.get('x-streamed')).toBe(null)
+    expect(event.res.headers.get('content-type')).toBe('text/html')
+    expect(event.res.headers.getSetCookie()).toEqual(['keep=1'])
+    expect(event.res.status).toBe(200)
+    expect(event.res.statusText).toBe('OK')
+  })
+
+  it('drops header, status, and Node response writes when a listener replaces the body with a non-string value', async () => {
+    let serverError: unknown
+    const server = createServer((req, res) => {
+      void (async () => {
+        res.setHeader('x-node-only', 'keep')
+        const request = new Request(`http://127.0.0.1${req.url}`)
+        Object.defineProperty(request, 'runtime', { value: { node: { req, res } } })
+        const event = prepareLegacyEvent(mockEvent(request)) as LegacyH3Event
+        event.res.status = 200
+        event.res.headers.set('content-type', 'text/html')
+        event.res.headers.append('set-cookie', 'a=1')
+
+        const body = await applyLegacyRenderResponse(event, createHooks((response, { event }) => {
+          response.body = Buffer.from('compressed') as unknown as string
+          response.headers = { 'content-encoding': 'br', 'x-replaced': 'yes' }
+          event.res.headers.delete('content-type')
+          event.res.headers.append('set-cookie', 'dropped=1')
+          event.node.res.setHeader('content-encoding', 'br')
+          event.node.res.removeHeader('x-node-only')
+          response.statusCode = 206
+        }), toRenderBody('<html>original</html>'))
+
+        expect(body).toBeUndefined()
+        const rawHeaders: string[] = []
+        for (const [key, value] of event.res.headers) {
+          rawHeaders.push(key, value)
+        }
+        res.writeHead(event.res.status ?? 200, rawHeaders)
+        res.end('<html>original</html>')
+      })().catch((error) => {
+        serverError = error
+        if (!res.headersSent) {
+          res.statusCode = 500
+        }
+        res.end()
+      })
+    })
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(0, '127.0.0.1', () => {
+        server.off('error', reject)
+        resolve()
+      })
+    })
+    onTestFinished(() => new Promise<void>(resolve => server.close(() => resolve())))
+
+    const port = (server.address() as AddressInfo).port
+    const clientRes = await fetch(`http://127.0.0.1:${port}/test`)
+
+    expect(serverError).toBeUndefined()
+    expect(clientRes.status).toBe(200)
+    expect(clientRes.headers.get('content-type')).toBe('text/html')
+    expect(clientRes.headers.get('content-encoding')).toBe(null)
+    expect(clientRes.headers.get('x-replaced')).toBe(null)
+    expect(clientRes.headers.get('x-node-only')).toBe('keep')
+    expect(clientRes.headers.getSetCookie()).toEqual(['a=1'])
+  })
+
+  it('isolates dropped `render:response` body replacements per listener while keeping valid listeners intact', async () => {
+    // buffered: valid string replacement -> dropped non-string replacement -> valid header writer
+    {
+      const hooks = createHookable()
+      // pre-registered before observeLegacyHooks
+      hooks.hook('render:response', (response: any) => {
+        response.body = '<html>first</html>'
+        response.headers['x-first'] = '1'
+      })
+      observeLegacyHooks(hooks)
+      expect(hasLegacyHookListener(hooks, 'render:response')).toBe(true)
+
+      hooks.hook('render:response', (response: any, { event }: any) => {
+        response.body = new Uint8Array([1, 2, 3])
+        response.headers['content-encoding'] = 'br'
+        delete response.headers['x-first']
+        event.res.headers.append('set-cookie', 'dropped=1')
+        response.statusCode = 500
+      })
+
+      let thirdSeenBody: unknown
+      hooks.hook('render:response', (response: any) => {
+        thirdSeenBody = response.body
+        response.headers['x-third'] = '1'
+      })
+
+      const event = mockEvent('http://nuxt/')
+      event.res.status = 200
+      event.res.headers.set('content-type', 'text/html')
+      const replaced = await applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))
+
+      expect(replaced).toBe('<html>first</html>')
+      expect(thirdSeenBody).toBe('<html>first</html>')
+      expect(event.res.status).toBe(200)
+      expect(event.res.headers.get('x-first')).toBe('1')
+      expect(event.res.headers.get('x-third')).toBe('1')
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+      expect(event.res.headers.getSetCookie()).toEqual([])
+    }
+
+    // streamed: valid header listener -> dropped body replacer -> valid header listener
+    {
+      const hooks = createHookable()
+      observeLegacyHooks(hooks)
+      hooks.hook('render:response', (response: any) => {
+        response.headers['content-security-policy'] = `script-src 'nonce-abc'`
+      })
+      hooks.hook('render:response', (response: any) => {
+        response.body = '<html>replaced</html>'
+        response.headers['content-encoding'] = 'br'
+        delete response.headers['content-security-policy']
+      })
+      hooks.hook('render:response', (response: any) => {
+        response.headers['x-after'] = '1'
+      })
+
+      const event = mockEvent('http://nuxt/')
+      const replaced = await applyLegacyRenderResponse(event, hooks, undefined)
+
+      expect(replaced).toBeUndefined()
+      expect(event.res.headers.get('content-security-policy')).toBe(`script-src 'nonce-abc'`)
+      expect(event.res.headers.get('x-after')).toBe('1')
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+    }
+
+    // throwing after a dropped body replacement still rolls back headers
+    {
+      const hooks = createHookable()
+      observeLegacyHooks(hooks)
+      hooks.hook('render:response', (response: any) => {
+        response.headers['content-encoding'] = 'br'
+        response.body = Buffer.from('compressed')
+        throw new Error('render-boom')
+      })
+
+      const event = mockEvent('http://nuxt/')
+      event.res.headers.set('content-type', 'text/html')
+      await expect(applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))).rejects.toThrow('render-boom')
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+      expect(event.res.headers.get('content-type')).toBe('text/html')
+    }
+  })
+
+  it('rolls back headers when `beforeEach` or `afterEach` drops a `render:response` body replacement', async () => {
+    const hooks = createHookable()
+    observeLegacyHooks(hooks)
+    hooks.beforeEach((ctx) => {
+      if (ctx.name === 'render:response') {
+        const response = ctx.args[0] as any
+        response.headers['content-encoding'] = 'br'
+        response.body = Buffer.from('bad-before')
+      }
+    })
+    hooks.afterEach((ctx) => {
+      if (ctx.name === 'render:response') {
+        const response = ctx.args[0] as any
+        delete response.headers['x-valid']
+        response.headers['x-after-bad'] = '1'
+        response.body = Buffer.from('bad-after')
+      }
+    })
+    hooks.hook('render:response', (response: any) => {
+      expect(response.headers['content-encoding']).toBeUndefined()
+      response.headers['x-valid'] = '1'
+    })
+
+    const event = mockEvent('http://nuxt/')
+    event.res.headers.set('content-type', 'text/html')
+    const replaced = await applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))
+
+    expect(replaced).toBeUndefined()
+    expect(event.res.headers.get('content-encoding')).toBe(null)
+    expect(event.res.headers.get('x-after-bad')).toBe(null)
+    expect(event.res.headers.get('x-valid')).toBe('1')
+  })
+
+  it('accepts a valid string body replacement after assigning `undefined` in the same `render:response` listener', async () => {
+    {
+      const hooks = createHookable()
+      observeLegacyHooks(hooks)
+      hooks.hook('render:response', (response: any) => {
+        response.body = undefined
+        response.body = '<html>rebuilt</html>'
+        response.headers['x-rebuilt'] = '1'
+      })
+
+      const event = mockEvent('http://nuxt/')
+      event.res.headers.set('content-type', 'text/html')
+      const replaced = await applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))
+
+      expect(replaced).toBe('<html>rebuilt</html>')
+      expect(event.res.headers.get('x-rebuilt')).toBe('1')
+    }
+
+    {
+      const event = mockEvent('http://nuxt/')
+      event.res.headers.set('content-type', 'text/html')
+      const replaced = await applyLegacyRenderResponse(event, createHooks((response) => {
+        response.body = undefined
+        response.body = '<html>rebuilt</html>'
+        response.headers['x-rebuilt'] = '1'
+      }), toRenderBody('<html>original</html>'))
+
+      expect(replaced).toBe('<html>rebuilt</html>')
+      expect(event.res.headers.get('x-rebuilt')).toBe('1')
+    }
+  })
+
+  it('rolls back a listener that replaces `response.body` and throws, while keeping error headers from non-replacing listeners', async () => {
+    {
+      const hooks = createHookable()
+      observeLegacyHooks(hooks)
+      hooks.hook('render:response', (response: any) => {
+        response.headers['content-encoding'] = 'br'
+        response.body = '<html>compressed</html>'
+        response.statusCode = 206
+        throw new Error('same-listener-boom')
+      })
+
+      const event = mockEvent('http://nuxt/')
+      event.res.status = 200
+      event.res.headers.set('content-type', 'text/html')
+      await expect(applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))).rejects.toThrow('same-listener-boom')
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+      expect(event.res.headers.get('content-type')).toBe('text/html')
+      expect(event.res.status).toBe(200)
+    }
+
+    {
+      const hooks = createHookable()
+      observeLegacyHooks(hooks)
+      hooks.hook('render:response', (response: any, { event }: any) => {
+        event.res.headers.append('set-cookie', 'session=1')
+        response.headers['www-authenticate'] = 'Bearer'
+        throw new Error('auth-failed')
+      })
+
+      const event = mockEvent('http://nuxt/')
+      await expect(applyLegacyRenderResponse(event, hooks, toRenderBody('<html>original</html>'))).rejects.toThrow('auth-failed')
+      expect(event.res.headers.get('www-authenticate')).toBe('Bearer')
+      expect(event.res.headers.getSetCookie()).toEqual(['session=1'])
+    }
+
+    {
+      const event = mockEvent('http://nuxt/')
+      event.res.status = 200
+      event.res.headers.set('content-type', 'text/html')
+      await expect(applyLegacyRenderResponse(event, createHooks((response) => {
+        response.headers['content-encoding'] = 'br'
+        response.body = '<html>compressed</html>'
+        response.statusCode = 206
+        throw new Error('unobserved-boom')
+      }), toRenderBody('<html>original</html>'))).rejects.toThrow('unobserved-boom')
+
+      expect(event.res.headers.get('content-encoding')).toBe(null)
+      expect(event.res.headers.get('content-type')).toBe('text/html')
+      expect(event.res.status).toBe(200)
+    }
   })
 })
 
@@ -230,5 +530,39 @@ describe('legacy `render:response` hook on a rendered response', () => {
     expect(result.headers.get('x-from-event')).toBe('yes')
     expect(result.headers.getSetCookie()).toEqual(['a=1', 'b=2'])
     expect(await result.text()).toBe('<html></html>')
+  })
+
+  it('keeps the original headers when a `render:response` listener drops a body replacement on buffered or streamed responses', async () => {
+    // buffered response with non-string replacement (e.g. compression Buffer)
+    {
+      const event = mockEvent('http://nuxt/')
+      const response = createResponse('<html>original</html>', { headers: { 'content-type': 'text/html' } })
+
+      const result = await applyLegacyRenderResponseTo(event, createHooks((response) => {
+        response.body = Buffer.from('compressed')
+        response.headers['content-encoding'] = 'br'
+        response.headers['content-type'] = 'application/octet-stream'
+      }), response, createResponse)
+
+      expect(result.headers.get('content-encoding')).toBe(null)
+      expect(result.headers.get('content-type')).toBe('text/html')
+      expect(await result.text()).toBe('<html>original</html>')
+    }
+
+    // streamed response with string replacement
+    {
+      const event = mockEvent('http://nuxt/')
+      const response = createResponse(new Blob(['<html>streamed</html>']).stream(), { headers: { 'content-type': 'text/html' } })
+
+      const result = await applyLegacyRenderResponseTo(event, createHooks((response) => {
+        response.body = '<html>replaced</html>'
+        response.headers['content-encoding'] = 'br'
+      }), response, createResponse)
+
+      expect(isStreamedResponse(result)).toBe(true)
+      expect(result.headers.get('content-encoding')).toBe(null)
+      expect(result.headers.get('content-type')).toBe('text/html')
+      expect(await result.text()).toBe('<html>streamed</html>')
+    }
   })
 })
