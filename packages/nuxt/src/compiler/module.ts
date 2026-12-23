@@ -29,11 +29,11 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
 
     nuxt.hook('build:before', async () => {
       // TODO: remove the merge in Nuxt 6
-      const keyedFunctionFactories = [
+      const keyedFunctionFactories = mergeKeyedOption(
+        nuxt.options.optimization.keyedFunctionFactories,
         // eslint-disable-next-line @typescript-eslint/no-deprecated
-        ...nuxt.options.optimization.keyedComposableFactories,
-        ...nuxt.options.optimization.keyedFunctionFactories,
-      ]
+        nuxt.options.optimization.keyedComposableFactories,
+      )
 
       // Replace keyed function factory compiler macro placeholders with actual factories.
       addBuildPlugin(KeyedFunctionFactoriesPlugin({
@@ -53,11 +53,11 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
       }
 
       // TODO: remove the merge in Nuxt 6
-      const keyedFunctions = [
+      const keyedFunctions = mergeKeyedOption(
+        nuxt.options.optimization.keyedFunctions,
         // eslint-disable-next-line @typescript-eslint/no-deprecated
-        ...nuxt.options.optimization.keyedComposables,
-        ...nuxt.options.optimization.keyedFunctions,
-      ]
+        nuxt.options.optimization.keyedComposables,
+      )
 
       // Add keys for useFetch, useAsyncData, etc.
       // Maintained as a mutable list so HMR can add/remove entries
@@ -212,6 +212,13 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
     }
   },
 })
+
+function mergeKeyedOption<T> (current: T[] | undefined, legacy: T[] | undefined): T[] {
+  if (!legacy || legacy === current) {
+    return current ?? []
+  }
+  return current ? [...legacy, ...current] : legacy
+}
 
 function matchFilter (input: string, filter: ScanPluginFilter) {
   if (typeof filter === 'function') { return filter(input) }
