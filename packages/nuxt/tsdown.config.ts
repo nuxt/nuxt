@@ -31,6 +31,7 @@ const RUNTIME_ENTRY_GLOBS = RUNTIME_TREES.flatMap(tree => [
 
 const RUNTIME_NEVER_BUNDLE = [
   /^#app(\/|$)/,
+  /^#app-manifest$/,
   /^#build(\/|$)/,
   /^#internal(\/|$)/,
   /^#imports$/,
