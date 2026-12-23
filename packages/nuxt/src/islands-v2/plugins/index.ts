@@ -11,6 +11,7 @@ import { parseModule } from '../../core/utils/parse.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
+import { ssrVNodeBranchTransform } from './compiler/ssr-vnode-branch.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
@@ -59,7 +60,7 @@ export function withIslandsV2CompilerOptions (nuxt: Nuxt): void {
   const existing = compilerOptions.nodeTransforms ?? []
   const nodeTransforms = existing.includes(transform)
     ? existing
-    : [...existing, transform, ssrSlotFallbackTransform]
+    : [...existing, transform, ssrSlotFallbackTransform, ssrVNodeBranchTransform]
   nuxt.options.vue.compilerOptions = {
     ...compilerOptions,
     nodeTransforms,
@@ -340,7 +341,7 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
   const existing = compilerOptions?.nodeTransforms ?? []
   const nodeTransforms = existing.includes(transform)
     ? existing
-    : [...existing, transform, ssrSlotFallbackTransform]
+    : [...existing, transform, ssrSlotFallbackTransform, ssrVNodeBranchTransform]
   return {
     ...options,
     template: {

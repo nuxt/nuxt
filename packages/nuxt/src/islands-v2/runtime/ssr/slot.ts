@@ -1,10 +1,10 @@
-import type { ComponentInternalInstance } from 'vue'
-import { toRaw } from 'vue'
+import type { ComponentInternalInstance, VNode } from 'vue'
+import { createVNode, defineComponent, getCurrentInstance, renderSlot, toRaw } from 'vue'
 import { ssrRenderSlot as vueSsrRenderSlot, ssrRenderSlotInner as vueSsrRenderSlotInner } from 'vue/server-renderer'
 import { type IslandSlotMarker, writeSlotMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { markerProps, renderTransitionSlot, ssrContextOf } from './render-state'
-import { type PushFn, type SSRSlots, chain, unroll } from './buffer'
+import { type PushFn, type SSRSlots, chain, renderVNodesToBuffer, slotScopeIdsOf, unroll } from './buffer'
 
 /**
  * A compiled slot fallback. The islands compiler in `ssr-slot-fallback.ts` gives it a `push` parameter.
@@ -51,6 +51,53 @@ export function ssrRenderSlotInner (
   }
 }
 
+/**
+ * Render a slot like Vue's `renderSlot`, for slot content rendered as vnodes.
+ * An island root `<slot>` becomes a placeholder as with `ssrRenderSlot`.
+ */
+export function renderSlotVNode (...args: Parameters<typeof renderSlot>): VNode {
+  const [slots, name, slotProps, fallback, noSlotted] = args
+  const instance = getCurrentInstance()
+  if (!instance || !isIslandRootSlots(slots, instance)) { return renderSlot(...args) }
+  // The fallback is created here, where its vnodes get the owner and scope id of this template.
+  return createVNode(IslandSlot, { slots, name, slotProps, fallback: fallback?.(), noSlotted })
+}
+
+/**
+ * Slot placeholder in vnodes. See `renderSlotVNode`.
+ */
+export const IslandSlot = /* @__PURE__ */ defineComponent({
+  name: 'IslandSlot',
+  props: ['slots', 'name', 'slotProps', 'fallback', 'noSlotted'],
+  inheritAttrs: false,
+  ssrRender (
+    _ctx: unknown,
+    push: PushFn,
+    instance: ComponentInternalInstance,
+    attrs: Record<string, unknown> | undefined,
+  ) {
+    const { slots, name, slotProps, fallback, noSlotted } = instance.props as { slots: SSRSlots, name: string, slotProps?: Record<string, unknown>, fallback?: unknown[], noSlotted?: boolean }
+    const scopeId = instance.vnode.scopeId
+    const slotScopeIds = slotScopeIdsOf(instance, attrs)
+    renderIslandPlaceholder(
+      slots,
+      name,
+      slotProps ?? {},
+      fallback ? fallbackPush => fallbackPush(renderVNodesToBuffer(fallback, instance, slotScopeIds)) : null,
+      push,
+      instance,
+      scopeId && !noSlotted ? `${scopeId}-s ${slotScopeIds}` : slotScopeIds,
+    )
+  },
+})
+
+// A root `<slot>` placed in a child's slot content has the child as parent.
+// Compare against the root's slots object instead.
+function isIslandRootSlots (slots: unknown, instance: ComponentInternalInstance): boolean {
+  const islands = ssrContextOf(instance)?.islands
+  return !!islands && toRaw(slots) === islands.root?.component?.slots
+}
+
 function renderIslandPlaceholder (
   slots: SSRSlots,
   slotName: string,
@@ -60,10 +107,8 @@ function renderIslandPlaceholder (
   parentComponent: ComponentInternalInstance,
   slotScopeId: string | undefined,
 ): boolean {
-  const islands = ssrContextOf(parentComponent)?.islands
-  // A root `<slot>` placed in a child's slot content has the child as parent.
-  // Compare against the root's slots object instead.
-  if (!islands || toRaw(slots) !== islands.root?.component?.slots) { return false }
+  if (!isIslandRootSlots(slots, parentComponent)) { return false }
+  const { markers } = ssrContextOf(parentComponent)!.islands!
 
   // Buffer filled once the fallback HTML is known.
   // As an array, it also stops Vue from treating a slot holding only this placeholder as empty.
@@ -75,8 +120,9 @@ function renderIslandPlaceholder (
   if (fallbackRenderFn) { fallbackRenderFn(fallbackPush) }
   marker.push(chain(unroll(fallback), (html): SSRBuffer => {
     const normalizedScopeId = slotScopeId?.trim().replace(/\s+/g, ' ') || null
-    const tuple: IslandSlotMarker = [slotName, markerProps(slotProps), normalizedScopeId, html]
-    return [writeSlotMarker(islands.markers, tuple)]
+    // A dynamic name can be a number or `undefined`, which Vue uses as a property key.
+    const tuple: IslandSlotMarker = [String(slotName), markerProps(slotProps), normalizedScopeId, html]
+    return [writeSlotMarker(markers, tuple)]
   }))
   return true
 }

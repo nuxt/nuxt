@@ -34,7 +34,7 @@ describe('islands v2 module', () => {
     for (const fn of hooks.get('build:before') ?? []) { fn() }
 
     expect(nuxt.options.vue.compilerOptions.ssrRuntimeModuleName).toBe('#islands-v2/ssr/ssr-runtime')
-    expect(nuxt.options.vue.compilerOptions.nodeTransforms?.length).toBe(2)
+    expect(nuxt.options.vue.compilerOptions.nodeTransforms?.length).toBe(3)
   })
 
   it('patches every vite:vue plugin and inserts the v2 plugins once after the last one', async () => {

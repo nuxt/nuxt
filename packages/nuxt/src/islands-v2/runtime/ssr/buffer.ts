@@ -30,6 +30,13 @@ export function renderVNodesToBuffer (
   return buffer
 }
 
+/**
+ * Slot scope ids that Vue passes to a component with an `ssrRender`, which gets them mixed into its `attrs`.
+ */
+export function slotScopeIdsOf (instance: ComponentInternalInstance, attrs: Record<string, unknown> | undefined): string {
+  return Object.keys(attrs ?? {}).filter(id => id !== instance.vnode.scopeId).join(' ')
+}
+
 export function unroll (buffer: SSRBuffer): MaybePromise<string> {
   let html = ''
   for (let i = 0; i < buffer.length; i++) {

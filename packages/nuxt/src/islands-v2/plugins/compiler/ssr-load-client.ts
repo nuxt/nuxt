@@ -255,7 +255,7 @@ function asNode (value: JSChildNode | string): JSChildNode {
   return typeof value === 'string' ? createSimpleExpression(value, false) : value
 }
 
-function createSimpleExpression (content: string, isStatic: boolean, loc: SourceLocation = LOC_STUB): SimpleExpressionNode {
+export function createSimpleExpression (content: string, isStatic: boolean, loc: SourceLocation = LOC_STUB): SimpleExpressionNode {
   return {
     type: NODE_SIMPLE_EXPRESSION,
     loc,
@@ -274,7 +274,7 @@ function createCallExpression (callee: CallExpression['callee'], args: CallExpre
   }
 }
 
-function createObjectExpression (properties: Property[]): ObjectExpression {
+export function createObjectExpression (properties: Property[]): ObjectExpression {
   return {
     type: NODE_JS_OBJECT_EXPRESSION,
     loc: LOC_STUB,
@@ -282,7 +282,7 @@ function createObjectExpression (properties: Property[]): ObjectExpression {
   }
 }
 
-function createObjectProperty (key: string, value: JSChildNode): Property {
+export function createObjectProperty (key: string, value: JSChildNode): Property {
   return {
     type: NODE_JS_PROPERTY,
     loc: LOC_STUB,

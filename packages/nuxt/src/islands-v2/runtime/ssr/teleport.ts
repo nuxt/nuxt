@@ -1,10 +1,10 @@
 import type { ComponentInternalInstance, VNode } from 'vue'
-import { defineComponent, getCurrentInstance } from 'vue'
+import { Teleport, createVNode, defineComponent, getCurrentInstance } from 'vue'
 import { ssrRenderVNode, ssrRenderTeleport as vueSsrRenderTeleport } from 'vue/server-renderer'
 import { type IslandTeleportMarker, writeMarker } from '../utils/markers'
 import type { SSRBuffer } from '#app/components/ssr-buffer'
 import { ssrContextOf } from './render-state'
-import { type PushFn, chain, unroll } from './buffer'
+import { type PushFn, chain, slotScopeIdsOf, unroll } from './buffer'
 import { insideClientComponent } from './client-component'
 
 /**
@@ -47,18 +47,30 @@ export function ssrRenderTeleport (
 }
 
 /**
- * Enabled teleport of an island nested in the island being rendered.
- * It gets a marker of the outer island, holding its content with the slots filled.
+ * Teleport in vnodes, rendered with `ssrRenderTeleport`.
+ * Compiled SSR code creates it in place of `<Teleport>` in slot content rendered as vnodes.
+ * It is also the enabled teleport of a nested island, with the slots in its content filled.
  */
-export const NestedIslandTeleport = /* @__PURE__ */ defineComponent({
-  name: 'NestedIslandTeleport',
-  props: ['to', 'content'],
-  ssrRender (_ctx: unknown, push: PushFn, instance: ComponentInternalInstance, attrs: Record<string, unknown> | undefined) {
-    // `attrs` only holds the slot scope ids Vue passes to a component in a slot.
-    const slotScopeIds = Object.keys(attrs ?? {}).join(' ') || undefined
-    const { to, content } = instance.props as { to: string, content: VNode[] }
+export const IslandTeleport = /* @__PURE__ */ defineComponent({
+  name: 'IslandTeleport',
+  props: ['props', 'content'],
+  inheritAttrs: false,
+  ssrRender (
+    _ctx: unknown,
+    push: PushFn,
+    instance: ComponentInternalInstance,
+    attrs: Record<string, unknown> | undefined,
+  ) {
+    const { props, content } = instance.props as { props: Record<string, any> | null, content: VNode[] }
+    const { to, disabled } = props ?? {}
+    const slotScopeIds = slotScopeIdsOf(instance, attrs)
+    if (!to || typeof to !== 'string') {
+      // Vue warns about the target and renders nothing.
+      ssrRenderVNode(push, createVNode(Teleport, props), instance)
+      return
+    }
     ssrRenderTeleport(push, (contentPush) => {
       for (const vnode of content) { ssrRenderVNode(contentPush, vnode, instance, slotScopeIds) }
-    }, to, false, instance)
+    }, to, disabled || disabled === '', instance)
   },
 })
