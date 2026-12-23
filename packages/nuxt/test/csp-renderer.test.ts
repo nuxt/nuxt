@@ -56,9 +56,10 @@ describe('stampNonce', () => {
 
   it.each([
     [{ rel: 'stylesheet' }, true],
+    [{ rel: 'alternate StyleSheet ' }, true],
     [{ rel: 'modulepreload' }, true],
     [{ rel: 'preload', as: 'script' }, true],
-    [{ rel: 'preload', as: 'style' }, true],
+    [{ rel: 'preload', as: 'Style' }, true],
     [{ rel: 'preload', as: 'font' }, false],
     [{ rel: 'canonical' }, false],
     [{}, false],

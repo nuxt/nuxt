@@ -7,10 +7,11 @@ export function isExecutableScriptType (type: unknown): boolean {
 /** Set `nonce` on a style, a script that executes, or a link that loads either. */
 export function stampNonce (tag: string, props: Record<string, any>, nonce: string): void {
   if (props.nonce !== undefined) { return }
-  const rel = String(props.rel).toLowerCase()
+  const rel = String(props.rel).toLowerCase().split(/\s+/)
+  const as = String(props.as).trim().toLowerCase()
   if (tag === 'style'
     || (tag === 'script' && isExecutableScriptType(props.type))
-    || (tag === 'link' && (rel === 'stylesheet' || rel === 'modulepreload' || (rel === 'preload' && (props.as === 'script' || props.as === 'style'))))) {
+    || (tag === 'link' && (rel.includes('stylesheet') || rel.includes('modulepreload') || (rel.includes('preload') && (as === 'script' || as === 'style'))))) {
     props.nonce = nonce
   }
 }
