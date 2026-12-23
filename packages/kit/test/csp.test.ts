@@ -88,6 +88,11 @@ describe('compileCsp', () => {
     }
   })
 
+  it('matches keywords in any case, but not hashes', () => {
+    const { nonce } = compileCsp(createNuxt({ directives: { 'script-src': ['\'NONE\''], 'style-src': ['\'self\'', '\'Unsafe-Inline\''], 'img-src': ['\'sha256-AbC=\''] } }))!
+    expect(parse(nonce)).toMatchObject({ 'script-src': '\'none\'', 'style-src': '\'self\' \'unsafe-inline\'', 'img-src': '\'sha256-AbC=\'' })
+  })
+
   it('adds the nonce or hashes to the `-elem` directives when they are set', () => {
     const { nonce } = compileCsp(createNuxt({ directives: { 'script-src-elem': ['\'self\''], 'style-src-elem': ['\'self\''] } }))!
     expect(parse(nonce)).toMatchObject({

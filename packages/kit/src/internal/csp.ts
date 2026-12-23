@@ -8,6 +8,8 @@ const PLACEHOLDERS = { script: '\'nuxt-script\'', style: '\'nuxt-style\'' }
 const META_UNSUPPORTED = ['frame-ancestors', 'report-uri', 'sandbox']
 // `;` ends a directive and `,` starts another policy
 const UNSAFE_SOURCE_RE = /[^\x21-\x7E]|[;,]/
+/** Keywords, which match in any case, unlike the value of a nonce or hash. */
+const KEYWORD_RE = /^'[a-z-]+'$/i
 /** Sources that `'strict-dynamic'` turns off, which allow any script. */
 const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
@@ -47,8 +49,9 @@ export function compileCsp (nuxt: Nuxt, spaTemplate = ''): CompiledCSP | undefin
       return isSafe
     })
     if (value !== true) { csp.directives[name] = sources }
+    const normalized = sources.map(source => KEYWORD_RE.test(source) ? source.toLowerCase() : source)
     // browsers ignore `'none'` in a list with other sources, such as one merged from two layers
-    directives.set(name, sources.length > 1 ? sources.filter(source => source !== '\'none\'') : [...sources])
+    directives.set(name, normalized.length > 1 ? normalized.filter(source => source !== '\'none\'') : normalized)
   }
 
   const allow = (name: string, ...sources: string[]) => {
