@@ -618,21 +618,14 @@ test.describe('SSR Streaming', () => {
     expect(buffered).toMatch(/<\/html><!--render:document-->$/)
   })
 
-  // island teleports cannot be stitched into streamed body markup, so they are emitted as
-  // `<template>`s at the end of the document and relocated by an inline script before hydration
-  test('island page streams, with slot content as a relocation template', async ({ fetch }) => {
+  test('island page streams, with slot content in place', async ({ fetch }) => {
     const res = await fetch('/islands')
     const html = await res.text()
 
     expect(res.headers.get('transfer-encoding')).toBe('chunked')
     expect(html).toContain(BOOTSTRAP)
-    expect(html).toMatch(/data-island-uid="[^"]*"> Island says: hello from server/)
-
-    expect(html).toMatch(/<template data-island-uid="[^"]*" data-island-slot="default">/)
-    expect(html).toContain('slotted from page')
-    expect(html).toContain('template[data-island-uid]')
-    expect(html).toContain('island before slot')
-    expect(html).toContain('island after slot')
+    expect(html).toContain('Island says: hello from server')
+    expect(html).toMatch(/island before slot[\s\S]*slotted from page[\s\S]*island after slot/)
   })
 
   test('island page hydrates with slot content in place and no errors', async ({ page, goto }) => {
@@ -646,17 +639,13 @@ test.describe('SSR Streaming', () => {
     const slotIsland = page.locator('[data-testid="slot-island"]').first()
     await expect(slotIsland).toContainText('island before slot')
     await expect(slotIsland.locator('[data-testid="slot-content"]')).toHaveText('slotted from page')
-    await expect(page.locator('template[data-island-uid]')).toHaveCount(0)
 
     expect(errors).toEqual([])
   })
 
-  // a `nuxt-client` component inside a server component is teleported via the `uid;client` marker
-  test('selective-client island hydrates and stays interactive', async ({ fetch, page, goto, builder }) => {
-    test.skip(builder !== 'vite', 'selective-client islands ship a per-component client chunk only on the vite builder')
+  test('`v-load-client` component in an island hydrates and stays interactive', async ({ fetch, page, goto }) => {
     const html = await fetch('/islands').then(r => r.text())
 
-    expect(html).toMatch(/<template data-island-uid="[^"]*" data-island-component="[^"]*">/)
     expect(html).toContain('server-rendered island shell')
     expect(html).toContain('count: 0')
 

@@ -10,11 +10,6 @@ test.skip(!supportsVapor, `vapor mode requires vue 3.6+ (found ${vueVersion})`)
 test.use({
   nuxt: {
     rootDir: fixtureDir('vapor'),
-    nuxtConfig: {
-      experimental: {
-        componentIslands: 'v2',
-      },
-    },
   },
 })
 

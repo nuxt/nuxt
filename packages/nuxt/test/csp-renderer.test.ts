@@ -500,6 +500,28 @@ describe('applyCspHeader & finalizeCspBuffered', () => {
     expect(nonced.inlineScripts).toEqual([])
   })
 
+  it('hashes the style of the fallback static error page on a cached route', async () => {
+    vi.resetModules()
+    vi.doMock('nuxt/internal/renderer-config', () => ({
+      NUXT_CSP: true,
+      NUXT_CSP_SRI: false,
+      NUXT_CSP_INPUT: { global: resolveCsp(true), context: { dev: false, https: false } },
+    }))
+    vi.doMock('nuxt/internal/sri-hashes', () => ({ default: {} }))
+    const { applyCspToStaticError, computeContentHash } = await import('../src/runtime/server/renderer/csp.ts')
+
+    const page = '<html><head><style>body{margin:0}</style></head></html>'
+    for (const rule of [{ swr: true }, { isr: true }, { cache: { maxAge: 60 } }]) {
+      const headers = new Headers()
+      expect(await applyCspToStaticError(page, headers, undefined, rule as any)).toBe(page)
+      expect(headers.get('content-security-policy')).toContain(`style-src 'self' ${await computeContentHash('body{margin:0}', 'sha256')}`)
+      expect(headers.get('content-security-policy')).not.toContain('nonce-')
+    }
+
+    vi.doUnmock('nuxt/internal/renderer-config')
+    vi.doUnmock('nuxt/internal/sri-hashes')
+  })
+
   it('applies nonce and CSP header to fallback static error page HTML', async () => {
     vi.resetModules()
     const resolved = resolveCsp(true)

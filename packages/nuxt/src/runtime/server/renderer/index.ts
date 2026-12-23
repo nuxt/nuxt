@@ -16,7 +16,6 @@ import { refreshDevClientCss } from './dev-css'
 import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
-import { replaceIslandTeleports } from './islands'
 import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, routeToPayloadURL } from './url'
@@ -33,7 +32,7 @@ import { extractCspNonce } from './csp-nonce'
 import { attachSriToLinkHeader, collectCspInlineContent, createCspRenderState, finalizeCspBuffered } from './csp'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_CSP, NUXT_CSP_SRI, NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, islandTeleports, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_CSP_SRI, NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
@@ -208,9 +207,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     && !import.meta.prerender
     // Hash-based CSP must compute all tag hashes before sending response headers.
     && !(NUXT_CSP && cspState?.needsHashes)
-    // Legacy island teleports relocate client-side; without scripts there is no
-    // relocation, so legacy island apps must fall back to buffered rendering.
-    && !(NUXT_NO_SCRIPTS && componentIslandsActive && islandTeleports)
     && !routeOptions.noScripts
     && !!routeOptions.streaming
     && !routeOptions.cache
@@ -420,7 +416,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     bodyAttrs: bodyAttrs ? [bodyAttrs] : [],
     bodyPrepend: normalizeChunks([bodyTagsOpen, ssrContext.teleports?.body]),
     body: [
-      componentIslands && islandTeleports ? replaceIslandTeleports(ssrContext, _rendered.html) : _rendered.html,
+      _rendered.html,
       renderAppTeleports(ssrContext),
     ],
     bodyAppend: [bodyTags],

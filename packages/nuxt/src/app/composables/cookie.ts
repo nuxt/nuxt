@@ -12,6 +12,7 @@ import { cookieStore } from '#build/nuxt.config.mjs'
 
 export interface CookieSerializer<T = any> {
   decode: (value: string | null | undefined) => T
+  /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
   encode: (value: T) => string
 }
 
@@ -20,7 +21,9 @@ type _CookieOptions = Omit<CookieSerializeOptions, 'encode'>
 export interface CookieOptions<T = any> extends _CookieOptions {
   serializer?: 'string' | 'json' | CookieSerializer<T>
   decode?: (value: string | null | undefined) => T
+  /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
   encode?: (value: T) => string
+  /** Return the value to use when the cookie is not set. It is not cloned, so return a new object on each call. */
   default?: () => T | Ref<T>
 }
 
@@ -151,12 +154,16 @@ type CookieInstanceFor<T> = CookieInstance & {
 }
 
 type CookieOptionsWithDefault<T> = Omit<CookieMethodOptions<any>, 'serializer' | 'decode' | 'encode' | 'default'> & {
+  /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
   encode?: CookieEncoder<NoInfer<T>>
+  /** Return the value to use when the cookie is not set. It is not cloned, so return a new object on each call. */
   default: () => T | Ref<T>
 }
 
 type UseCookieOptionsWithDefault<T> = Omit<UseCookieOptions<any>, 'serializer' | 'decode' | 'encode' | 'default' | '$cookie'> & {
+  /** Encode a cookie value to a string. With `useCookie`, it must return the same output for the same value. */
   encode?: CookieEncoder<NoInfer<T>>
+  /** Return the value to use when the cookie is not set. It is not cloned, so return a new object on each call. */
   default: () => T | Ref<T>
 }
 
