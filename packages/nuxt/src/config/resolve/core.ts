@@ -58,21 +58,7 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
       ...objectOrEmpty(input.alias),
     },
     ignorePrefix,
-    ignore: [...new Set([
-      '**/*.stories.{js,cts,mts,ts,jsx,tsx}',
-      '**/*.{spec,test}.{js,cts,mts,ts,jsx,tsx}',
-      '**/*.d.{cts,mts,ts}',
-      '**/*.d.vue.{cts,mts,ts}',
-      '**/.{pnpm-store,vercel,netlify,wrangler,output,git,cache,data,direnv}',
-      '/vendor',
-      '**/node-compile-cache',
-      '**/test-results',
-      '**/*.sock',
-      relative(rootDir, analyzeDir),
-      relative(rootDir, buildDir),
-      `**/${ignorePrefix}*.*`,
-      ...Array.isArray(input.ignore) ? input.ignore.filter(Boolean) : [],
-    ])],
+    ignore: resolveIgnore(input.ignore, rootDir, analyzeDir, buildDir, ignorePrefix),
     watch: Array.isArray(input.watch) ? input.watch.filter((item: unknown) => typeof item === 'string' || item instanceof RegExp) : [],
     watchers: withDefaults('watchers', input.watchers, {
       webpack: { aggregateTimeout: 1000 },
@@ -100,6 +86,37 @@ export function resolveCore (input: RawConfig, resolved: PathOptions & EnvOption
     } as NuxtOptions['postcss'],
     router: resolveRouter(input.router),
   }
+}
+
+const DEFAULT_DECLARATION_IGNORE = '**/*.d.{cts,mts,ts}'
+
+function resolveIgnore (value: unknown, rootDir: string, analyzeDir: string, buildDir: string, ignorePrefix: string): string[] {
+  const seen = new Set([
+    '**/*.stories.{js,cts,mts,ts,jsx,tsx}',
+    '**/*.{spec,test}.{js,cts,mts,ts,jsx,tsx}',
+    DEFAULT_DECLARATION_IGNORE,
+    '**/*.d.vue.{cts,mts,ts}',
+    '**/.{pnpm-store,vercel,netlify,wrangler,output,git,cache,data,direnv}',
+    '/vendor',
+    '**/node-compile-cache',
+    '**/test-results',
+    '**/*.sock',
+    relative(rootDir, analyzeDir),
+    relative(rootDir, buildDir),
+    `**/${ignorePrefix}*.*`,
+  ])
+  const result = [...seen]
+  if (Array.isArray(value)) {
+    for (const pattern of new Set(value.filter(Boolean))) {
+      // Keep an explicit user rule for the default declaration pattern distinct so auto-import
+      // scanning does not strip the user's own exclusion alongside the default.
+      if (pattern === DEFAULT_DECLARATION_IGNORE || !seen.has(pattern)) {
+        seen.add(pattern)
+        result.push(pattern)
+      }
+    }
+  }
+  return result
 }
 
 function withTrailingSlash (path: string): string {

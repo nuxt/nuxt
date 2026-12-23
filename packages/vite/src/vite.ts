@@ -5,13 +5,13 @@ import { createBuilder, createServer, mergeConfig, resolveConfig } from 'vite'
 import type * as vite from 'vite'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtBuilder, ViteConfig } from '@nuxt/schema'
-import { createIsIgnored, getLayerDirectories, logger, recoverThrottledChanges, resolvePath, tryUseNitro } from '@nuxt/kit'
+import { getLayerDirectories, logger, recoverThrottledChanges, resolvePath, tryUseNitro } from '@nuxt/kit'
 import type { PreRenderedAsset } from 'rolldown'
 import { joinURL, withTrailingSlash, withoutLeadingSlash, withoutTrailingSlash } from 'ufo'
 import { filename } from 'pathe/utils'
 import { resolveModulePath } from 'exsolve'
 import type { Plugin as PostcssPlugin } from 'postcss'
-import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
+import { createIsScanIgnored, resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/kit/internal'
 
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
@@ -93,7 +93,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
 
   const helper = nuxt.options.nitro.imports !== false ? '' : 'globalThis.'
 
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
   const serverEntry = nuxt.options.ssr ? entry : await resolvePath(resolve(nuxt.options.appDir, 'entry-spa'))
 
   // https://github.com/vitejs/vite/blob/main/packages/vite/src/node/build.ts#L464-L478

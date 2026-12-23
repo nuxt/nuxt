@@ -106,6 +106,45 @@ describe('builder:watch', { concurrent: false, timeout: 60_000 }, async () => {
       expect(probeSeen).toBe(true)
     }, { timeout: 8000, interval: 250 })
 
+    const dtsProbe = join(rootDir, 'shared/types/decl.d.ts')
+    await mkdir(join(rootDir, 'shared/types'), { recursive: true })
+    let dtsSeen = false
+    nuxt.hook('builder:watch', (_event, path) => {
+      if (path === dtsProbe) { dtsSeen = true }
+    })
+    await vi.waitFor(() => {
+      rmSync(dtsProbe, { force: true })
+      writeFileSync(dtsProbe, 'export interface WatchedDecl { a: string }\n')
+      expect(dtsSeen).toBe(true)
+    }, { timeout: 8000, interval: 250 })
+
+    await nuxt.close()
+  })
+
+  it('does not trigger a full template rebuild when a declaration file changes', async () => {
+    const rootDir = join(tmpDir, 'project')
+    await mkdir(join(rootDir, 'app/pages'), { recursive: true })
+    await writeFile(join(rootDir, 'app/pages/index.vue'), '<template><div>index</div></template>')
+
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      ready: true,
+      overrides: {
+        dev: true,
+        _prepare: true,
+        experimental: { watcher: 'chokidar' },
+      },
+    })
+    await build(nuxt)
+
+    let generations = 0
+    nuxt.hook('app:templates', () => { generations++ })
+
+    await nuxt.callHook('builder:watch', 'add', 'app.d.ts')
+    await nuxt.callHook('builder:watch', 'change', 'app.d.ts')
+    await nuxt.callHook('builder:watch', 'unlink', 'app.d.ts')
+    expect(generations).toBe(0)
+
     await nuxt.close()
   })
 

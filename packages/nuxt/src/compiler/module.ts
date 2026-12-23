@@ -1,4 +1,4 @@
-import { addBuildPlugin, defineNuxtModule, resolveFiles, resolvePath } from '@nuxt/kit'
+import { addBuildPlugin, defineNuxtModule, isIgnored, resolveFiles, resolvePath } from '@nuxt/kit'
 import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
 import type { CompilerScanDir, KeyedFunction, NuxtOptions } from '@nuxt/schema'
 import type { ScanPlugin, ScanPluginFilter } from './types.ts'
@@ -146,6 +146,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
         if (!scanResult || !['add', 'change', 'unlink'].includes(event)) { return }
 
         const absolutePath = resolve(nuxt.options.srcDir, relativePath)
+        if (isIgnored(absolutePath, undefined, nuxt)) { return }
         const isInScanDir = scanDirPaths.some(dir => isWithinDir(absolutePath, dir))
         if (!isInScanDir) { return }
 

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { directoryToURL, resolveTypePaths as resolvePackageTypePaths } from '@nuxt/kit'
-import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, markDeclarationImportsAsTypes, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { createIsScanIgnored, ignoreAmbientTypeReExportImports, isWithinDir, markDeclarationImportsAsTypes, renderTypeReExports, resolveTypeImportSpecifier } from '@nuxt/kit/internal'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
@@ -514,52 +514,6 @@ function getScannedLayers (nuxt: Nuxt): NuxtLayer[] {
 
 function getServerDir (layer: NuxtLayer): string {
   return layer.config.serverDir ?? join(layer.config.rootDir, 'server')
-}
-
-function renderTypeReExports (imports: Import[], resolveFrom: (i: Import) => string): string {
-  const bySource = new Map<string, Import[]>()
-  for (const item of imports) {
-    const from = resolveFrom(item)
-    const list = bySource.get(from)
-    if (list) {
-      list.push(item)
-    } else {
-      bySource.set(from, [item])
-    }
-  }
-
-  const lines: string[] = []
-  for (const [from, items] of bySource) {
-    const byAlias = new Map<string, Import>()
-    const starByAlias = new Map<string, Import>()
-    for (const item of items) {
-      if (item.name === '*') {
-        if (item.as) {
-          const existing = starByAlias.get(item.as)
-          if (!existing || (existing.type && !item.type)) {
-            starByAlias.set(item.as, item)
-          }
-        }
-        continue
-      }
-      const key = String(item.as ?? item.name)
-      const existing = byAlias.get(key)
-      if (!existing || (existing.type && !item.type)) {
-        byAlias.set(key, item)
-      }
-    }
-    for (const [alias, item] of starByAlias) {
-      lines.push(`export ${item.type ? 'type ' : ''}* as ${alias} from '${from}';`)
-    }
-    if (byAlias.size > 0) {
-      const specifiers = [...byAlias.values()].map((item) => {
-        const name = item.as === undefined || item.name === item.as ? item.name : `${item.name} as ${item.as}`
-        return item.type ? `type ${name}` : name
-      })
-      lines.push(`export { ${specifiers.join(', ')} } from '${from}';`)
-    }
-  }
-  return lines.join('\n')
 }
 
 const GLOB_META_RE = /[*?[\]{}()]/

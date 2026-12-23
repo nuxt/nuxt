@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs'
 import type { EventType } from '@parcel/watcher'
 import type { FSWatcher } from 'chokidar'
-import { createIsIgnored, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, isBuildCacheEnabled, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
+import { createIsIgnored, directoryToURL, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, importModule, isIgnored, recoverThrottledChanges, writeTypes } from '@nuxt/kit'
+import { DEFAULT_JS_FILE_EXTENSIONS, buildDiagnostics, createIsScanIgnored, getScanIgnorePatterns, isBuildCacheEnabled, isWithinDir, useServerBuild } from '@nuxt/kit/internal'
 import { consola } from 'consola'
 import { debounce } from 'perfect-debounce'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
@@ -67,13 +67,17 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
       await Promise.allSettled(writes)
     })
     nuxt.hook('builder:watch', async (event, relativePath) => {
+      const path = resolve(nuxt.options.srcDir, relativePath)
+      if (isIgnored(path, undefined, nuxt)) {
+        return
+      }
+
       if (event !== 'change') {
         invalidateAppStructure(nuxt)
       }
 
       // Unset mainComponent and errorComponent if app or error component is changed
       if (event === 'add' || event === 'unlink') {
-        const path = resolve(nuxt.options.srcDir, relativePath)
         for (const dirs of getLayerDirectories(nuxt)) {
           const relativePath = relative(dirs.app, path)
           if (/^app\./i.test(relativePath)) {
@@ -89,7 +93,7 @@ async function buildNuxt (nuxt: Nuxt): Promise<void> {
 
       // Recompile app templates
       if (event === 'change' && app.templates.length) {
-        const filter = createChangedFileFilter(nuxt, app, resolve(nuxt.options.srcDir, relativePath))
+        const filter = createChangedFileFilter(nuxt, app, path)
         if (!filter) { return }
         await track(() => _generateApp(nuxt, app, { filter }))
         return
@@ -257,7 +261,7 @@ async function watch (nuxt: Nuxt) {
 type ChokidarWatch = typeof import('chokidar').watch
 
 function createWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
 
   const layerDirs = getLayerDirectories(nuxt)
   const paths: string[] = []
@@ -298,7 +302,7 @@ function createWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
 }
 
 function createGranularWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
 
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
     // eslint-disable-next-line no-console
@@ -354,7 +358,7 @@ function createGranularWatcher (nuxt: Nuxt, chokidarWatch: ChokidarWatch) {
 }
 
 async function createParcelWatcher (nuxt: Nuxt) {
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
   if (nuxt.options.debug && nuxt.options.debug.watchers) {
     // eslint-disable-next-line no-console
     console.time('[nuxt] builder:parcel:watch')
@@ -378,7 +382,7 @@ async function createParcelWatcher (nuxt: Nuxt) {
         }
       }, {
         ignore: [
-          ...nuxt.options.ignore,
+          ...getScanIgnorePatterns(nuxt),
           'node_modules',
         ],
       })

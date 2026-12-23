@@ -1,8 +1,8 @@
 import { existsSync, statSync } from 'node:fs'
 import type { Nuxt, NuxtBuilder } from '@nuxt/schema'
-import { createIsIgnored, getLayerDirectories } from '@nuxt/kit'
+import { getLayerDirectories } from '@nuxt/kit'
 import { normalize, resolve } from 'pathe'
-import { isWithinDir } from '@nuxt/kit/internal'
+import { createIsScanIgnored, isWithinDir } from '@nuxt/kit/internal'
 
 /**
  * chokidar registers paths passed to `add()` asynchronously and, because vite
@@ -19,7 +19,7 @@ const RECONCILE_DELAYS = [100, 300, 1000]
 export const setupWatcher: NonNullable<NuxtBuilder['setupWatcher']> = (nuxt: Nuxt) => {
   if (!nuxt.options.dev) { return }
 
-  const isIgnored = createIsIgnored(nuxt)
+  const isIgnored = createIsScanIgnored(nuxt)
 
   const extraPaths = new Set<string>()
   for (const layer of getLayerDirectories(nuxt)) {

@@ -60,8 +60,9 @@ export type { RouteRuleWriter } from './route-rules-update.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
 
-export { ignoreAmbientTypeReExportImports } from './type-reexports.ts'
-export { createIsScanIgnored, markDeclarationImportsAsTypes } from './scan-ignore.ts'
+export { ignoreAmbientTypeReExportImports, renderTypeReExports } from './type-reexports.ts'
+export type { TypeReExportImport } from './type-reexports.ts'
+export { createIsScanIgnored, getScanIgnorePatterns, markDeclarationImportsAsTypes } from './scan-ignore.ts'
 
 export { resolveModuleExportNames } from './exports.ts'
 export type { ResolveModuleExportNamesOptions } from './exports.ts'

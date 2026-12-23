@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join, relative } from 'pathe'
+import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import * as VueFunctions from 'vue'
@@ -11,13 +12,13 @@ import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
 import { useServerBuild } from '@nuxt/kit/internal'
-import { runWithNuxtContext } from '@nuxt/kit'
+import { runWithNuxtContext, writeTypes } from '@nuxt/kit'
 import { createApp } from '../src/core/app.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from '../src/imports/transform.ts'
 import { defaultPresets, removedImports, scriptsStubsPreset } from '../src/imports/presets.ts'
 import { captureConsole } from '../../../test/capture-console.ts'
 import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
-import { loadNuxt } from '../src/index.ts'
+import { build, loadNuxt } from '../src/index.ts'
 
 describe('imports:transform', () => {
   const imports: Import[] = [
@@ -537,32 +538,88 @@ describe('imports:rescan', () => {
 })
 
 describe('imports:scan', () => {
-  it('auto-imports the type exports of declaration files in the app and server contexts', async () => {
+  it('auto-imports the type exports of declaration files in the app and server contexts', { timeout: 30_000 }, async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
     await mkdir(join(rootDir, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir, 'package.json'), JSON.stringify({ type: 'module' }))
     await writeFile(join(rootDir, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\ndeclare const value: string\nexport default value\n')
     await writeFile(join(rootDir, 'shared/types/private.d.ts'), 'export interface PrivateDeclaration { a: string }\n')
     await writeFile(join(rootDir, '.nuxtignore'), 'shared/types/private.d.ts\n')
-    await writeFile(join(rootDir, 'shared/types/module.d.mts'), 'export interface ModuleDeclaration { a: string }\n')
+    await writeFile(join(rootDir, 'shared/types/module.d.mts'), 'export interface ModuleDeclaration { b: number }\n')
+    await writeFile(join(rootDir, 'shared/types/common.d.cts'), 'export interface CommonDeclaration { c: boolean }\n')
+    await writeFile(join(rootDir, 'shared/types/sibling.js'), 'export default function () { return 1 }\n')
+    await writeFile(join(rootDir, 'shared/types/sibling.d.ts'), 'declare const _default: () => number\nexport default _default\nexport interface SiblingType { x: number }\n')
     await linkWorkspacePackages(rootDir)
 
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
+    const buildDir = join(rootDir, '.nuxt')
+    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, buildDir, _prepare: true, logLevel: 'silent' } })
     onTestFinished(() => nuxt.close())
     let ctx: Unimport | undefined
     nuxt.hook('imports:context', (c) => { ctx = c })
     await nuxt.ready()
+    await build(nuxt)
+    await writeTypes(nuxt)
 
-    const expected = [{ name: 'default', from: 'shared/types/index.d.ts', type: true }, { name: 'SharedDeclaration', from: 'shared/types/index.d.ts', type: true }]
+    const expected = [
+      { name: 'CommonDeclaration', as: 'CommonDeclaration', from: 'shared/types/common.d.cts', type: true },
+      { name: 'default', as: 'sibling', from: 'shared/types/sibling.js', type: undefined },
+      { name: 'default', as: 'types', from: 'shared/types/index.d.ts', type: true },
+      { name: 'ModuleDeclaration', as: 'ModuleDeclaration', from: 'shared/types/module.d.mts', type: true },
+      { name: 'SharedDeclaration', as: 'SharedDeclaration', from: 'shared/types/index.d.ts', type: true },
+      { name: 'SiblingType', as: 'SiblingType', from: 'shared/types/sibling.d.ts', type: true },
+    ]
     const declarations = (imports: Import[]) => imports
       .filter(i => i.from.startsWith(join(rootDir, 'shared/types/')))
-      .map(i => ({ name: i.name, from: relative(rootDir, i.from), type: i.type }))
-      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(i => ({ name: i.name, as: i.as, from: relative(rootDir, i.from), type: i.type }))
+      .sort((a, b) => a.name.localeCompare(b.name) || (a.as ?? '').localeCompare(b.as ?? ''))
     expect(declarations(await ctx!.getImports())).toEqual(expected)
     expect(declarations(await useServerBuild(nuxt).imports!())).toEqual(expected)
+
+    const importsMjs = nuxt.vfs['#build/imports.mjs']!
+    const serverImportsMjs = readFileSync(join(buildDir, 'types/server-imports.mjs'), 'utf8')
+    for (const runtimeModule of [importsMjs, serverImportsMjs]) {
+      expect(runtimeModule).not.toContain('shared/types/index')
+      expect(runtimeModule).not.toContain('shared/types/module')
+      expect(runtimeModule).not.toContain('shared/types/common')
+      expect(runtimeModule).toContain('shared/types/sibling')
+    }
+
+    const importsDts = readFileSync(join(buildDir, 'imports.d.ts'), 'utf8')
+    expect(importsDts).toContain('export { type default as types, type SharedDeclaration } from \'../shared/types/index.js\';')
+    expect(importsDts).toContain('export { type ModuleDeclaration } from \'../shared/types/module.mjs\';')
+    expect(importsDts).toContain('export { type CommonDeclaration } from \'../shared/types/common.cjs\';')
+
+    const consumerFile = join(rootDir, 'consumer.ts')
+    const badValueFile = join(rootDir, 'bad-value.ts')
+    await writeFile(consumerFile, [
+      'import type { SharedDeclaration, ModuleDeclaration, CommonDeclaration, SiblingType } from \'#imports\'',
+      'export const a: SharedDeclaration = { a: \'ok\' }',
+      'export const b: ModuleDeclaration = { b: 1 }',
+      'export const c: CommonDeclaration = { c: true }',
+      'export const d: SiblingType = { x: 2 }',
+      'export const g: SharedDeclaration = { a: \'global\' }',
+    ].join('\n') + '\n')
+    await writeFile(badValueFile, 'import { types } from \'#imports\'\nexport const v = types\n')
+
+    for (const moduleResolution of [ts.ModuleResolutionKind.Bundler, ts.ModuleResolutionKind.NodeNext]) {
+      const compilerOptions: ts.CompilerOptions = {
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+        types: [],
+        module: moduleResolution === ts.ModuleResolutionKind.NodeNext ? ts.ModuleKind.NodeNext : ts.ModuleKind.ESNext,
+        moduleResolution,
+        paths: { '#imports': [join(buildDir, 'imports.d.ts')] },
+      }
+      const program = ts.createProgram([consumerFile, badValueFile, join(buildDir, 'types/imports.d.ts')], compilerOptions)
+      const diagnostics = ts.getPreEmitDiagnostics(program)
+      expect(diagnostics.filter(d => d.file?.fileName === consumerFile)).toEqual([])
+      expect(diagnostics.filter(d => d.file?.fileName === badValueFile).map(d => d.code)).toContain(1362)
+    }
   })
 
-  it('keeps an ignore rule for every declaration file', async () => {
+  it('keeps an ignore rule for every declaration file from .nuxtignore, config, or a module', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-'))
     onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
     await mkdir(join(rootDir, 'shared/types'), { recursive: true })
@@ -579,6 +636,50 @@ describe('imports:scan', () => {
     const names = async (imports: Import[] | Promise<Import[]>) => (await imports).map(i => i.name)
     expect(await names(ctx!.getImports())).not.toContain('SharedDeclaration')
     expect(await names(useServerBuild(nuxt).imports!())).not.toContain('SharedDeclaration')
+
+    const rootDir2 = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-config-'))
+    onTestFinished(() => rm(rootDir2, { recursive: true, force: true }))
+    await mkdir(join(rootDir2, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir2, 'shared/types/index.d.ts'), 'export interface SharedDeclaration { a: string }\n')
+    await linkWorkspacePackages(rootDir2)
+
+    const nuxt2 = await loadNuxt({
+      cwd: rootDir2,
+      ready: false,
+      overrides: { srcDir: rootDir2, ignore: ['**/*.d.{cts,mts,ts}'], logLevel: 'silent' },
+    })
+    onTestFinished(() => nuxt2.close())
+    let ctx2: Unimport | undefined
+    nuxt2.hook('imports:context', (c) => { ctx2 = c })
+    await nuxt2.ready()
+
+    expect(await names(ctx2!.getImports())).not.toContain('SharedDeclaration')
+    expect(await names(useServerBuild(nuxt2).imports!())).not.toContain('SharedDeclaration')
+
+    const rootDir3 = await mkdtemp(join(tmpdir(), 'nuxt-imports-dts-module-'))
+    onTestFinished(() => rm(rootDir3, { recursive: true, force: true }))
+    await mkdir(join(rootDir3, 'shared/types'), { recursive: true })
+    await writeFile(join(rootDir3, 'shared/types/kept.d.ts'), 'export interface KeptDeclaration { a: string }\n')
+    await writeFile(join(rootDir3, 'shared/types/excluded.d.ts'), 'export interface ExcludedDeclaration { a: string }\n')
+    await linkWorkspacePackages(rootDir3)
+
+    const nuxt3 = await loadNuxt({
+      cwd: rootDir3,
+      ready: false,
+      overrides: {
+        srcDir: rootDir3,
+        logLevel: 'silent',
+        modules: [(_opts, n) => { n.options.ignore.push('shared/types/excluded.d.ts') }],
+      },
+    })
+    onTestFinished(() => nuxt3.close())
+    let ctx3: Unimport | undefined
+    nuxt3.hook('imports:context', (c) => { ctx3 = c })
+    await nuxt3.ready()
+
+    expect(await names(ctx3!.getImports())).toContain('KeptDeclaration')
+    expect(await names(ctx3!.getImports())).not.toContain('ExcludedDeclaration')
+    expect(await names(useServerBuild(nuxt3).imports!())).not.toContain('ExcludedDeclaration')
   })
 })
 

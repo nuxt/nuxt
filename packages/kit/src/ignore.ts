@@ -23,7 +23,7 @@ export function isIgnored (pathname: string, _stats?: unknown, nuxt: Nuxt | null
 
   if (!nuxt._ignore) {
     nuxt._ignore = ignore(nuxt.options.ignoreOptions)
-    nuxt._ignore.add(resolveIgnorePatterns())
+    nuxt._ignore.add(resolveNuxtIgnorePatterns(nuxt))
   }
 
   return matchesIgnore(nuxt, nuxt._ignore, pathname)
@@ -57,21 +57,18 @@ export function matchesIgnore (nuxt: Nuxt, matcher: NonNullable<Nuxt['_ignore']>
 const NEGATION_RE = /^(!?)(.*)$/
 const LEADING_SLASH_RE = /^\/+/
 
-export function resolveIgnorePatterns (relativePath?: string): string[] {
-  const nuxt = tryUseNuxt()
-
-  // Happens with CLI reloads
-  if (!nuxt) {
-    return []
-  }
-
-  const ignorePatterns = nuxt.options.ignore.flatMap(s => resolveGroupSyntax(s))
-
+export function readNuxtIgnorePatterns (nuxt: Nuxt): string[] {
   const nuxtignoreFile = join(nuxt.options.rootDir, '.nuxtignore')
   if (existsSync(nuxtignoreFile)) {
     const contents = readFileSync(nuxtignoreFile, 'utf-8')
-    ignorePatterns.push(...contents.trim().split(/\r?\n/))
+    return contents.trim().split(/\r?\n/)
   }
+  return []
+}
+
+export function resolveNuxtIgnorePatterns (nuxt: Nuxt, relativePath?: string): string[] {
+  const ignorePatterns = (nuxt.options.ignore ?? []).flatMap(s => resolveGroupSyntax(s))
+  ignorePatterns.push(...readNuxtIgnorePatterns(nuxt))
 
   if (relativePath) {
     const relToRoot = relative(nuxt.options.rootDir, relativePath)
@@ -91,6 +88,17 @@ export function resolveIgnorePatterns (relativePath?: string): string[] {
   }
 
   return ignorePatterns
+}
+
+export function resolveIgnorePatterns (relativePath?: string): string[] {
+  const nuxt = tryUseNuxt()
+
+  // Happens with CLI reloads
+  if (!nuxt) {
+    return []
+  }
+
+  return resolveNuxtIgnorePatterns(nuxt, relativePath)
 }
 
 /**
