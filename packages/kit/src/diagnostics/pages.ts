@@ -195,5 +195,10 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Move `strict` to `router.options` in your `nuxt.config`.',
       docs: false,
     },
+    NUXT_B4038: {
+      why: (p: { key: string, file: string }) => `\`definePageMeta\` sets \`${p.key}\` to a value that is only known at runtime (reading \`${p.file}\`). Route rules, prerendering and early 404 responses are set up when the app is built, so they cannot take it into account.`,
+      fix: (p: { key: string }) => `Use only quoted strings in \`${p.key}\` and put it after any spread, or set it with the \`pages:extend\` hook.`,
+      docs: false,
+    },
   },
 })

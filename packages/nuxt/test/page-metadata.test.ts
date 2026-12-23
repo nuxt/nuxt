@@ -306,6 +306,40 @@ describe('page metadata macro position', () => {
   })
 })
 
+describe('page metadata known only at runtime', () => {
+  let warn: ReturnType<typeof vi.spyOn>
+
+  beforeEach(() => {
+    warn = vi.spyOn(pageDiagnostics, 'NUXT_B4038').mockReturnValue(undefined as never)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each([
+    ['an imported `path`', '{ path: PATH }', 'path', '2:18'],
+    ['a `path` with an expression', '{ path: `/${locale}/about` }', 'path', '2:18'],
+    ['a `path` getter', '{ get path () { return PATH } }', 'path', '2:18'],
+    ['a `path` before a spread', '{ path: \'/about\', ...shared }', 'path', '2:18'],
+    ['an imported `alias`', '{ alias: ALIAS }', 'alias', '2:18'],
+    ['an imported entry in `alias`', '{ alias: [\'/about\', ALIAS] }', 'alias', '2:18'],
+  ])('should warn about %s', (_, meta, key, position) => {
+    getRouteMeta(setup(`definePageMeta(${meta})`), uniquePath())
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith({ key, file: expect.stringMatching(new RegExp(`\\.vue:${position}$`)) })
+  })
+
+  it.each([
+    ['literal values', '{ path: \'/about\', alias: [\'/info\'] }'],
+    ['a literal `path` after a spread', '{ ...shared, path: \'/about\' }'],
+    ['other runtime values', '{ name: NAME, redirect: () => \'/\', middleware: () => {} }'],
+  ])('should not warn about %s', (_, meta) => {
+    getRouteMeta(setup(`definePageMeta(${meta})`), uniquePath())
+    expect(warn).not.toHaveBeenCalled()
+  })
+})
+
 describe('shouldExtractSerializablePageMeta', () => {
   const nuxt = (experimental: Record<string, unknown>) => ({ options: { experimental } }) as any
 
@@ -1032,7 +1066,7 @@ definePageMeta({
     it.each<[string, string, AgreementCase]>([
       ['extract an unlisted serializable key into route meta', `definePageMeta({ title: 'hello', order: -2, tags: ['a', 'b'], nested: { deep: true } })`, { extracted: { meta: { title: 'hello', order: -2, tags: ['a', 'b'], nested: { deep: true } } }, contains: ['const __nuxt_page_meta = {'], excludes: ['hello'] }],
       ['fall back to the macro module for an unlisted key that is not serializable', `definePageMeta({ title: 'hello', validate: () => true })`, { extracted: { meta: { title: 'hello' }, dynamic: dynamic('meta') }, contains: ['validate'] }],
-      ['still mark a listed key as dynamic rather than runtime', `definePageMeta({ path: ref('/dynamic') })`, { extracted: { dynamic: dynamic('path') }, contains: [`ref('/dynamic')`] }],
+      ['still mark a listed key as dynamic rather than runtime', `definePageMeta({ path: ref('/dynamic') })`, { extracted: { dynamic: dynamic('path') }, contains: [`ref('/dynamic')`], diagnostics: ['NUXT_B4038'] }],
       ['not extract a duplicate route field whose last value is dynamic', `const dynamicName = ref('from-ref')\ndefinePageMeta({ name: 'static', name: dynamicName })`, { extracted: { dynamic: dynamic('name') }, contains: ['dynamicName'], excludes: [`'static'`] }],
       ['not extract a route field that a later spread may override', `const overrides = { name: 'runtime' }\ndefinePageMeta({ name: 'static', ...overrides })`, { extracted: { dynamic: dynamic('name', 'meta') }, contains: [`name: 'static'`, '...overrides'] }],
       ['invalidate only the known key of a following getter', `definePageMeta({ name: 'retained', title: 'static', get title () { return 'runtime' } })`, { extracted: { name: 'retained', dynamic: dynamic('meta') }, contains: ['get title'] }],
