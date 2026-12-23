@@ -16,11 +16,15 @@ import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../c
 import { NodeRenderResponse } from '../response'
 import { toPortableEvent } from '../event'
 import { prerenderDiagnostics } from 'nuxt/internal/renderer/diagnostics'
+import { lazyCachedFunction } from 'nuxt/internal/renderer/cache'
 
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__buildAssetsURL = buildAssetsURL
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__publicAssetsURL = publicAssetsURL
+
+// Pages call it once per island, and each `import()` of a loaded module still has a cost.
+const loadIslandRenderer = lazyCachedFunction(() => import('#internal/nuxt/island-renderer.mjs'))
 
 /** The capabilities a nitropack v2 host provides to the Nuxt renderer. */
 export const rendererOptions: NuxtRendererOptions = {
@@ -43,6 +47,7 @@ export const rendererOptions: NuxtRendererOptions = {
     data: init.data,
   }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
+  renderIslandInProcess: (event, input) => loadIslandRenderer().then(r => r.renderIslandInProcess?.(appEvent(event), input)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(event.url)).catch(() => {})

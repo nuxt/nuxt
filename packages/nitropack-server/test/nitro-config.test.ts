@@ -173,6 +173,57 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it.each([
+    ['no relevant rules', {}, true],
+    ['unrelated rules', { '/api/**': { headers: { 'x-test': 'api' } }, '/about': { ssr: false } }, true],
+    ['all islands', { '/__nuxt_island/**': { headers: { 'x-test': 'island' } } }, false],
+  ] as const)('sets `islandInProcess` appropriately with %s', async (_name, routeRules, enabled) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain(`export const islandInProcess = ${enabled}`)
+    })
+  }, 60_000)
+
+  it.each([
+    ['one island URL', '/__nuxt_island/Foo_abc.json'],
+    ['one percent-encoded island URL', '/%5F%5Fnuxt_island/Foo_abc.json'],
+  ])('renders islands over HTTP with a redirect rule on %s', async (_, route) => {
+    await withNitro({ experimental: { componentIslands: 'v2' }, routeRules: { [route]: { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  }, 60_000)
+
+  it('renders islands over HTTP with a rule on islands under a percent-encoded base URL', async () => {
+    await withNitro({ app: { baseURL: '/%61pp/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/%61pp/__nuxt_island/**': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  }, 60_000)
+
+  it('renders islands over HTTP with a rule on an island URL that starts with the base URL', async () => {
+    await withNitro({ app: { baseURL: '/__nuxt_island/' }, experimental: { componentIslands: 'v2' }, routeRules: { '/__nuxt_island/Foo_abc.json': { redirect: '/elsewhere' } } }, async (_nitro, nitroConfig) => {
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  }, 60_000)
+
+  it('provides an island renderer stub when islands are disabled', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: false } }, (nitro) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as (() => string) | undefined
+      expect(renderVirtual?.()).toContain('export const renderIslandInProcess = undefined')
+    })
+  }, 60_000)
+
+  it('does not render islands in process with islands v1', async () => {
+    await withNitro({ dev: false, experimental: { componentIslands: 'v1' } }, async (nitro, nitroConfig) => {
+      const renderVirtual = nitro.options.virtual['#internal/nuxt/island-renderer.mjs'] as () => string
+      expect(renderVirtual()).toContain('export const renderIslandInProcess = undefined')
+      const rendererConfig = nitroConfig.virtual!['nuxt/internal/renderer-config'] as () => Promise<string>
+      expect(await rendererConfig()).toContain('export const islandInProcess = false')
+    })
+  }, 60_000)
+
   it.for([
     { payloadExtraction: 'client' as const, expected: true },
     { payloadExtraction: false, expected: false },

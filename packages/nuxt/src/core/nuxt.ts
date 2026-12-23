@@ -28,6 +28,7 @@ import { installNuxtModule } from './features.ts'
 import pagesModule from '../pages/module.ts'
 import metaModule from '../head/module.ts'
 import componentsModule from '../components/module.ts'
+import islandsV2Module from '../islands-v2/module.ts'
 import importsModule from '../imports/module.ts'
 import compilerModule from '../compiler/module.ts'
 import webmcpModule from '../webmcp/module.ts'
@@ -388,7 +389,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
 
   // Add core modules
-  options._modules.push(pagesModule, metaModule, componentsModule)
+  options._modules.push(pagesModule, metaModule, componentsModule, islandsV2Module)
   options._modules.push(compilerModule)
   if (options.experimental.webmcp) {
     options._modules.push(webmcpModule)
