@@ -28,7 +28,7 @@ function fetchManifest (): Promise<NuxtAppManifest> {
   }
   let _manifest: Promise<NuxtAppManifest>
   if (import.meta.server) {
-    _manifest = import(/* webpackIgnore: true */ /* @vite-ignore */ '#app-manifest') as unknown as Promise<NuxtAppManifest>
+    _manifest = import('#app-manifest') as unknown as Promise<NuxtAppManifest>
   } else {
     // Low priority so this background warm-up does not contend with LCP-critical resources.
     // `keepalive` stops WebKit cancelling (and rejecting) the request when the page is left.

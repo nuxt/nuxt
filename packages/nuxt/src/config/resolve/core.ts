@@ -3,7 +3,7 @@ import { join, relative, resolve } from 'pathe'
 import { defu } from 'defu'
 import { resolveCompatibilityDatesFromEnv } from 'compatx'
 import type { CompatibilityDateSpec } from 'compatx'
-import type { NuxtModule, NuxtOptions } from '@nuxt/schema'
+import type { KeyedFunction, KeyedFunctionFactory, NuxtModule, NuxtOptions } from '@nuxt/schema'
 
 import { DEFAULT_JS_FILE_EXTENSIONS } from '../constants.ts'
 import { optionsDiagnostics } from '../diagnostics.ts'
@@ -203,23 +203,55 @@ function resolveBuild (value: unknown, rootDir: string, analyzeDir: string): Nux
 function resolveOptimization (value: unknown, dev: boolean): NuxtOptions['optimization'] {
   const optimization = objectOrEmpty(value)
   const composables = objectOrEmpty(optimization.treeShake?.composables)
+  const legacyKeyedFunctions = Array.isArray(optimization.keyedComposables) ? optimization.keyedComposables.filter(Boolean) : []
+  const legacyKeyedFunctionFactories = Array.isArray(optimization.keyedComposableFactories) ? optimization.keyedComposableFactories.filter(Boolean) : []
+
+  if (legacyKeyedFunctions.length > 0) {
+    optionsDiagnostics.NUXT_B5054({ option: 'optimization.keyedComposables', replacement: 'optimization.keyedFunctions' })
+  }
+  if (legacyKeyedFunctionFactories.length > 0) {
+    optionsDiagnostics.NUXT_B5054({ option: 'optimization.keyedComposableFactories', replacement: 'optimization.keyedFunctionFactories' })
+  }
+
+  const keyedFunctions: KeyedFunction[] = [
+    { name: 'callOnce', argumentLength: 3, source: '#app/composables/once' },
+    { name: 'defineNuxtComponent', argumentLength: 2, source: '#app/composables/component' },
+    { name: 'useState', argumentLength: 2, source: '#app/composables/state' },
+    { name: 'useFetch', argumentLength: 3, source: '#app/composables/fetch' },
+    { name: 'useAsyncData', argumentLength: 3, source: '#app/composables/asyncData' },
+    { name: 'useLazyAsyncData', argumentLength: 3, source: '#app/composables/asyncData' },
+    { name: 'useLazyFetch', argumentLength: 3, source: '#app/composables/fetch' },
+    ...legacyKeyedFunctions,
+    ...Array.isArray(optimization.keyedFunctions) ? optimization.keyedFunctions.filter(Boolean) : [],
+  ]
+  const keyedFunctionFactories: KeyedFunctionFactory[] = [
+    { name: 'createUseFetch', source: '#app/composables/fetch', argumentLength: 3 },
+    { name: 'createUseAsyncData', source: '#app/composables/asyncData', argumentLength: 3 },
+    ...legacyKeyedFunctionFactories,
+    ...Array.isArray(optimization.keyedFunctionFactories) ? optimization.keyedFunctionFactories.filter(Boolean) : [],
+  ]
+
   return {
     ...optimization,
-    keyedComposables: [
-      { name: 'callOnce', argumentLength: 3, source: '#app/composables/once' },
-      { name: 'defineNuxtComponent', argumentLength: 2, source: '#app/composables/component' },
-      { name: 'useState', argumentLength: 2, source: '#app/composables/state' },
-      { name: 'useFetch', argumentLength: 3, source: '#app/composables/fetch' },
-      { name: 'useAsyncData', argumentLength: 3, source: '#app/composables/asyncData' },
-      { name: 'useLazyAsyncData', argumentLength: 3, source: '#app/composables/asyncData' },
-      { name: 'useLazyFetch', argumentLength: 3, source: '#app/composables/fetch' },
-      ...Array.isArray(optimization.keyedComposables) ? optimization.keyedComposables.filter(Boolean) : [],
-    ],
-    keyedComposableFactories: [
-      { name: 'createUseFetch', source: '#app/composables/fetch', argumentLength: 3 },
-      { name: 'createUseAsyncData', source: '#app/composables/asyncData', argumentLength: 3 },
-      ...Array.isArray(optimization.keyedComposableFactories) ? optimization.keyedComposableFactories.filter(Boolean) : [],
-    ],
+    keyedFunctions,
+    // TODO: remove deprecated aliases in Nuxt 6
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    get keyedComposables () {
+      return this.keyedFunctions
+    },
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    set keyedComposables (value: KeyedFunction[]) {
+      this.keyedFunctions = value
+    },
+    keyedFunctionFactories,
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    get keyedComposableFactories () {
+      return this.keyedFunctionFactories
+    },
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    set keyedComposableFactories (value: KeyedFunctionFactory[]) {
+      this.keyedFunctionFactories = value
+    },
     treeShake: {
       ...objectOrEmpty(optimization.treeShake),
       composables: {

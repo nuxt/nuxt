@@ -53,8 +53,8 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     tsConfig.compilerOptions.paths['#app-manifest'] = [relativeWithDot(options.typesDir, resolve(nuxt.options.buildDir, 'types/app-manifest'))]
   })
 
-  // write stub manifest before build so external import of #app-manifest can be resolved
-  if (!nuxt.options._prepare && (!nuxt.options.dev || usesNitroViteEnvironment(nuxt))) {
+  // write stub manifest before build so the app builder can resolve #app-manifest
+  if (!nuxt.options._prepare) {
     nuxt.hook('build:before', async () => {
       const manifest = JSON.stringify({
         id: resolveBuildId(nuxt),
@@ -106,7 +106,8 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
       await fsp.mkdir(join(dir, 'meta'), { recursive: true })
       await fsp.writeFile(join(dir, 'latest.json'), JSON.stringify({ id, timestamp }))
       await fsp.writeFile(join(dir, `meta/${id}.json`), JSON.stringify(manifest))
-      if (!target) {
+      // in development the app builder watches this file, and its content does not change
+      if (!nuxt.options.dev) {
         await fsp.writeFile(bundledManifest, JSON.stringify(manifest))
       }
     }
@@ -121,6 +122,8 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
         name: 'nuxt:app-manifest',
         apply: 'build',
         sharedDuringBuild: true,
+        // left for the nitro environment, which is bundled once the prerendered routes are known
+        configEnvironment: name => name === 'ssr' ? { build: { rolldownOptions: { external: ['#app-manifest'] } } } : undefined,
         buildApp: { order: 'pre', handler: () => writeAppManifest() },
       })
       nitro.hooks.hook('compiled', () => writeAppManifest('public'))

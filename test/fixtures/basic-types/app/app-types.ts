@@ -9,7 +9,7 @@ import type { AppConfig, AppConfigInput, NuxtConfig as NuxtConfigFromAt, NuxtHoo
 import type { AppConfigInput as AppConfigInputFromNuxt, NuxtConfig as NuxtConfigFromNuxt, NuxtHooks as NuxtHooksFromNuxt } from 'nuxt/schema'
 import { defineNuxtConfig } from 'nuxt/config'
 import { callWithNuxt, isVue3 } from '#app'
-import type { CookieOptions, CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta, UseCookieOptions } from '#app'
+import type { $Cookie, CookieOptions, CookieRef, CookieSerializer, NuxtError, NuxtRequestEvent, NuxtSSRContext, PageMeta, UseCookieOptions } from '#app'
 import type { NavigateToOptions } from '#app/composables/router'
 import { LazyWithTypes, NuxtIsland, NuxtLayout, NuxtLink, NuxtPage, ServerComponent, WithTypes } from '#components'
 import type { IslandComponent, LazyComponent } from '#components'
@@ -69,6 +69,12 @@ declare module 'nuxt/app' {
       someProp: number
       function: () => void
     }
+    withIndexSignature: {
+      indexedKnownProp: boolean
+      name: number
+      [key: string]: unknown
+    }
+    withAnyProps: any
   }
 }
 
@@ -636,6 +642,25 @@ describe('layouts', () => {
     h(NuxtLayout, { fallback: 'invalid-layout' })
   })
 
+  it('NuxtLayout accepts the props of the layouts', () => {
+    type Props = InstanceType<typeof NuxtLayout>['$props']
+    expectTypeOf<Props['aProp']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<Props['someProp']>().toEqualTypeOf<number | undefined>()
+    expectTypeOf<Props['function']>().toEqualTypeOf<(() => void) | undefined>()
+    expectTypeOf<Props['indexedKnownProp']>().toEqualTypeOf<boolean | undefined>()
+    expectTypeOf<Props>().not.toHaveProperty('unknownProp')
+    expectTypeOf<Props>().toHaveProperty('fallback')
+
+    h(NuxtLayout, { aProp: 42, someProp: 1, function: () => {}, indexedKnownProp: true })
+    // @ts-expect-error Invalid layout prop type
+    h(NuxtLayout, { aProp: 'invalid' })
+    // @ts-expect-error Layout prop named `name` does not override NuxtLayout's own `name` prop
+    h(NuxtLayout, { name: 123 })
+    // @ts-expect-error Unknown prop rejected even when a layout has an index signature or `any`
+    const _unknownProp: Props = { unknownProp: true }
+    void _unknownProp
+  })
+
   it('setPageLayout recognizes named layouts and props', () => {
     setPageLayout('custom')
     setPageLayout('pascal-case')
@@ -1012,6 +1037,49 @@ describe('composables', () => {
     $cookie.create({ maxAge: 60 }).get('test', { default: () => 500 })
     expectTypeOf($cookie.create({ decode: Number }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
     expectTypeOf($cookie.create({ serializer: 'json' }).get('test', { default: () => 500 })).toEqualTypeOf<number>()
+  })
+
+  it('requires every method useCookie calls on a $cookie instance', () => {
+    const customCookie = {
+      options: { path: '/' },
+      has: (name: string) => name === 'test',
+      get: (name: string): string | undefined => name,
+      set: (_name: string, _value: string | null | undefined) => {},
+      onChange: (_name: string, _callback: (value: string | undefined) => void) => () => {},
+    }
+    const options: UseCookieOptions = { $cookie: customCookie }
+    expectTypeOf(useCookie('test', options)).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(useCookie<string>('test', { $cookie: customCookie })).toEqualTypeOf<CookieRef<string | undefined>>()
+    expectTypeOf(useCookie('test', { $cookie: customCookie, default: () => 'light' })).toEqualTypeOf<CookieRef<string>>()
+    expectTypeOf(createUseCookie({ $cookie: customCookie, default: () => 'light' })('test')).toEqualTypeOf<CookieRef<string>>()
+
+    const neverCookie = {} as $Cookie<never>
+    const neverOptions: UseCookieOptions = { $cookie: neverCookie }
+    expectTypeOf(useCookie('test', neverOptions)).toEqualTypeOf<CookieRef<any>>()
+    expectTypeOf(useCookie('test', { $cookie: neverCookie })).toEqualTypeOf<CookieRef<undefined>>()
+    expectTypeOf(createUseCookie({ $cookie: neverCookie })('test')).toEqualTypeOf<CookieRef<undefined>>()
+
+    const withoutGet: Omit<typeof customCookie, 'get'> = customCookie
+    const withoutSet: Omit<typeof customCookie, 'set'> = customCookie
+    const withoutOnChange: Omit<typeof customCookie, 'onChange'> = customCookie
+    // @ts-expect-error missing `get`
+    options.$cookie = withoutGet
+    // @ts-expect-error missing `set`
+    options.$cookie = withoutSet
+    // @ts-expect-error missing `onChange`
+    options.$cookie = withoutOnChange
+    // @ts-expect-error missing `get`
+    useCookie<string>('test', { $cookie: withoutGet })
+    // @ts-expect-error missing `set`
+    useCookie<string>('test', { $cookie: withoutSet })
+    // @ts-expect-error missing `onChange`
+    useCookie<string>('test', { $cookie: withoutOnChange })
+    // @ts-expect-error missing `get`
+    createUseCookie({ $cookie: withoutGet, default: () => 'light' })
+    // @ts-expect-error missing `set`
+    createUseCookie({ $cookie: withoutSet, default: () => 'light' })
+    // @ts-expect-error missing `onChange`
+    createUseCookie({ $cookie: withoutOnChange, default: () => 'light' })
   })
 
   it('enforces readonly cookies', () => {
