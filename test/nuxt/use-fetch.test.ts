@@ -446,20 +446,40 @@ describe('useFetch with `immediate: false`', () => {
     expect(pending.value).toBe(false)
   })
 
-  it('should fetch when an option changes after the first request', async () => {
+  it('should fetch when an option changes and `default` returns a value', async () => {
     const customFetch = vi.fn().mockResolvedValue({ ok: true })
     const q = ref('')
-    const { execute } = await useFetch('/api/test', { query: { q }, immediate: false, $fetch: customFetch as unknown as typeof $fetch })
-    watch(q, () => execute(), { once: true })
+    await useFetch('/api/test', { query: { q }, immediate: false, default: () => ({ ok: false }), $fetch: customFetch as unknown as typeof $fetch })
 
     q.value = 'a'
     await flushPromises()
-    expect(customFetch).toHaveBeenCalledTimes(1)
 
-    q.value = 'b'
+    expect(customFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['without', undefined],
+    ['with', () => ({ q: 'default' })],
+  ])('should fetch once per change from a watcher with `watch: false`, %s `default`', async (name, defaultValue) => {
+    const customFetch = vi.fn((_url: string, options: { query: { q: string } }) => options.query.q === 'fails'
+      ? Promise.reject(new Error('failed'))
+      : Promise.resolve({ q: options.query.q }))
+    const q = ref('')
+    const { data, error, execute } = await useFetch(`/api/test/${name}`, { query: { q }, immediate: false, watch: false, default: defaultValue, $fetch: customFetch as unknown as typeof $fetch })
+    watch(q, () => execute())
+
+    q.value = 'fails'
     await flushPromises()
-    expect(customFetch).toHaveBeenCalledTimes(2)
-    expect(customFetch.mock.lastCall![1].query.q).toBe('b')
+    expect(customFetch).toHaveBeenCalledTimes(1)
+    expect(error.value).toBeDefined()
+
+    for (const [index, value] of ['a', 'b'].entries()) {
+      q.value = value
+      await flushPromises()
+      expect(customFetch).toHaveBeenCalledTimes(index + 2)
+      expect(data.value).toEqual({ q: value })
+      expect(error.value).toBeUndefined()
+    }
   })
 })
 
