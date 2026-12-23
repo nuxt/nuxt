@@ -13,7 +13,7 @@ import { consola } from 'consola'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import { packTar, unpackTar } from 'modern-tar'
-import type { Plugin as VitePlugin, ResolvedConfig as ViteResolvedConfig } from 'vite'
+import type { BuildEnvironment, Plugin as VitePlugin } from 'vite'
 
 const VUE_ENVIRONMENTS = ['client', 'ssr']
 
@@ -937,11 +937,14 @@ function hashModuleOptions (nuxt: Nuxt): string {
 }
 
 /** Hash of the resolved Vite config that determines the client output, wherever that is written. */
-function hashClientConfig (nuxt: Nuxt, config: ViteResolvedConfig): string {
+function hashClientConfig (nuxt: Nuxt, config: BuildEnvironment['config']): string {
   const { outDir: _outDir, emptyOutDir: _emptyOutDir, ...build } = config.build
   return hashBuildValue(normalizePaths({
+    root: config.root,
     base: config.base,
     mode: config.mode,
+    keepProcessEnv: config.keepProcessEnv,
+    legacy: config.legacy,
     define: config.define,
     resolve: config.resolve,
     css: config.css,

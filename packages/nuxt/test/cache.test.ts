@@ -984,6 +984,8 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
 
   it.each<[string, (config: ViteConfig) => void]>([
     ['experimental.renderBuiltUrl', (config) => { config.experimental = { renderBuiltUrl: () => ({ relative: true }) } }],
+    ['environments.client.keepProcessEnv', (config) => { config.environments!.client!.keepProcessEnv = true }],
+    ['legacy.inconsistentCjsInterop', (config) => { config.legacy = { inconsistentCjsInterop: true } }],
     ['assetsInclude', (config) => { config.assetsInclude = ['**/*.custom'] }],
     ['worker', (config) => { config.worker = { format: 'es', rolldownOptions: { output: { entryFileNames: 'custom/[name].js' } } } }],
   ])('should miss the cache when a module changes `%s` with `extendViteConfig`', async (_, changeConfig) => {
