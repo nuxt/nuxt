@@ -25,7 +25,7 @@ const cookie = useCookie(name, options)
 ::
 
 ::important
-:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass `serializer: 'json'`, a custom `serializer` (or `encode` / `decode`), or a [`$cookie` instance](#json-values) that defines one.
+:badge[v5.0]{color="info" size="xs" class="align-middle"} Cookie values are stored as URI-encoded strings and read back as strings. To store objects, arrays, numbers or booleans, pass [`serializer: 'json'`](#json-values), or custom `encode` and `decode` functions.
 ::
 
 ## Type
@@ -34,31 +34,22 @@ const cookie = useCookie(name, options)
 import type { Ref } from 'vue'
 import type { CookieSerializeOptions } from 'cookie-es'
 
-export interface CookieSerializer<T = any> {
-  decode: (value: string | null | undefined) => T
-  encode: (value: T) => string
-}
-
 export interface CookieOptions<T = any> extends Omit<CookieSerializeOptions, 'encode'> {
   /**
    * @since 5.0.0
    */
-  serializer?: 'string' | 'json' | CookieSerializer<T>
+  serializer?: 'json'
   decode?: (value: string | null | undefined) => T
   encode?: (value: T) => string
-  default?: () => T | Ref<T>
 }
 
 export interface UseCookieOptions<T = any> extends Omit<CookieOptions<T>, 'expires'> {
+  default?: () => T | Ref<T>
   expires?: Date | (() => Date | undefined)
   watch?: boolean | 'shallow'
   readonly?: boolean
   refresh?: boolean
   filter?(key: string): boolean
-  /**
-   * @since 5.0.0
-   */
-  $cookie?: $Cookie<any>
 }
 
 export interface CookieRef<T> extends Ref<T> {}
@@ -90,7 +81,7 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 
 | Property      | Type                   | Default                                                        | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 |---------------|------------------------|----------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `serializer` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `'string' \| 'json' \| CookieSerializer<T>` | `'string'`                                                     | Built-in or custom serializer for encoding and decoding cookie values. `'string'` stores URI-encoded strings; `'json'` stores URI-encoded JSON; a `CookieSerializer` provides custom `encode` and `decode` functions. Inline `encode` / `decode` options override the serializer when both are passed. For non-primitive values, a custom `encode` must return the same string for the same value so unchanged cookies are not rewritten. |
+| `serializer` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `'json'`                                    | -                                                              | Stores the value as URI-encoded JSON instead of a URI-encoded string. `encode` and `decode` override it when they are also passed.                                                                                                                                                                                                                                                                                                        |
 | `decode`      | `(value: string \| null \| undefined) => T` | `decodeURIComponent`                                           | Custom function to decode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to decode a previously encoded cookie value into a JavaScript string or other object. <br/> **Note:** Errors thrown from this function are not caught.                                                                                                                                                                                                                                                                                                                                |
 | `encode`      | `(value: T) => string` | `encodeURIComponent`                                           | Custom function to encode the cookie value. Since the value of a cookie has a limited character set (and must be a simple string), this function can be used to encode a value into a string suited for a cookie's value. For non-primitive values, return the same string for the same value: `useCookie` compares encoded output to detect changes, so varying output (for example encryption with a random IV) causes unchanged cookies to be rewritten and send a `Set-Cookie` header on every SSR response that uses the cookie.                                                                                                               |
 | `default`     | `() => T \| Ref<T>`    | `undefined`                                                    | Function returning the default value if the cookie does not exist. The function can also return a `Ref`. Return a new object on each call, as the value is not cloned.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -106,7 +97,6 @@ Most of the options will be directly passed to the [cookie](https://github.com/j
 | `domain`      | `string`               | `undefined`                                                    | Sets the [`Domain` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.3). By default, no domain is set, and most clients will consider applying the cookie only to the current domain.                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `path`        | `string`               | `'/'`                                                          | Sets the [`Path` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/rfc6265#section-5.2.4). By default, the path is considered the ["default path"](https://datatracker.ietf.org/doc/html/rfc6265#section-5.1.4).                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sameSite`    | `boolean \| string`    | `undefined`                                                    | Sets the [`SameSite` `Set-Cookie` attribute](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-03#section-4.1.2.7). <br/>- `true` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.<br/>- `false` will not set the `SameSite` attribute.<br/>- `'lax'` will set the `SameSite` attribute to `Lax` for lax same-site enforcement.<br/>- `'none'` will set the `SameSite` attribute to `None` for an explicit cross-site cookie.<br/>- `'strict'` will set the `SameSite` attribute to `Strict` for strict same-site enforcement.                                                                    |
-| `$cookie` :badge[v5.0]{color="info" size="xs" class="align-middle"} | `$Cookie<any>`         | `$cookie`                                                      | Sets the [`$cookie` instance](/docs/api/utils/$cookie) that's used under the hood. Its options are used as defaults for this cookie.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ::warning
 `useCookie` uses the value returned by `default` directly without cloning it. When storing an object or array, return a new instance on each call, including any nested objects, instead of a shared constant: on the server, mutating a shared object carries one request's changes into the next.
@@ -163,10 +153,10 @@ counter.value ||= Math.round(Math.random() * 1000)
 
 ### JSON Values
 
-Pass `serializer: 'json'` directly to `useCookie`, create a reusable composable with `createUseCookie({ serializer: 'json' })` and call it directly, or create a `$cookie` instance with `$cookie.create({ serializer: 'json' })` and pass it via the `$cookie` option.
+Pass `serializer: 'json'` to `useCookie`, or create a reusable composable with [`createUseCookie`](#shared-defaults-with-createusecookie):
 
-```ts [app/utils/json-cookie.ts]
-export const $jsonCookie = $cookie.create({ serializer: 'json' })
+```ts [app/composables/use-json-cookie.ts]
+export const useJsonCookie = createUseCookie({ serializer: 'json' })
 ```
 
 ### Readonly Cookies
@@ -176,7 +166,7 @@ export const $jsonCookie = $cookie.create({ serializer: 'json' })
 const user = useCookie(
   'userInfo',
   {
-    $cookie: $jsonCookie,
+    serializer: 'json',
     default: () => ({ score: -1 }),
     watch: false,
   },
@@ -200,7 +190,7 @@ if (user.value) {
 const list = useCookie<number[]>(
   'list',
   {
-    $cookie: $jsonCookie,
+    serializer: 'json',
     default: () => [],
     watch: 'shallow',
   },
@@ -290,7 +280,7 @@ const theme = usePreferenceCookie('theme', { default: () => 'light' })
 
 ::
 
-The defaults only apply to refs created with this composable. To share options with [`$cookie`](/docs/api/utils/$cookie) calls as well, create a `$cookie` instance with `$cookie.create()` and pass it with the `$cookie` option.
+The defaults only apply to refs created with this composable. To share options with [`$cookie`](/docs/api/utils/$cookie) calls as well, pass the same object to `createUseCookie()` and [`$cookie.create()`](/docs/api/utils/$cookie#cookie-factory).
 
 ### Cookies in API Routes
 

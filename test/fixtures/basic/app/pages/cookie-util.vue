@@ -10,7 +10,6 @@ if (import.meta.server) {
     incomingParsedJson: $cookie.get('util-incoming-json', { serializer: 'json' }),
     hasIncoming: $cookie.has('util-incoming'),
     hasMissing: $cookie.has('util-missing'),
-    missingDefault: $cookie.get('util-missing', { default: () => 'fallback' }),
   }
 
   $cookie.set('util-set', 'a b', { maxAge: 60 })
@@ -28,12 +27,14 @@ if (import.meta.server) {
 
   $cookie.remove('util-missing')
 
-  const prefixed = $cookie.create({ path: '/scoped', encode: v => `x-${v}`, decode: v => v?.slice(2) })
+  const prefixedOptions = { path: '/scoped', encode: (v?: string | null) => `x-${v}`, decode: (v?: string | null) => v?.slice(2) }
+  const prefixed = $cookie.create(prefixedOptions)
+  const usePrefixedCookie = createUseCookie(prefixedOptions)
   prefixed.set('util-prefixed', 'hi')
   results.value.prefixedRaw = $cookie.get('util-prefixed', { decode: v => v })
   results.value.prefixedRead = prefixed.get('util-prefixed')
-  results.value.prefixedRef = useCookie('util-prefixed', { $cookie: prefixed }).value
-  useCookie('util-prefixed-ref', { $cookie: prefixed }).value = 'from-ref'
+  results.value.prefixedRef = usePrefixedCookie('util-prefixed').value
+  usePrefixedCookie('util-prefixed-ref').value = 'from-ref'
 
   $cookie.set('util-expired', 'live')
   $cookie.set('util-expired', 'gone', { maxAge: 0 })

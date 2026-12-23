@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
 import { $cookie } from '#app/composables/cookie'
-import type { CookieSerializer } from '#app/composables/cookie'
+import type { CookieOptions } from '#app/composables/cookie'
 
 function clearCookies () {
   for (const name of Object.keys($cookie.getAll())) {
@@ -53,7 +53,7 @@ describe('$cookie', () => {
     writes.restore()
   })
 
-  it('should support the built-in json serializer and string opt-out', () => {
+  it('should support the built-in json serializer', () => {
     const json = $cookie.create({ serializer: 'json' })
     json.set('util-json-obj', { a: 1, nested: [true, 0] })
     json.set('util-json-num', 42)
@@ -66,38 +66,34 @@ describe('$cookie', () => {
     expect(json.get('util-json-num')).toBe(42)
     expect(json.get('util-json-bool')).toBe(false)
     expect(json.get('util-json-str')).toBe('hello')
-    expect(json.get('util-json-obj', { serializer: 'string' })).toBe('{"a":1,"nested":[true,0]}')
-    expect(json.create({ serializer: 'string' }).get('util-json-obj')).toBe('{"a":1,"nested":[true,0]}')
 
     $cookie.set('util-json-invalid', 'not-json')
     expect(json.get('util-json-invalid')).toBeUndefined()
-    expect(json.get('util-json-invalid', { default: () => ({ fallback: true }) })).toEqual({ fallback: true })
 
     const useJsonCookie = createUseCookie({ serializer: 'json' })
     expect(useJsonCookie('util-json-obj').value).toEqual({ a: 1, nested: [true, 0] })
-    expect(useJsonCookie('util-json-obj', { serializer: 'string' }).value).toBe('{"a":1,"nested":[true,0]}')
     expect(useJsonCookie('util-json-obj', { decode: v => v }).value).toBe('%7B%22a%22%3A1%2C%22nested%22%3A%5Btrue%2C0%5D%7D')
   })
 
-  it('should support custom CookieSerializer objects and override defaults', () => {
-    const csvSerializer: CookieSerializer<string[]> = {
+  it('should override custom encode and decode defaults', () => {
+    const csvOptions: CookieOptions<string[]> & { decode: (value: string | null | undefined) => string[] } = {
       encode: v => v.map(encodeURIComponent).join(','),
       decode: v => v ? v.split(',').map(decodeURIComponent) : [],
     }
-    const csv = $cookie.create({ serializer: csvSerializer })
+    const csv = $cookie.create(csvOptions)
     csv.set('util-csv', ['a', 'b c'])
     expect($cookie.get('util-csv')).toBe('a,b c')
     expect(csv.get('util-csv')).toEqual(['a', 'b c'])
-    expect(useCookie('util-csv', { serializer: csvSerializer }).value).toEqual(['a', 'b c'])
+    expect(useCookie('util-csv', csvOptions).value).toEqual(['a', 'b c'])
 
     const custom = $cookie.create({ encode: v => `x-${v}`, decode: v => v?.slice(2) })
     custom.set('util-override', { ok: true }, { serializer: 'json' })
     expect(custom.get('util-override', { serializer: 'json' })).toEqual({ ok: true })
+    expect(custom.create({ serializer: 'json' }).get('util-override')).toEqual({ ok: true })
+    expect(createUseCookie({ encode: v => `x-${v}`, decode: v => v?.slice(2) })('util-override', { serializer: 'json' }).value).toEqual({ ok: true })
   })
 
-  it('should support default and custom encode/decode', () => {
-    expect($cookie.get('util-default', { default: () => 'fallback' })).toBe('fallback')
-
+  it('should support custom encode/decode', () => {
     $cookie.set('util-custom', 'hello', { encode: v => `x-${v}` })
     expect($cookie.get('util-custom', { decode: v => v?.slice(2) })).toBe('hello')
   })
@@ -144,25 +140,6 @@ describe('$cookie', () => {
     expect(values).toEqual(['before'])
   })
 
-  it('should stop onChange listeners when their signal is aborted', () => {
-    const values: unknown[] = []
-    const controller = new AbortController()
-    $cookie.onChange('util-change-signal', value => values.push(value), { signal: controller.signal })
-
-    const aborted = new AbortController()
-    aborted.abort()
-    $cookie.onChange('util-change-signal', () => values.push('never'), { signal: aborted.signal })
-
-    const dispatch = (value: string) =>
-      cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name: 'util-change-signal', value }], deleted: [] }))
-
-    dispatch('before')
-    controller.abort()
-    dispatch('after')
-
-    expect(values).toEqual(['before'])
-  })
-
   it('should decode onChange values with the instance options', () => {
     const values: unknown[] = []
     const stop = $cookie.create({ serializer: 'json' }).onChange('util-change-json', value => values.push(value))
@@ -174,30 +151,27 @@ describe('$cookie', () => {
   it('should create instances with merged defaults', () => {
     const writes = captureCookieWrites()
     const base = $cookie.create({ path: '/', maxAge: 60, encode: v => `x-${v}`, decode: v => v?.slice(2) })
-    const child = base.create({ default: () => 'fallback' })
-
-    expect($cookie.options).toMatchObject({ path: '/', encode: expect.any(Function), decode: expect.any(Function) })
-    expect(child.options).toMatchObject({ path: '/', maxAge: 60, encode: base.options.encode, default: expect.any(Function) })
+    const child = base.create({ sameSite: 'lax' })
 
     child.set('util-create', 'hi')
-    expect(writes.at(-1)).toBe('util-create=x-hi; Max-Age=60; Path=/')
+    expect(writes.at(-1)).toBe('util-create=x-hi; Max-Age=60; Path=/; SameSite=Lax')
     expect(child.get('util-create')).toBe('hi')
-    expect(child.get('util-create-missing')).toBe('fallback')
 
     child.set('util-create', 'hi', { maxAge: 10, encode: v => `y-${v}` })
-    expect(writes.at(-1)).toBe('util-create=y-hi; Max-Age=10; Path=/')
+    expect(writes.at(-1)).toBe('util-create=y-hi; Max-Age=10; Path=/; SameSite=Lax')
     writes.restore()
   })
 
-  it('should use the defaults of a $cookie instance passed to useCookie', async () => {
-    const prefixed = $cookie.create({ encode: v => `x-${v}`, decode: v => v?.slice(2) })
+  it('should share options between $cookie and useCookie', async () => {
+    const options = { encode: (v: string | null | undefined) => `x-${v}`, decode: (v: string | null | undefined) => v?.slice(2) }
+    const prefixed = $cookie.create(options)
+    const usePrefixedCookie = createUseCookie(options)
 
-    useCookie('util-ref', { $cookie: prefixed }).value = 'hi'
+    usePrefixedCookie('util-ref').value = 'hi'
     await nextTick()
     expect($cookie.get('util-ref', { decode: v => v })).toBe('x-hi')
-    expect(useCookie('util-ref', { $cookie: prefixed }).value).toBe('hi')
-
-    expect(useCookie('util-ref', { $cookie: prefixed, decode: v => v }).value).toBe('x-hi')
+    expect(prefixed.get('util-ref')).toBe('hi')
+    expect(usePrefixedCookie('util-ref', { decode: v => v }).value).toBe('x-hi')
   })
 
   it('should support dynamic expires getters on $cookie and omit expires on remove', () => {

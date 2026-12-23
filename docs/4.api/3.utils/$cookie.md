@@ -37,18 +37,17 @@ const stop = $cookie.onChange('session', (newValue) => {
 
 | Method | Description |
 |--------|-------------|
-| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` (or `opts.default()`) if absent. Return a new object or array from `default` on each call: the value is not cloned, so on the server a shared object carries one request's changes into the next. |
+| `get(name, opts?)` | Read and decode a cookie. Returns `undefined` if absent. |
 | `getAll(opts?)` | Read and decode all cookies visible to the current request (server) or document (client). |
 | `has(name)` | Return `true` if a cookie with `name` is present in the jar. |
 | `set(name, value, opts?)` | Encode and write a cookie immediately. Passing `null` or `undefined` removes it. |
 | `remove(name, opts?)` | Remove a cookie. Pass the same `path` and `domain` the cookie was set with. |
-| `onChange(name, callback, opts?)` | Call `callback` with the decoded value (or `undefined` on deletion) whenever the cookie changes, including in other tabs. Returns a stop function and auto-cleans up on effect scope disposal or `opts.signal` abort. Does nothing on the server. |
+| `onChange(name, callback, opts?)` | Call `callback` with the decoded value (or `undefined` on deletion) whenever the cookie changes, including in other tabs. Returns a stop function, which is also called when the current effect scope is disposed. Does nothing on the server. |
 | `create(defaults?)` | Create a new `$cookie` instance with merged default `CookieOptions`. |
-| `options` | Readonly object containing the default options the instance was created with. |
 
 ## `$cookie` factory
 
-Create an instance with shared options or a `serializer` (`'string'`, `'json'`, or a custom `CookieSerializer`):
+Create an instance with shared options. Values are stored as strings by default. Pass `serializer: 'json'` to store them as JSON, or `encode` and `decode` functions for any other format:
 
 ```ts twoslash
 import { $cookie } from '#app'
@@ -75,39 +74,21 @@ export default defineNuxtRouteMiddleware((to) => {
 })
 ```
 
-You can create your own `$cookie` instance and pass it to `useCookie()`.
-
-::code-group
+Pass the same options to `$cookie.create()` and [`createUseCookie()`](/docs/api/composables/use-cookie#shared-defaults-with-createusecookie) to share them between both:
 
 ```ts twoslash [app/utils/preferences.ts]
-import { $cookie } from '#app'
+import { $cookie, createUseCookie } from '#app'
 
 // ---cut---
-export const $preferences = $cookie.create({
+const options = {
   maxAge: 60 * 60 * 24 * 365,
   sameSite: 'lax',
-})
+} as const
+
+export const $preferences = $cookie.create(options)
+export const usePreferenceCookie = createUseCookie(options)
 
 export function setLocale (locale: string) {
   $preferences.set('locale', locale)
 }
 ```
-
-```vue twoslash [app/components/ThemeSwitch.vue]
-<script setup lang="ts">
-// ---cut-start---
-import { $cookie, useCookie } from '#app'
-
-const $preferences = $cookie.create()
-// ---cut-end---
-const theme = useCookie('theme', { $cookie: $preferences, default: () => 'light' })
-</script>
-
-<template>
-  <button @click="theme = theme === 'light' ? 'dark' : 'light'">
-    {{ theme }}
-  </button>
-</template>
-```
-
-::

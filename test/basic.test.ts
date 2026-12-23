@@ -1020,7 +1020,6 @@ describe.skipIf(!once)('nuxt composables', () => {
       incomingParsedJson: { a: 1 },
       hasIncoming: true,
       hasMissing: false,
-      missingDefault: 'fallback',
       readAfterSet: 'a b',
       useCookieAfterSet: 'a b',
       hasAfterRemove: false,

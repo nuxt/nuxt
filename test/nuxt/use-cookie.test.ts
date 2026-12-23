@@ -430,15 +430,15 @@ describe('useCookie', () => {
     }
   })
 
-  it('should support custom class instances with a custom serializer', async () => {
+  it('should support custom class instances with custom encode and decode', async () => {
     const encode = vi.fn((value: Intl.Locale) => value.toString())
-    const serializer = {
+    const codec = {
       decode: (value: string | null | undefined) => new Intl.Locale(value!),
       encode,
     }
 
     const withDefault = useCookie<Intl.Locale | undefined>('class-locale-default', {
-      serializer,
+      ...codec,
       default: () => new Intl.Locale('de-DE'),
     })
     expect(withDefault.value).toBeInstanceOf(Intl.Locale)
@@ -453,6 +453,7 @@ describe('useCookie', () => {
 
     withDefault.value = undefined
     await vi.waitFor(() => expect(document.cookie).not.toContain('class-locale-default='))
+    expect(encode).toHaveBeenCalled()
     expect(encode.mock.calls.every(([value]) => value instanceof Intl.Locale)).toBe(true)
 
     document.cookie = 'class-date-read=2026-01-02T03%3A04%3A05.000Z'
@@ -919,11 +920,6 @@ describe('useCookie outside components', () => {
     expect(useCookie('shared-behaviour-cookie', { readonly: true })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { watch: false })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { maxAge: 60 })).not.toBe(writable)
-    const customA = $cookie.create({ encode: v => `a-${v}`, decode: v => v?.slice(2) })
-    const customB = $cookie.create({ encode: v => `b-${v}`, decode: v => v?.slice(2) })
-    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(writable)
-    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(useCookie('shared-behaviour-cookie', { $cookie: customB }))
-    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).toBe(useCookie('shared-behaviour-cookie', { $cookie: customA }))
   })
 
   it('should not keep options a later call left out', async () => {

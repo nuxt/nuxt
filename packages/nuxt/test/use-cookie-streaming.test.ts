@@ -251,33 +251,33 @@ describe('useCookie in a streamed render', () => {
     expect(setCookies()).toEqual(['shared=; Max-Age=0; Path=/'])
   })
 
-  it('supports custom class instances with a custom serializer on the server', async () => {
+  it('supports custom class instances with custom encode and decode on the server', async () => {
     nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
       headers: { cookie: 'locale-unchanged=de-DE; locale-updated=de-DE; locale-cleared=de-DE' },
     })
 
     const encode = vi.fn((value: Intl.Locale) => value.toString())
-    const serializer = {
+    const codec = {
       decode: (value: string | null | undefined) => new Intl.Locale(value!),
       encode,
     }
 
-    const unchanged = useCookie('locale-unchanged', { serializer })
+    const unchanged = useCookie('locale-unchanged', codec)
     expect(unchanged.value).toBeInstanceOf(Intl.Locale)
     expect(unchanged.value?.toString()).toBe('de-DE')
 
-    const updated = useCookie('locale-updated', { serializer })
-    const duplicate = useCookie('locale-updated', { serializer })
+    const updated = useCookie('locale-updated', codec)
+    const duplicate = useCookie('locale-updated', codec)
     updated.value = new Intl.Locale('fr-FR')
     duplicate.value = new Intl.Locale('fr-FR')
 
     const withDefault = useCookie('locale-default', {
-      serializer,
+      ...codec,
       default: () => new Intl.Locale('en-US'),
     })
     expect(withDefault.value).toBeInstanceOf(Intl.Locale)
 
-    const cleared = useCookie('locale-cleared', { serializer })
+    const cleared = useCookie('locale-cleared', codec)
     cleared.value = undefined
 
     await finishRender()
@@ -288,6 +288,7 @@ describe('useCookie in a streamed render', () => {
       'locale-updated=fr-FR; Path=/',
     ])
     expect(warn.mock.calls.filter(args => args.join(' ').includes('NUXT_E7006'))).toHaveLength(0)
+    expect(encode).toHaveBeenCalled()
     expect(encode.mock.calls.every(([value]) => value instanceof Intl.Locale)).toBe(true)
   })
 
@@ -295,12 +296,12 @@ describe('useCookie in a streamed render', () => {
     nuxtApp.ssrContext.event.req = new Request('http://localhost/', {
       headers: { cookie: 'projected=one' },
     })
-    const serializer = {
+    const codec = {
       decode: (value: string | null | undefined) => ({ stored: value!, local: 0 }),
       encode: (value: { stored: string, local: number }) => value.stored,
     }
 
-    const cookie = useCookie('projected', { serializer })
+    const cookie = useCookie('projected', codec)
     cookie.value = { stored: 'one', local: 1 }
 
     await finishRender()
@@ -311,13 +312,13 @@ describe('useCookie in a streamed render', () => {
   })
 
   it('reports NUXT_E7006 with encoded strings when conflicting class instances are written', async () => {
-    const serializer = {
+    const codec = {
       decode: (value: string | null | undefined) => new Intl.Locale(value!),
       encode: (value: Intl.Locale) => value.toString(),
     }
 
-    const first = useCookie('locale-conflict', { serializer })
-    const second = useCookie('locale-conflict', { serializer })
+    const first = useCookie('locale-conflict', codec)
+    const second = useCookie('locale-conflict', codec)
     first.value = new Intl.Locale('de-DE')
     second.value = new Intl.Locale('fr-FR')
 
