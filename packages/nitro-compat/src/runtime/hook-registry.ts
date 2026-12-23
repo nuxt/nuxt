@@ -38,7 +38,7 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
   const register = hooks.hook.bind(hooks)
   const reported = new Set<string>()
   hooks.hook = (name: string, fn: (...args: any[]) => any) => {
-    if (typeof fn === 'function') {
+    if (name && typeof fn === 'function') {
       listeners.set(name, [...listeners.get(name) ?? [], fn])
     }
     if ((LEGACY_RESPONSE_HOOKS as readonly string[]).includes(name) && !(hooks as ObservedHooks)[kBridged] && !reported.has(name)) {
@@ -62,4 +62,8 @@ export function observeLegacyHooks (hooks: Hooks | undefined): void {
 
 export function hasLegacyHookListener (hooks: Hooks | undefined, name: string): boolean {
   return !!(hooks as ObservedHooks | undefined)?.[kListening]?.get(name)?.length
+}
+
+export function getLegacyHookListeners (hooks: Hooks | undefined, name: string): Array<(...args: any[]) => any> {
+  return [...(hooks as ObservedHooks | undefined)?.[kListening]?.get(name) as Array<(...args: any[]) => any> | undefined ?? []]
 }
