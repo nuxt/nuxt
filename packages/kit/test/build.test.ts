@@ -419,6 +419,7 @@ describe('rsbuild build utilities', () => {
 
   it('keeps an Rsbuild environment named `server` apart from `ssr`', async () => {
     const nuxt = createMockNuxt(false, true)
+    nuxt.options.builder = '@nuxt/rsbuild-builder'
     const seen: string[] = []
     runWithNuxtContext(nuxt, () => {
       extendRspackConfig((config) => { seen.push(`ssr:${config.name}`) }, { env: 'ssr' })

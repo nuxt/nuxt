@@ -135,10 +135,11 @@ describe('import protection', () => {
     }
   })
 
-  function collectHooks<T> (hookName: string) {
+  function collectHooks<T> (hookName: string, builder?: string, unprotected = ['unprotected']) {
     const hooks: Array<(arg: T) => Promise<void>> = []
     const nuxt = {
       options: {
+        builder,
         dev: false,
         rootDir: '/root',
         srcDir: '/root/app',
@@ -146,8 +147,8 @@ describe('import protection', () => {
         dir: { shared: 'shared' },
         _installedModules: [],
       },
-      _appServerEnvironments: new Set(['protected', 'unprotected']),
-      _appServerEnvironmentOptions: new Map([['unprotected', { importProtection: false }]]),
+      _appServerEnvironments: new Set(['protected', ...unprotected]),
+      _appServerEnvironmentOptions: new Map(unprotected.map(name => [name, { importProtection: false }])),
       hook: (name: string, fn: (arg: T) => Promise<void>) => {
         if (name === hookName) {
           hooks.push(fn)
@@ -178,25 +179,35 @@ describe('import protection', () => {
     expect(await environmentsOf('unprotected')).toEqual([])
   })
 
-  it('should skip Rsbuild environments declared without import protection', async () => {
+  async function collectRspackApplies (names: string[], builder?: string, unprotected?: string[]) {
     const apply = vi.fn()
     const rspack = vi.spyOn(ImpoundPlugin, 'rspack').mockReturnValue({ apply })
-    const configs = ['ssr', 'protected', 'unprotected'].map(name => ({ name, plugins: [] as Array<{ apply: (compiler: object) => void }> }))
-    for (const fn of collectHooks<typeof configs>('rspack:config')) {
+    const configs = names.map(name => ({ name, plugins: [] as Array<{ apply: (compiler: object) => void }> }))
+    for (const fn of collectHooks<typeof configs>('rspack:config', builder, unprotected)) {
       await fn(configs)
     }
     rspack.mockRestore()
 
-    const appliedIn = (name: string) => {
+    return (name: string) => {
       apply.mockClear()
       for (const plugin of configs.find(config => config.name === name)!.plugins) {
         plugin.apply({ options: { name } })
       }
       return apply.mock.calls.length
     }
+  }
+
+  it('should skip Rsbuild environments declared without import protection', async () => {
+    const appliedIn = await collectRspackApplies(['ssr', 'protected', 'unprotected', 'server'], '@nuxt/rsbuild-builder', ['unprotected', 'server'])
     expect(appliedIn('ssr')).toBeGreaterThan(0)
     expect(appliedIn('protected')).toBe(appliedIn('ssr'))
     expect(appliedIn('unprotected')).toBe(0)
+    expect(appliedIn('server')).toBe(0)
+  })
+
+  it('should keep the main server build of the rspack builder protected', async () => {
+    const appliedIn = await collectRspackApplies(['client', 'server'], '@nuxt/rspack-builder', ['server'])
+    expect(appliedIn('server')).toBeGreaterThan(0)
   })
 })
 

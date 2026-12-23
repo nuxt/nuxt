@@ -50,6 +50,7 @@ export interface ExtendConfigOptions {
   /**
    * Install the plugin only in these environments, instead of the app's default ones.
    * `server` and `client` still apply on top, as does the plugin's own environment scoping.
+   * @remark With Vite, hooks shared by all environments, such as `config` and `configureServer`, still run.
    * @remark This is not used for builders like webpac that only have `client` and `ssr` builds.
    */
   env?: string | string[]
@@ -94,7 +95,7 @@ const extendWebpackCompatibleConfig = (builder: 'rspack' | 'webpack') => (fn: ((
   nuxt.hook(`${builder}:config`, async (configs) => {
     // webpack and rspack name their server build `server`.
     // Rsbuild names it `ssr`, and may also have an extra environment called `server`.
-    const aliasesServer = !configs.some(config => config.name === 'ssr')
+    const aliasesServer = nuxt.options.builder !== '@nuxt/rsbuild-builder'
     const environmentName = (name: string) => aliasesServer && name === 'server' ? 'ssr' : name
     const selected = configs.filter(config => config.name && allows(environmentName(config.name), !isNodeTarget(config.target)))
     const client = selected.filter(config => config.name === 'client')
@@ -189,6 +190,7 @@ export function addRspackPlugin (pluginOrGetter: PluginOrGetter<RspackCompatible
  *
  * The plugin is registered for all environments, unless `client: false`, `server: false` or `env` is passed.
  * Server plugins also go to environments declared with `addAppServerEnvironment()`.
+ * Only environments that already exist in `config.environments` when the plugin is added receive it.
  */
 export function addRsbuildPlugin (pluginOrGetter: PluginOrGetter<RsbuildPlugin>, options: ExtendConfigOptions = {}): void {
   if (options.server === false && options.client === false) {
