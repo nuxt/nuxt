@@ -181,7 +181,19 @@ describe('compileCspPolicy', () => {
     expect(compile({ 'script-src': ['\'None\''], 'img-src': ['\'NONE\''] }, { 'img-src': ['https://module.test'] })).toBe('script-src \'none\'; img-src \'none\'')
     expect(compile({ 'style-src': ['\'Self\'', '\'Unsafe-Inline\''] })).toBe('style-src \'self\' \'unsafe-inline\'')
     expect(compile({ 'style-src': ['\'self\''] }, { 'style-src': ['\'Unsafe-Inline\''] })).toBe('style-src \'self\' \'unsafe-inline\'')
+    expect(compile({ 'img-src': ['\'Self\'', '\'self\''] })).toBe('img-src \'self\'')
     expect(compile({ 'img-src': ['\'nonce-AbC\'', '\'sha256-AbC\'', 'https://a.test/Path'] })).toBe('img-src \'nonce-AbC\' \'sha256-AbC\' https://a.test/Path')
+  })
+
+  it('only treats none as a restriction when it is the sole source', () => {
+    const compile = (scriptSrc: string[], moduleSource: string) => {
+      const policy = compileCspPolicy(resolveCsp({ preset: 'none', directives: { 'script-src': scriptSrc } }) as ResolvedCSPOptions, { dev: false, https: false, moduleSources: { 'script-src': [moduleSource] } })
+      return policy.nonceParts?.join('N') ?? policy.staticHeader
+    }
+
+    expect(compile(['\'none\'', '\'self\''], 'https://module.test')).toBe('script-src \'self\' https://module.test \'nonce-N\'')
+    expect(compile(['\'self\''], '\'none\'')).toBe('script-src \'self\' \'nonce-N\'')
+    expect(compile(['\'none\''], 'https://module.test')).toBe('script-src \'none\'')
   })
 
   it('drops unsafe-inline from explicit nonce targets in every mode', () => {

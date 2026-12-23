@@ -118,7 +118,8 @@ function sanitizeTokens (values: readonly unknown[]): string[] {
       out.push(token)
     }
   }
-  return out
+  // browsers ignore `'none'` in a list with other sources, such as one merged from two config layers
+  return out.length > 1 ? out.filter(token => token !== '\'none\'') : out
 }
 
 function serializeReportingEndpoints (reporting: Record<string, string> | undefined): { header?: string, defaultGroup?: string } {
@@ -144,7 +145,7 @@ function allowsSources (tokens: string[] | true | undefined): tokens is string[]
 function appendSources (tokens: string[] | true | undefined, sources: Iterable<string>): void {
   if (!allowsSources(tokens)) { return }
   for (const token of sources) {
-    if (!tokens.includes(token)) {
+    if (!tokens.includes(token) && !(tokens.length && token === '\'none\'')) {
       tokens.push(token)
     }
   }
