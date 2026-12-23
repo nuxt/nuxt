@@ -2,7 +2,7 @@ import { Buffer } from 'node:buffer'
 import { lstat, mkdir, readFile, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import process from 'node:process'
 
 import { getRandomPort } from 'get-port-please'
@@ -535,9 +535,9 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
   })
 
   it.each([
-    ['unreadable', /\.client\.json$/, () => '{"ssr-styles":', 'client-state-1'],
-    ['from another nuxt version', /^[\w-]+\.json$/, (manifest: string) => JSON.stringify({ ...JSON.parse(manifest), version: '0.0.0' }), 'client-state-2'],
-  ])('should rebuild the client when its cached state is %s', { timeout: 300_000 }, async (_, pattern, transform, buildId) => {
+    ['unreadable', /\.client\.json$/, () => '{"ssr-styles":'],
+    ['from another nuxt version', /^[\w-]+\.json$/, (manifest: string) => JSON.stringify({ ...JSON.parse(manifest), version: '0.0.0' })],
+  ])('should rebuild the client when its cached state is %s', { timeout: 300_000 }, async (_, pattern, transform) => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')
 
@@ -577,7 +577,7 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     await build(nuxt2)
 
     expect(built).toContain('client')
-    expect(await renderIndex(outputDir)).toBe(expectedHtml.replaceAll('client-state-1', buildId))
+    expect(await renderIndex(outputDir)).toBe(expectedHtml.replaceAll('client-state-1', 'client-state-2'))
   })
 
   it('should hit the cache when only an ignored file changes', async () => {
@@ -728,9 +728,9 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
     return { built, nuxt }
   }
 
-  async function clientCode () {
-    const files = await readdir(join(outputDir, 'public/_nuxt'))
-    return (await Promise.all(files.filter(f => f.endsWith('.js')).map(f => readFile(join(outputDir, 'public/_nuxt', f), 'utf-8')))).join('\n')
+  async function clientCode (dir = outputDir) {
+    const files = await readdir(join(dir, 'public/_nuxt'))
+    return (await Promise.all(files.filter(f => f.endsWith('.js')).map(f => readFile(join(dir, 'public/_nuxt', f), 'utf-8')))).join('\n')
   }
 
   it('should hit the cache on warm builds when `nitro.output.dir` is inside the project root', async () => {
@@ -1088,6 +1088,235 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
 
     expect((await buildOnce(overrides)).built).toContain('client')
     expect(await renderIndex(outputDir)).toContain('hello')
+  })
+
+  describe('build id after a cached entry is rejected', () => {
+    type LateChange = (value: number, nuxt: Nuxt) => void
+    const changeTemplate: LateChange = (value) => { addTemplate({ filename: 'p.mjs', getContents: () => `export default ${value}` }) }
+    const changeClientConfig: LateChange = (value) => { extendViteConfig((config) => { config.define!.__MARKER__ = String(value) }) }
+
+    function buildWith (change: LateChange, value: number, overrides: NuxtConfig = {}) {
+      return buildOnce(defu(overrides, {
+        // the default is the same for every build in tests
+        buildId: randomUUID(),
+        nitro: { preset: 'node-server' },
+        modules: [defineNuxtModule({ setup (_options, nuxt) { change(value, nuxt) } })],
+      } satisfies NuxtConfig))
+    }
+
+    async function filesContaining (dir: string, text: string) {
+      const entries = await readdir(dir, { recursive: true, withFileTypes: true })
+      const files = entries.filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name))
+      const matches = await Promise.all(files.map(async file => file.includes(text) || (await readFile(file, 'utf-8')).includes(text)))
+      return files.filter((_, index) => matches[index])
+    }
+
+    const clearCaches = () => Promise.all([tmpDir, rootDir].map(dir => rm(join(dir, 'node_modules/.cache'), { recursive: true, force: true })))
+
+    async function readManifest (output = outputDir) {
+      const dir = join(output, 'public/_nuxt/builds')
+      const latest = JSON.parse(await readFile(join(dir, 'latest.json'), 'utf-8')) as { id: string, timestamp: number }
+      expect(await readdir(join(dir, 'meta'))).toStrictEqual([`${latest.id}.json`])
+      const manifest = JSON.parse(await readFile(join(dir, 'meta', `${latest.id}.json`), 'utf-8')) as typeof latest & { prerendered: string[] }
+      expect(manifest).toMatchObject(latest)
+      return manifest
+    }
+
+    beforeEach(async () => {
+      // the second build then uses another `buildDir`
+      await rm(join(rootDir, '.nuxt'), { recursive: true })
+      await writeFile(join(rootDir, 'app.vue'), [
+        '<template><div :data-paths-id="buildId" :data-config-id="useRuntimeConfig().app.buildId" /></template>',
+        '<script setup>import { buildId } from "#build/paths.mjs"</script>',
+      ].join('\n'))
+    })
+
+    it.each<[string, string, LateChange, NuxtConfig]>([
+      ['a template', '@nuxt/nitro-server', changeTemplate, {}],
+      ['the client config', '@nuxt/nitro-server', changeClientConfig, {}],
+      ['a template', '@nuxt/nitropack-server', changeTemplate, {}],
+      ['a template of a prerendered app', '@nuxt/nitro-server', changeTemplate, { nitro: { prerender: { routes: ['/'] } } }],
+      ['the client config of a prerendered app', '@nuxt/nitro-server', changeClientConfig, { nitro: { prerender: { routes: ['/'] } } }],
+      ['a template of a prerendered app', '@nuxt/nitropack-server', changeTemplate, { nitro: { prerender: { routes: ['/'] } } }],
+      ['a template of a prerendered app', '@nuxt/vite-server', changeTemplate, { nitro: { static: true } }],
+      ['the client config of a prerendered app', '@nuxt/vite-server', changeClientConfig, { nitro: { static: true } }],
+    ])('should publish a new id when %s changes, with `%s`', async (_, builder, change, config) => {
+      // `@nuxt/vite-server` imports the built server to prerender, which a process does once for each path
+      const [firstOutputDir, outputDir] = [join(tmpDir, randomUUID()), join(tmpDir, randomUUID())]
+      const withOutput = (dir: string) => defu({ server: { builder }, nitro: { output: { dir } } }, config) as NuxtConfig
+      const first = await buildWith(change, 1, withOutput(firstOutputDir))
+      const firstManifest = await readManifest(firstOutputDir)
+      expect(firstManifest.id).toBe(first.nuxt.options.buildId)
+
+      const second = await buildWith(change, 2, withOutput(outputDir))
+      expect(second.built).toStrictEqual(expect.arrayContaining(['client', 'ssr']))
+      const { buildId } = second.nuxt.options
+      const secondManifest = await readManifest(outputDir)
+      expect(buildId).not.toBe(firstManifest.id)
+      expect(second.nuxt.options.runtimeConfig.app.buildId).toBe(buildId)
+      expect(secondManifest.id).toBe(buildId)
+      expect(secondManifest.prerendered).toStrictEqual(config.nitro ? ['/'] : [])
+      expect(secondManifest.timestamp).toBeGreaterThan(firstManifest.timestamp)
+      expect(await filesContaining(outputDir, firstManifest.id)).toStrictEqual([])
+      expect(await filesContaining(second.nuxt.options.buildDir, firstManifest.id)).toStrictEqual([])
+      expect(await clientCode(outputDir)).toContain(buildId)
+      if (!config.nitro) {
+        expect(JSON.parse((await fetchFromBuild(outputDir, `/_nuxt/builds/meta/${buildId}.json`)).text)).toMatchObject(secondManifest)
+      }
+      const html = config.nitro ? await readFile(join(outputDir, 'public/index.html'), 'utf-8') : await renderIndex(outputDir)
+      expect(html).toContain(`data-paths-id="${buildId}" data-config-id="${buildId}"`)
+
+      for (let i = 0; i < 2; i++) {
+        await rm(outputDir, { recursive: true, force: true })
+        const warm = await buildWith(change, 2, withOutput(outputDir))
+        expect(warm.built).not.toContain('client')
+        expect(warm.built).not.toContain('ssr')
+        expect(warm.nuxt.options.buildId).toBe(buildId)
+        expect(await readManifest(outputDir)).toStrictEqual(secondManifest)
+      }
+    })
+
+    it.each<[string, NuxtConfig, NuxtConfig, string]>([
+      ['`buildId`', { buildId: 'pinned' }, { buildId: 'pinned' }, 'pinned'],
+      ['a changed `buildId`', { buildId: 'pinned-1' }, { buildId: 'pinned-2' }, 'pinned-2'],
+      ['`runtimeConfig.app.buildId`', { runtimeConfig: { app: { buildId: 'pinned-1' } } }, { runtimeConfig: { app: { buildId: 'pinned-2' } } }, 'pinned-2'],
+    ])('should publish the configured id with %s', async (_, before, after, expected) => {
+      for (const change of [changeTemplate, changeClientConfig]) {
+        await clearCaches()
+        await buildWith(change, 1, before)
+        const { timestamp } = await readManifest()
+
+        const { built, nuxt } = await buildWith(change, 2, after)
+        expect(built).toContain('client')
+        expect(nuxt.options.runtimeConfig.app.buildId).toBe(expected)
+        const manifest = await readManifest()
+        expect(manifest.id).toBe(expected)
+        expect(manifest.timestamp).toBeGreaterThan(timestamp)
+        expect(await renderIndex(outputDir)).toContain(`data-paths-id="${expected}" data-config-id="${expected}"`)
+
+        expect((await buildWith(change, 2, after)).built).not.toContain('client')
+        expect(await readManifest()).toStrictEqual(manifest)
+      }
+    })
+
+    it('should publish the timestamp that `SOURCE_DATE_EPOCH` sets', async () => {
+      vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
+      try {
+        for (const change of [changeTemplate, changeClientConfig]) {
+          await clearCaches()
+          for (const value of [1, 2]) {
+            expect((await buildWith(change, value)).built).toContain('client')
+            expect((await readManifest()).timestamp).toBe(1700000000000)
+          }
+        }
+      } finally {
+        vi.unstubAllEnvs()
+      }
+    })
+
+    it.each<[string, LateChange]>([
+      ['the options', (_value, nuxt) => { nuxt.options.vite.define = { ...nuxt.options.vite.define, __MODULE_ID__: JSON.stringify(nuxt.options.buildId) } }],
+      ['a template', (_value, nuxt) => {
+        const id = nuxt.options.buildId
+        addTemplate({ filename: 'module-id.mjs', getContents: () => `export default ${JSON.stringify(id)}` })
+      }],
+      ['the client config', (_value, nuxt) => {
+        const id = nuxt.options.buildId
+        extendViteConfig((config) => { config.define!.__MODULE_ID__ = JSON.stringify(id) })
+      }],
+    ])('should use the cache again after a module copied the restored id to %s', async (_, copyId) => {
+      const change: LateChange = (value, nuxt) => {
+        changeTemplate(value, nuxt)
+        copyId(value, nuxt)
+      }
+      await buildWith(change, 1)
+      expect((await buildWith(change, 1)).built).toStrictEqual([])
+      expect((await buildWith(change, 2)).built).toContain('client')
+      expect((await buildWith(change, 2)).built).toContain('client')
+      expect((await buildWith(change, 2)).built).toStrictEqual([])
+    })
+
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should fail when a template cannot be compiled with the new id after %s changes', async (_, changeEntry) => {
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        const { buildId } = nuxt.options
+        addTemplate({
+          filename: 'id.mjs',
+          getContents: ({ nuxt }) => {
+            if (nuxt.options.buildId !== buildId) { throw new Error('cannot compile') }
+            return `export default ${JSON.stringify(buildId)}`
+          },
+        })
+      }
+      await buildWith(change, 1)
+      await expect(buildWith(change, 2)).rejects.toThrow('cannot compile')
+      expect((await buildWith(change, 2)).built).toContain('client')
+    })
+
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should not restore an entry again when the build that rejected it fails after %s changes', async (_, changeEntry) => {
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ id }}</div></template><script setup>import id from "#build/importer.mjs"</script>')
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        addTemplate({ filename: `id-${nuxt.options.buildId}.mjs`, getContents: () => 'export default 1' })
+        addTemplate({ filename: 'importer.mjs', getContents: ({ nuxt }) => `export { default } from '#build/id-${nuxt.options.buildId}.mjs'` })
+      }
+      await buildWith(change, 1)
+      await expect(buildWith(change, 2)).rejects.toThrow()
+      expect((await buildWith(change, 2)).built).toContain('client')
+    })
+
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should compile templates that derive a value from the id again after %s changes', async (_, changeEntry) => {
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ id }}</div></template><script setup>import id from "#build/short-id.mjs"</script>')
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        addTemplate({ filename: 'short-id.mjs', getContents: ({ nuxt }) => `export default ${JSON.stringify(`short-${nuxt.options.buildId.slice(0, 8)}`)}` })
+      }
+      await buildWith(change, 1)
+      const { built, nuxt } = await buildWith(change, 2)
+      expect(built).toContain('client')
+      expect(await clientCode()).toContain(`short-${nuxt.options.buildId.slice(0, 8)}`)
+      expect((await buildWith(change, 2)).built).toStrictEqual([])
+    })
+
+    it('should use the cache again after a module derived a value from the restored id', async () => {
+      const change: LateChange = (value, nuxt) => {
+        changeTemplate(value, nuxt)
+        nuxt.options.vite.define = { ...nuxt.options.vite.define, __SHORT_ID__: JSON.stringify(nuxt.options.buildId.slice(0, 8)) }
+      }
+      await buildWith(change, 1)
+      const builds: boolean[] = []
+      for (let i = 0; i < 5; i++) {
+        builds.push((await buildWith(change, 2)).built.includes('client'))
+      }
+      expect(builds).toStrictEqual([true, true, true, false, false])
+    })
+
+    it('should keep an entry that another build wrote', async () => {
+      const change: LateChange = (value, nuxt) => {
+        changeClientConfig(value, nuxt)
+        nuxt.options.vite.define = { ...nuxt.options.vite.define, __MODULE_ID__: JSON.stringify(nuxt.options.buildId) }
+      }
+      await buildWith(change, 1)
+      const cacheDir = join(tmpDir, 'node_modules/.cache/nuxt/builds/vue')
+      const file = join(cacheDir, (await readdir(cacheDir)).find(name => /^[\w-]+\.json$/.test(name))!)
+      const entry = JSON.stringify({ ...JSON.parse(await readFile(file, 'utf-8')), archive: 'other.tar' })
+
+      const { built } = await buildWith((value, nuxt) => {
+        change(value, nuxt)
+        nuxt.hook('build:before', () => writeFile(file, entry))
+      }, 2)
+      expect(built).toContain('client')
+      expect(await readFile(file, 'utf-8')).toBe(entry)
+    })
   })
 
   it('should keep the generated files of a moved `buildDir` when the client is built again', async () => {

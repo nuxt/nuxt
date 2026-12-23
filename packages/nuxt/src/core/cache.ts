@@ -15,6 +15,8 @@ import { joinURL } from 'ufo'
 import { packTar, unpackTar } from 'modern-tar'
 import type { BuildEnvironment, Plugin as VitePlugin } from 'vite'
 
+import { generateApp } from './app.ts'
+
 const VUE_ENVIRONMENTS = ['client', 'ssr']
 
 const CACHE_FORMAT_VERSION = 5
@@ -57,6 +59,8 @@ interface VueCacheManifest extends CacheManifest {
   clientConfig?: string
   /** Archive of the client build output and file holding its in-memory state, when it is written outside `buildDir`. */
   client?: { archive: string, state: string }
+  /** Whether the build replaced an id it had restored, so what modules derived from that id may be stale. */
+  replacedBuildId?: boolean
 }
 
 export async function getVueHash (nuxt: Nuxt) {
@@ -71,8 +75,11 @@ export async function getVueHash (nuxt: Nuxt) {
   // When the server build runs as a Vite environment the client bundle is written to
   // `output.publicDir`, outside `buildDir`, so it needs its own cache entry.
   const cachesClientAssets = !useServerBuild(nuxt).buildsSeparately
-  const templates = hashTemplates(nuxt, await getCspBuildInputs(nuxt))
+  const csp = await getCspBuildInputs(nuxt)
+  let templates = hashTemplates(nuxt, csp)
   const options = hashModuleOptions(nuxt)
+  let replacedBuildId: string | undefined
+  let resolvedClientConfig: BuildEnvironment['config'] | undefined
   let manifest: VueCacheManifest | undefined
   let clientBuild: Promise<unknown> | undefined
   let clientTar: Promise<Uint8Array | undefined> | undefined
@@ -96,6 +103,67 @@ export async function getVueHash (nuxt: Nuxt) {
     return archive
   }
 
+  async function restoreCachedBuild () {
+    const start = Date.now()
+    manifest = await readValidManifest<VueCacheManifest>(nuxt, manifestFile)
+    if (!manifest || manifest.templates !== templates || manifest.options !== options || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
+      return false
+    }
+    if (cachesClientAssets) {
+      if (!manifest.client) {
+        return false
+      }
+      clientState = await readJson(join(vueDir, manifest.client.state))
+      // read up front, as the client build is skipped before its files are restored
+      clientEntries = clientState && await readTar(join(vueDir, manifest.client.archive))
+      if (!clientEntries) {
+        return false
+      }
+    }
+    buildDirEntries = await readTar(join(vueDir, manifest.archive))
+    if (!buildDirEntries) {
+      return false
+    }
+    if (cachesClientAssets) {
+      // nothing is restored until the resolved Vite config is known to match, and files written
+      // before then, such as in `build:before`, take precedence over the cached ones
+      buildDirStats = await statEntries(nuxt.options.buildDir, buildDirEntries)
+      return true
+    }
+    if (!await restoreBuildDir(start)) {
+      return false
+    }
+    await restoreBuildOutputs(nuxt)
+    return true
+  }
+
+  async function rejectCachedBuild () {
+    // removed first, as the next build would restore the same id if this one fails, unless another
+    // build has written an entry since
+    if (manifest && (await readJson<VueCacheManifest>(manifestFile))?.archive === manifest.archive) {
+      await unlink(manifestFile).catch(() => {})
+    }
+    replacedBuildId = await replaceRestoredBuildId(nuxt)
+    if (replacedBuildId) {
+      templates = hashTemplates(nuxt, csp)
+    }
+  }
+
+  const isBuildIdReplaced = () => !!replacedBuildId && replacedBuildId !== resolveBuildId(nuxt)
+
+  /** Whether something compared by the next build may hold an id that the next build will not restore. */
+  function hasStaleBuildId () {
+    if (!isBuildIdReplaced()) {
+      return false
+    }
+    // a value derived from the id is not found below, and would have every build reject the last one
+    if (manifest?.replacedBuildId) {
+      return true
+    }
+    return [getTemplateContents(nuxt, csp), getModuleOptions(nuxt), resolvedClientConfig && getClientConfig(nuxt, resolvedClientConfig)]
+      .some(value => hashBuildValue(value) !== hashBuildValue(value, replacedBuildId))
+  }
+
   async function restoreBuildDir (start = Date.now()) {
     let entries = buildDirEntries!
     if (buildDirStats) {
@@ -114,6 +182,9 @@ export async function getVueHash (nuxt: Nuxt) {
     /** Whether the client was built although `restoreCache` found an entry. */
     isClientRebuilt: () => clientRebuilt,
     async collectCache () {
+      if (hasStaleBuildId()) {
+        return
+      }
       const start = Date.now()
       const archive = await writeBuildDirArchive()
       let client: VueCacheManifest['client']
@@ -138,6 +209,7 @@ export async function getVueHash (nuxt: Nuxt) {
         files,
         archive,
         client,
+        replacedBuildId: isBuildIdReplaced(),
       } satisfies VueCacheManifest))
       consola.success(`Cached Vue client and server builds in \`${Date.now() - start}ms\`.`)
     },
@@ -176,37 +248,14 @@ export async function getVueHash (nuxt: Nuxt) {
       consola.debug(`Cached server build in \`${Date.now() - start}ms\`.`)
     },
     async restoreCache () {
-      const start = Date.now()
-      manifest = await readValidManifest<VueCacheManifest>(nuxt, manifestFile)
-      if (!manifest || manifest.templates !== templates || manifest.options !== options || manifest.publicAssets !== await hashExtraPublicAssets(nuxt)) {
+      const hit = await restoreCachedBuild().catch((error) => {
+        consola.warn('Failed to read the build cache.', error)
         return false
+      })
+      if (!hit) {
+        await rejectCachedBuild()
       }
-      if (cachesClientAssets) {
-        if (!manifest.client) {
-          return false
-        }
-        clientState = await readJson(join(vueDir, manifest.client.state))
-        // read up front, as the client build is skipped before its files are restored
-        clientEntries = clientState && await readTar(join(vueDir, manifest.client.archive))
-        if (!clientEntries) {
-          return false
-        }
-      }
-      buildDirEntries = await readTar(join(vueDir, manifest.archive))
-      if (!buildDirEntries) {
-        return false
-      }
-      if (cachesClientAssets) {
-        // nothing is restored until the resolved Vite config is known to match, and files written
-        // before then, such as in `build:before`, take precedence over the cached ones
-        buildDirStats = await statEntries(nuxt.options.buildDir, buildDirEntries)
-        return true
-      }
-      if (!await restoreBuildDir(start)) {
-        return false
-      }
-      await restoreBuildOutputs(nuxt)
-      return true
+      return hit
     },
     /**
      * Vite plugins that skip the client build on a cache hit, and that skip a server build whose
@@ -243,6 +292,7 @@ export async function getVueHash (nuxt: Nuxt) {
               const client = builder.environments.client
               const hit = restore
               try {
+                resolvedClientConfig = client?.config
                 clientConfig = client && hashClientConfig(nuxt, client.config)
                 restore = hit && !!clientConfig && manifest!.clientConfig === clientConfig && await restoreBuildDir()
               } catch (error) {
@@ -250,6 +300,9 @@ export async function getVueHash (nuxt: Nuxt) {
                 restore = false
               }
               clientRebuilt = hit && !restore
+              if (clientRebuilt) {
+                await rejectCachedBuild()
+              }
 
               if (restore) {
                 if (client) {
@@ -547,14 +600,22 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
 function hashTemplates (nuxt: Nuxt, csp?: unknown): string {
   const digest = createHash('sha256')
   const buildDir = nuxt.options.buildDir
-  const { buildId: _buildId, ...app } = nuxt.options.runtimeConfig.app ?? {}
-  digest.update(serialize({ app, public: nuxt.options.runtimeConfig.public, csp })).update('\0')
-  for (const key of Object.keys(nuxt.vfs).sort()) {
-    // type declarations are not bundled, and they refer to files relative to `buildDir`
-    if (!key.startsWith('#build/') || key.startsWith('#build/types/') || DECLARATION_RE.test(key)) { continue }
-    digest.update(key).update('\0').update(nuxt.vfs[key]!.replaceAll(buildDir, '<buildDir>')).update('\0')
+  const { config, templates } = getTemplateContents(nuxt, csp)
+  digest.update(serialize(config)).update('\0')
+  for (const [key, contents] of templates) {
+    digest.update(key).update('\0').update(contents.replaceAll(buildDir, '<buildDir>')).update('\0')
   }
   return digest.digest('base64url')
+}
+
+function getTemplateContents (nuxt: Nuxt, csp?: unknown) {
+  const { buildId: _buildId, ...app } = nuxt.options.runtimeConfig.app ?? {}
+  const templates = Object.keys(nuxt.vfs)
+    // type declarations are not bundled, and they refer to files relative to `buildDir`
+    .filter(key => key.startsWith('#build/') && !key.startsWith('#build/types/') && !DECLARATION_RE.test(key))
+    .sort()
+    .map(key => [key, nuxt.vfs[key]!] as const)
+  return { config: { app, public: nuxt.options.runtimeConfig.public, csp }, templates }
 }
 
 async function listPublicFiles (dir: string): Promise<string[]> {
@@ -652,6 +713,15 @@ function getBuildDirReferences (nuxt: Nuxt): Array<[reference: string, placehold
   ]
 }
 
+interface RestoredBuildId {
+  restored: string
+  /** The ids that the build was configured with. */
+  buildId: string
+  appBuildId: string
+}
+
+const restoredBuildIds = new WeakMap<Nuxt, RestoredBuildId>()
+
 /**
  * Restore cached buildId before modules are initialised.
  *
@@ -659,6 +729,7 @@ function getBuildDirReferences (nuxt: Nuxt): Array<[reference: string, placehold
  * `nuxt.options.buildId` and `nuxt.options.runtimeConfig.app.buildId`
  * before modules install. This ensures the manifest and all downstream
  * consumers use the same buildId that was used when the Vue build was cached.
+ * If the cached build is then not used, `replaceRestoredBuildId` undoes this.
  */
 export async function restoreCachedBuildId (nuxt: Nuxt) {
   const manifest = await readValidManifest<VueCacheManifest>(nuxt, join(getBuildCacheDir(nuxt), 'vue', (await getVueBuildKey(nuxt)).hash + '.json'))
@@ -667,12 +738,50 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
     return
   }
 
+  restoredBuildIds.set(nuxt, { restored: manifest.buildId, buildId: nuxt.options.buildId, appBuildId: resolveBuildId(nuxt) })
   nuxt.options.buildId = manifest.buildId
   nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: manifest.buildId }
   if (Number.isSafeInteger(manifest.timestamp)) {
     nuxt._buildTimestamp = manifest.timestamp
   }
   consola.debug(`Restored cached buildId: ${manifest.buildId}`)
+}
+
+/**
+ * Give a build that cannot use the cached one the id it was configured with and its own timestamp,
+ * and compile the templates again, as any of them can use the id.
+ *
+ * @returns the id that was restored, if there was one
+ */
+export async function replaceRestoredBuildId (nuxt: Nuxt): Promise<string | undefined> {
+  const ids = restoredBuildIds.get(nuxt)
+  if (!ids) {
+    return
+  }
+  restoredBuildIds.delete(nuxt)
+
+  const { restored, buildId, appBuildId } = ids
+  // a module may have set an id of its own since
+  if (nuxt.options.buildId === restored) {
+    nuxt.options.buildId = buildId
+  }
+  // nitro copies the runtime config, and creates the prerenderer from the config it was given
+  const nitro = nuxt.runWithContext(() => tryUseNitro())
+  for (const config of [nuxt.options.runtimeConfig, nitro?.options.runtimeConfig, nitro?.options._config?.runtimeConfig]) {
+    if (config?.app?.buildId === restored) {
+      config.app = { ...config.app, buildId: appBuildId }
+    }
+  }
+  nuxt._buildTimestamp = undefined
+
+  await rm(join(nuxt.options.buildDir, 'manifest/meta', `${restored}.json`), { force: true })
+  await generateApp(nuxt, nuxt.apps.default!, {
+    recompile: true,
+    // a template that could not be compiled the first time has already been reported
+    filter: template => `#build/${template.filename}` in nuxt.vfs,
+  })
+  consola.debug(`Replaced restored buildId: ${restored}`)
+  return restored
 }
 
 const MAX_CACHE_ENTRIES = 10
@@ -935,18 +1044,26 @@ function getPathReplacements (nuxt: Nuxt): Array<[string, string]> {
  * a bundler plugin closes over are not covered.
  */
 function hashModuleOptions (nuxt: Nuxt): string {
+  return hashBuildValue(getModuleOptions(nuxt), nuxt.options.buildDir)
+}
+
+function getModuleOptions (nuxt: Nuxt) {
   // a plugin can expose these instances, which hold state that differs in every build
   const instances = [nuxt, tryUseNitro()].filter(instance => !!instance)
   const seen = new WeakMap<object, unknown>(instances.map(instance => [instance, '<instance>']))
   // the output of the templates is compared instead
   seen.set(nuxt.options.build.templates, '<templates>')
-  return hashBuildValue(getHashedOptions(nuxt, IGNORED_MODULE_OPTIONS, seen), nuxt.options.buildDir)
+  return getHashedOptions(nuxt, IGNORED_MODULE_OPTIONS, seen)
 }
 
 /** Hash of the resolved Vite config that determines the client output, wherever that is written. */
 function hashClientConfig (nuxt: Nuxt, config: BuildEnvironment['config']): string {
+  return hashBuildValue(getClientConfig(nuxt, config), nuxt.options.buildDir)
+}
+
+function getClientConfig (nuxt: Nuxt, config: BuildEnvironment['config']) {
   const { outDir: _outDir, emptyOutDir: _emptyOutDir, ...build } = config.build
-  return hashBuildValue(normalizePaths({
+  return normalizePaths({
     root: config.root,
     base: config.base,
     mode: config.mode,
@@ -966,7 +1083,7 @@ function hashClientConfig (nuxt: Nuxt, config: BuildEnvironment['config']): stri
     // `rollupOptions` is an alias of `rolldownOptions`
     build: { ...build, rolldownOptions: { ...build.rolldownOptions, plugins: undefined }, rollupOptions: undefined },
     plugins: config.plugins.map(plugin => plugin.name),
-  }, getPathReplacements(nuxt)), nuxt.options.buildDir)
+  }, getPathReplacements(nuxt))
 }
 
 /**

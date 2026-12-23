@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'pathe'
 import { addPlugin, addTemplate, addTypeTemplate, addVitePlugin, logger } from '@nuxt/kit'
-import { assertSupportedRouteRuleKey, bundlerDiagnostics, hashBuildValue, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
+import { assertSupportedRouteRuleKey, bundlerDiagnostics, hashBuildValue, resolveBuildId, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { resolveModulePath } from 'exsolve'
 import { joinURL } from 'ufo'
@@ -238,14 +238,13 @@ function setupAppManifest (nuxt: Nuxt, prerender: boolean): void {
     return
   }
 
-  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
-  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: resolveBuildId(nuxt) }
 
   // the bundle inlines an empty list: the crawl that discovers the routes runs afterwards
   const { dst } = addTemplate({
     filename: 'vite-server/app-manifest.json',
     write: true,
-    getContents: () => JSON.stringify({ id: buildId, timestamp: manifestTimestamp(nuxt), prerendered: [] }),
+    getContents: () => JSON.stringify({ id: resolveBuildId(nuxt), timestamp: manifestTimestamp(nuxt), prerendered: [] }),
   })
   nuxt.options.alias['#app-manifest'] = dst
 
