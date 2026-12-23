@@ -11,8 +11,9 @@ export function getServerComponentHTML (body: string): string {
   return match?.[1] || body
 }
 
-const SSR_SLOT_TELEPORT_MARKER = /^uid=([^;]*);slot=(.*)$/
-const SSR_CLIENT_TELEPORT_MARKER = /^uid=([^;]*);client=(.*)$/
+// The slot and client component responses below are read by the server builders, which also
+// serve Nuxt 4 builds with `<Teleport>` islands.
+const SSR_ISLAND_TELEPORT_MARKER = /^uid=([^;]*);(slot|client)=(.*)$/
 const SSR_CLIENT_SLOT_MARKER = /^island-slot=([^;]*);(.*)$/
 
 export function getSlotIslandResponse (ssrContext: NuxtSSRContext): NuxtIslandResponse['slots'] {
@@ -29,145 +30,36 @@ export function getSlotIslandResponse (ssrContext: NuxtSSRContext): NuxtIslandRe
 
 export function getClientIslandResponse (ssrContext: NuxtSSRContext): NuxtIslandResponse['components'] {
   if (!ssrContext.islandContext || !Object.keys(ssrContext.islandContext.components).length) { return undefined }
-  const response: NuxtIslandResponse['components'] = {}
+  const teleports = ssrContext.teleports ?? {}
 
-  for (const [clientUid, component] of Object.entries(ssrContext.islandContext.components)) {
-    // remove teleport anchor to avoid hydration issues
-    let html = ssrContext.teleports?.[clientUid]?.replaceAll('<!--teleport start anchor-->', '') || ''
-
-    // when theres no matching teleport for the component UID, we use the teleport key (includes both island and component UID)
-    if (!html && ssrContext.teleports) {
-      for (const [key, value] of Object.entries(ssrContext.teleports)) {
-        const [, , componentUid] = key.match(SSR_CLIENT_TELEPORT_MARKER) ?? []
-        if (componentUid === clientUid) {
-          html = value.replaceAll('<!--teleport start anchor-->', '')
-          break
-        }
-      }
+  const clientTeleports = new Map<string, string>()
+  const slotTeleports = new Map<string, Record<string, string>>()
+  for (const key in teleports) {
+    const [, , kind, componentUid] = key.match(SSR_ISLAND_TELEPORT_MARKER) ?? []
+    if (kind === 'client') {
+      if (!clientTeleports.has(componentUid!)) { clientTeleports.set(componentUid!, teleports[key]!) }
+      continue
     }
+    const [, id, slot] = key.match(SSR_CLIENT_SLOT_MARKER) ?? []
+    if (!slot) { continue }
+    const slots = slotTeleports.get(id!) ?? {}
+    slots[slot] = teleports[key]!
+    slotTeleports.set(id!, slots)
+  }
 
+  const response: NuxtIslandResponse['components'] = {}
+  for (const [clientUid, component] of Object.entries(ssrContext.islandContext.components)) {
     response[clientUid] = {
       ...component,
-      html,
-      slots: getComponentSlotTeleport(clientUid, ssrContext.teleports ?? {}),
+      // when there's no teleport for the component UID, use the one keyed by island and component UID
+      html: withoutTeleportAnchor(teleports[clientUid]) || withoutTeleportAnchor(clientTeleports.get(clientUid)),
+      slots: slotTeleports.get(clientUid) ?? {},
     }
   }
   return response
 }
 
-function getComponentSlotTeleport (clientUid: string, teleports: Record<string, string>): Record<string, string> {
-  const entries = Object.entries(teleports)
-  const slots: Record<string, string> = {}
-
-  for (const [key, value] of entries) {
-    const match = key.match(SSR_CLIENT_SLOT_MARKER)
-    if (match) {
-      const [, id, slot] = match
-      if (!slot || clientUid !== id) { continue }
-      slots[slot] = value
-    }
-  }
-  return slots
-}
-
-// Inline script that runs synchronously during streaming, before the
-// deferred entry module hydrates. It inserts the teleport content as the
-// first child of its `data-island-uid` anchor in the live DOM. The
-// streamed body has already flushed the anchors, so a post-render string
-// pass is not possible.
-const ISLAND_TELEPORT_RELOCATE_SCRIPT = `(()=>{for(const t of document.querySelectorAll('template[data-island-uid]')){const u=t.getAttribute('data-island-uid'),s=t.getAttribute('data-island-slot'),c=t.getAttribute('data-island-component'),a=document.querySelector('[data-island-uid="'+u+'"]'+(s!==null?'[data-island-slot="'+s+'"]':'[data-island-component="'+c+'"]'));if(a){a.insertBefore(t.content,a.firstChild)}t.remove()}})()`
-
-/**
- * Emit each island teleport as an inert `<template>` keyed by its anchor,
- * followed by a relocation script that moves the content into place before
- * hydration. Returns an empty string when there are no island teleports.
- */
-export function renderStreamedIslandTeleports (ssrContext: NuxtSSRContext, nonceAttr = ''): string {
-  const { teleports, islandContext } = ssrContext
-
-  if (islandContext || !teleports) { return '' }
-  let templates = ''
-  for (const key in teleports) {
-    const matchClientComp = key.match(SSR_CLIENT_TELEPORT_MARKER)
-    if (matchClientComp) {
-      const [, uid, clientId] = matchClientComp
-      if (!uid || !clientId) { continue }
-      templates += `<template data-island-uid="${uid}" data-island-component="${clientId}">${teleports[key]}</template>`
-      continue
-    }
-    const matchSlot = key.match(SSR_SLOT_TELEPORT_MARKER)
-    if (matchSlot) {
-      const [, uid, slot] = matchSlot
-      if (!uid || !slot) { continue }
-      templates += `<template data-island-uid="${uid}" data-island-slot="${slot}">${teleports[key]}</template>`
-    }
-  }
-  if (!templates) { return '' }
-  return templates + `<script${nonceAttr}>${ISLAND_TELEPORT_RELOCATE_SCRIPT}</script>`
-}
-
-const ISLAND_TELEPORT_ANCHOR_RE = / data-island-uid="([^"]*)" data-island-(component|slot)="([^"]*)"[^>]*>/g
-
-export function replaceIslandTeleports (ssrContext: NuxtSSRContext, html: string): string {
-  const { teleports, islandContext } = ssrContext
-
-  if (islandContext || !teleports) { return html }
-
-  const contentsByAnchor = new Map<string, string>()
-  const uids = new Set<string>()
-
-  for (const key in teleports) {
-    const matchClientComp = key.match(SSR_CLIENT_TELEPORT_MARKER)
-
-    if (matchClientComp) {
-      const [, uid, clientId] = matchClientComp
-
-      if (!uid || !clientId) { continue }
-
-      contentsByAnchor.set(`${uid};component;${clientId}`, teleports[key]!)
-      uids.add(uid)
-
-      continue
-    }
-
-    const matchSlot = key.match(SSR_SLOT_TELEPORT_MARKER)
-
-    if (matchSlot) {
-      const [, uid, slot] = matchSlot
-
-      if (!uid || !slot) { continue }
-
-      contentsByAnchor.set(`${uid};slot;${slot}`, teleports[key]!)
-      uids.add(uid)
-    }
-  }
-
-  if (!contentsByAnchor.size) { return html }
-
-  const stitch = (html: string): string => {
-    // fresh regex instance per level: recursion below would corrupt a shared lastIndex
-    const anchorRE = new RegExp(ISLAND_TELEPORT_ANCHOR_RE)
-    let out = ''
-    let cursor = 0
-    let m
-
-    while (contentsByAnchor.size && (m = anchorRE.exec(html))) {
-      if (!uids.has(m[1]!)) { continue }
-
-      const anchor = `${m[1]};${m[2]};${m[3]}`
-      const content = contentsByAnchor.get(anchor)
-
-      if (content === undefined) { continue }
-
-      contentsByAnchor.delete(anchor)
-
-      const end = m.index + m[0]!.length
-      out += html.slice(cursor, end) + stitch(content)
-      cursor = end
-    }
-
-    return cursor ? out + html.slice(cursor) : html
-  }
-
-  return stitch(html)
+/** Remove the teleport anchor to avoid hydration issues. */
+function withoutTeleportAnchor (html: string | undefined): string {
+  return html?.replaceAll('<!--teleport start anchor-->', '') || ''
 }

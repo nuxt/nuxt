@@ -1,13 +1,8 @@
 import { normalize } from 'pathe'
 import { resolveAlias } from '@nuxt/kit'
-import { kServerApi, kUnusedVariants } from '@nuxt/kit/internal'
-import type { Nuxt, ServerApi, ServerPlugin } from '@nuxt/schema'
+import { kUnusedVariants } from '@nuxt/kit/internal'
+import type { Nuxt } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
-
-/** The server API a registration was resolved for, when the module named one. */
-export function serverApiOf (entry: object | undefined): ServerApi | undefined {
-  return (entry as Record<symbol, ServerApi | undefined> | undefined)?.[kServerApi]
-}
 
 function unusedVariantsOf (entry: object): unknown[] {
   return (entry as Record<symbol, unknown[] | undefined>)[kUnusedVariants] || []
@@ -35,9 +30,14 @@ export function collectServerRegistrations (nuxt: Nuxt, nitroConfig: NitroConfig
   for (const entry of nuxt.options.devServerHandlers) {
     collectUnused(entry)
   }
+  for (const entry of nuxt.options._rendererPlugins || []) {
+    for (const variant of entry.unused || []) {
+      unused.add(variant)
+    }
+  }
 
   nitroConfig.plugins ||= []
-  for (const entry of (nuxt.options._serverPlugins || []) as ServerPlugin[]) {
+  for (const entry of nuxt.options._serverPlugins || []) {
     for (const variant of entry.unused || []) {
       unused.add(variant)
     }
@@ -67,4 +67,14 @@ export function migratedPlugins (nuxt: Nuxt): Set<string> {
     migrated.set(nuxt, paths)
   }
   return paths
+}
+
+/** Add the dev server handlers that nitro does not already hold a copy of from its config. */
+export function addDevServerHandlers<T extends { handler: unknown }> (nitroHandlers: T[], handlers: T[]): void {
+  const registered = new Set(nitroHandlers.map(entry => entry.handler))
+  for (const entry of handlers) {
+    if (!registered.has(entry.handler)) {
+      nitroHandlers.push(entry)
+    }
+  }
 }

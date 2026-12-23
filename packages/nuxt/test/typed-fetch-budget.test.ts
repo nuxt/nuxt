@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
 import process from 'node:process'
@@ -48,14 +48,32 @@ function routeSet (count: number) {
   return { routes, sites }
 }
 
-function program ({ routes, sites }: ReturnType<typeof routeSet>, calls: number) {
+interface ProgramOptions {
+  strict?: boolean
+  strictFetchPaths?: boolean
+  /** Module-level source appended to the program. */
+  source?: string[]
+  /** Whether the program resolves `#app`, so that the source can import the composables. */
+  composables?: boolean
+  /** Additional source files and dependencies, relative to the program directory. */
+  files?: Record<string, string>
+}
+
+const appDir = join(repoRoot, 'packages/nuxt/src/app')
+
+function program ({ routes, sites }: ReturnType<typeof routeSet>, calls: number, { strict = true, strictFetchPaths = true, source = [], composables = false, files = {} }: ProgramOptions = {}) {
   rmSync(workspace, { recursive: true, force: true })
   mkdirSync(workspace, { recursive: true })
+  for (const [name, contents] of Object.entries(files)) {
+    const path = join(workspace, name)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, contents)
+  }
 
   writeFileSync(join(workspace, 'server-routes.ts'), [
     compileRoutes([{ routes }], { name: 'GeneratedServerRoutes', moduleSpecifier: 'fetchdts', resolveAgainst: 'ServerRoutes' }).code,
     'interface ServerRoutes extends GeneratedServerRoutes {}',
-    'export type StrictFetchPaths = true',
+    `export type StrictFetchPaths = ${strictFetchPaths}`,
   ].join('\n'))
 
   const callSites = sites.slice(0, calls).map((site, i) => [
@@ -73,11 +91,12 @@ function program ({ routes, sites }: ReturnType<typeof routeSet>, calls: number)
     'export async function calls () {',
     ...callSites,
     '}',
+    ...source,
   ].join('\n'))
 
   writeFileSync(join(workspace, 'tsconfig.json'), JSON.stringify({
     compilerOptions: {
-      strict: true,
+      strict,
       noEmit: true,
       skipLibCheck: true,
       module: 'preserve',
@@ -85,10 +104,16 @@ function program ({ routes, sites }: ReturnType<typeof routeSet>, calls: number)
       target: 'es2022',
       allowImportingTsExtensions: true,
       types: [],
-      lib: ['es2023', 'dom'],
-      paths: { '#build/server-routes': ['./server-routes.ts'], ...dependencies },
+      lib: ['es2023', 'dom', ...composables ? ['dom.iterable', 'webworker'] : []],
+      paths: {
+        '#build/server-routes': ['./server-routes.ts'],
+        '@nuxt/nitro-server/request-types': [nuxtRequire.resolve('@nuxt/nitro-server/request-types')],
+        ...composables ? { '#app': [join(appDir, 'index')], '#app/*': [join(appDir, '*')], 'nuxt/app': [join(appDir, 'index')], '#unhead/composables': [join(repoRoot, 'packages/nuxt/src/head/runtime/composables')] } : {},
+        ...dependencies,
+      },
+      ...composables ? { noUncheckedIndexedAccess: true, verbatimModuleSyntax: true, isolatedModules: true, moduleDetection: 'force', allowJs: true, resolveJsonModule: true, esModuleInterop: true } : {},
     },
-    include: ['./calls.ts'],
+    include: ['./calls.ts', ...composables ? [join(repoRoot, 'packages/nuxt/src/build-stubs.d.ts')] : []],
   }))
 
   const out = execFileSync(process.execPath, [nuxtRequire.resolve('typescript/bin/tsc'), '-p', join(workspace, 'tsconfig.json'), '--extendedDiagnostics'], { cwd: repoRoot, encoding: 'utf8' })
@@ -114,4 +139,156 @@ describe('the cost of resolving a typed `$fetch` call', () => {
     // upgrade moving the number by a few per cent does not fail the build
     expect(perCallLarge).toBeLessThan(1000)
   }, 300_000)
+})
+
+describe('a typed `$fetch` wrapped or called with a response type it names', () => {
+  const source = [
+    `import type { FetchOptions } from '${typesModule}'`,
+    'export function post<T> (url: string, body: Record<string, unknown>) { return $fetch<T>(url, { method: \'POST\', body }) }',
+    'export function external<T> (url: string, options: FetchOptions = {}) { return $fetch<T>(url, options) }',
+    'export const postOptions: FetchOptions = { method: \'POST\', body: { a: 1 }, query: { a: 1 }, headers: { a: \'b\' } }',
+    'import type { FetchOptions as OFetchOptions } from \'ofetch\'',
+    '// @ts-expect-error ofetch\'s `FetchOptions` types `method` as a plain `string`',
+    'export function viaOfetch<T> (url: string, options: OFetchOptions) { return $fetch<T>(url, options) }',
+    'export const api = $fetch.create({ headers: { \'x-client\': \'app\' } })',
+    'export const viaInstance = () => api(\'/api/group1/route1\')',
+    'export const request = () => $fetch(new Request(\'https://example.com\'))',
+    'export async function named (url: string) {',
+    '  await $fetch<unknown>(url, { method: \'PUT\' })',
+    '  await $fetch<{ id?: number }>(url, { method: \'POST\' })',
+    '  await $fetch<{}>(url, { method: \'POST\' })',
+    '}',
+  ]
+
+  it.each([
+    { strict: true, strictFetchPaths: true },
+    { strict: true, strictFetchPaths: false },
+    { strict: false, strictFetchPaths: true },
+    { strict: false, strictFetchPaths: false },
+  ])('compiles against a large route set with a catch-all that validates a body (strict: $strict, strictFetchPaths: $strictFetchPaths)', (options) => {
+    const set = routeSet(50)
+    set.routes.push({ segments: [{ type: 'wildcard' }], metadata: { POST: { responseType: '{ proxied: true }', bodyType: '{ target: string }' } } })
+    // ~3k as merged; the ceiling catches the options of two calls being related by measuring their
+    // variance, which costs ~200k and more as the route set grows
+    expect(program(set, 0, { ...options, source })).toBeLessThan(50_000)
+  }, 60_000)
+
+  it('compiles a wrapper generic over the request that passes its options through', () => {
+    const set = routeSet(50)
+    set.routes.push({ segments: [{ type: 'wildcard' }], metadata: { POST: { responseType: '{ proxied: true }', bodyType: '{ target: string }' } } })
+    const wrapper = [
+      `import type { AnyServerRouteMethod, TypedFetchOptions } from '${typesModule}'`,
+      'export function api<R extends string, M extends AnyServerRouteMethod = \'get\'> (request: R, options?: TypedFetchOptions<R, M>) { return $fetch(request, options) }',
+    ]
+    expect(program(set, 0, { strictFetchPaths: false, source: wrapper })).toBeLessThan(50_000)
+  }, 60_000)
+})
+
+describe('the options of `useFetch` read through its own signature', () => {
+  it('compiles against a large route set', () => {
+    const source = [
+      `import type { UseFetch } from '${join(appDir, 'composables/fetch.ts')}'`,
+      'declare const useFetch: UseFetch',
+      'export type Options = Parameters<typeof useFetch>[1]',
+    ]
+    // ~410k as merged, nearly all of it checking the composables themselves; measuring the variance
+    // of `UseFetchOptions` instead of declaring it costs over 5M with this route set
+    expect(program(routeSet(50), 0, { source, composables: true })).toBeLessThan(1_000_000)
+  }, 120_000)
+})
+
+describe('fetch clients assigned to generic external API wrappers', () => {
+  const files = {
+    'node_modules/renderer/index.mjs': 'export default () => "error"',
+    'renderer-types.d.ts': 'export type Handler = typeof import("renderer/index.mjs").default',
+  }
+  const handler = 'import("./renderer-types").Handler'
+
+  it.each([true, false])('keeps external options optional and concrete POST bodies required (strictFetchPaths: %s)', (strictFetchPaths) => {
+    const extractor = 'import("@nuxt/nitro-server/request-types")'
+    const validated = { POST: { responseType: 'string', bodyType: '{ name: string }', queryType: '{ page: string }', headersType: '{ "x-token": string }' } }
+    const routes: Route[] = [
+      { segments: [{ type: 'static', value: '/__nuxt_error' }], metadata: { ALL: {
+        responseType: 'string',
+        bodyType: `${extractor}.RequestBodyOf<${handler}>`,
+        queryType: `${extractor}.RequestQueryOf<${handler}>`,
+        headersType: `${extractor}.RequestHeadersOf<${handler}>`,
+      } } },
+      { segments: [{ type: 'static', value: '/' }], metadata: validated },
+      { segments: [{ type: 'static', value: '/items' }], metadata: validated },
+      { segments: [{ type: 'dynamic' }], metadata: validated },
+      { segments: [{ type: 'wildcard' }], metadata: validated },
+    ]
+    const source = [`
+      import { createUseFetch, useFetch, type UseFetchOptions } from '#app/composables/fetch'
+      import type { AnyServerRouteMethod, FetchOptions } from '#app/types/fetch'
+      import type { AsyncData } from '#app/composables/asyncData'
+      import type { NuxtError } from '#app/composables/error'
+      import type { MaybeRefOrGetter } from 'vue'
+      import type { GeneratedServerRoutes } from '#build/server-routes'
+      import type { RequestBodyOf, RequestQueryOf, RequestHeadersOf } from '@nuxt/nitro-server/request-types'
+      import type { Handler } from './renderer-types'
+
+      declare function expectNever<T> (...mismatch: [0] extends [1 & T] ? [never] : [T] extends [never] ? [] : [never]): void
+      expectNever<RequestBodyOf<Handler>>()
+      expectNever<RequestQueryOf<Handler>>()
+      expectNever<RequestHeadersOf<Handler>>()
+      $fetch('/__nuxt_error', { method: 'POST' })
+
+      type ExternalUseFetch = <Raw, Result, Default = undefined>(
+        request: MaybeRefOrGetter<string>,
+        options: UseFetchOptions<Raw, Result, never[], Default, string, AnyServerRouteMethod> & {
+          transform: NonNullable<UseFetchOptions<Raw, Result>['transform']>
+        },
+      ) => AsyncData<Result | Default, NuxtError | undefined>
+      type SimpleExternalUseFetch = <T>(request: MaybeRefOrGetter<string>, options?: UseFetchOptions<T, T, never[], undefined, string, AnyServerRouteMethod>) => AsyncData<T | undefined, NuxtError | undefined>
+      type ExternalFetch = <T>(request: string, options?: FetchOptions) => Promise<T>
+
+      const defaults = { baseURL: 'https://example.com' } as const
+      const fromFactory: ExternalUseFetch = createUseFetch(() => ({ baseURL: 'https://example.com' }))
+      const fromObject: ExternalUseFetch = createUseFetch(defaults)
+      const simple: SimpleExternalUseFetch = createUseFetch(defaults)
+      const declared = createUseFetch({ ...defaults, routes: {} as GeneratedServerRoutes })
+      const fromDeclared: ExternalUseFetch = declared
+      const external: ExternalFetch = $fetch
+      const instance: ExternalFetch = $fetch.create(defaults)
+
+      fromFactory('/anything', { transform: v => v })
+      const post = { method: 'POST', body: { name: 'test' } } as const
+      $fetch('/', post)
+      // @ts-expect-error the root route validates its body
+      $fetch('/', { method: 'POST' })
+      $fetch('/items', post)
+      // @ts-expect-error the static route validates its body
+      $fetch('/items', { method: 'POST' })
+      useFetch('/other', post)
+      // @ts-expect-error the dynamic route validates its body
+      useFetch('/other', { method: 'POST' })
+      declared('/other/path', post)
+      // @ts-expect-error the catch-all route validates its body
+      declared('/other/path', { method: 'POST' })
+    `]
+    expect(program({ routes, sites: [] }, 0, { source, files, composables: true, strictFetchPaths })).toBeLessThan(1_000_000)
+  }, 120_000)
+
+  it('allows a known route to omit a body typed as any or left unresolved', () => {
+    const routes: Route[] = [{
+      segments: [{ type: 'static', value: '/' }],
+      metadata: {
+        POST: { responseType: 'string', bodyType: handler },
+        PUT: { responseType: 'string', bodyType: 'any' },
+      },
+    }]
+    const source = [`
+      import { createUseFetch } from '#app/composables/fetch'
+      import type { GeneratedServerRoutes } from '#build/server-routes'
+
+      const declared = createUseFetch({ routes: {} as GeneratedServerRoutes })
+      $fetch('/', { method: 'POST' })
+      declared('/', { method: 'POST' })
+      $fetch('/', { method: 'PUT' })
+      declared('/', { method: 'PUT' })
+    `]
+    expect(program({ routes, sites: [] }, 0, { source, files, composables: true })).toBeLessThan(1_000_000)
+  }, 120_000)
 })

@@ -4,12 +4,12 @@ import {
   useHead as headCore,
   useHeadSafe as headSafe,
   headSymbol,
-  useSeoMeta as seoMeta, useServerHead as serverHead, useServerHeadSafe as serverHeadSafe,
-  useServerSeoMeta as serverSeoMeta,
+  useSeoMeta as seoMeta,
 } from '@unhead/vue'
 import { useNuxtApp } from '#app/nuxt'
 import type { NuxtApp } from '#app/nuxt'
 import { unheadDiagnostics } from '../../app/diagnostics/head'
+import { useClientHead } from './client-head'
 
 /**
  * Injects the head client from the Nuxt context or Vue inject.
@@ -17,6 +17,10 @@ import { unheadDiagnostics } from '../../app/diagnostics/head'
 export function injectHead (nuxtApp?: NuxtApp): VueHeadClient {
   // Nuxt 4 will throw an error if the context is missing
   const nuxt = nuxtApp || useNuxtApp()
+  if (import.meta.client) {
+    const injected = nuxt.runWithContext(() => hasInjectionContext() ? inject<VueHeadClient | null>(headSymbol, null) : null) as VueHeadClient | null
+    return injected || useClientHead(nuxt)
+  }
   return nuxt.ssrContext?.head || nuxt.runWithContext(() => {
     if (hasInjectionContext()) {
       const head = inject<VueHeadClient>(headSymbol)
@@ -40,37 +44,10 @@ export function useHead (input: UseHeadInput, options: NuxtUseHeadOptions = {}):
 
 export function useHeadSafe (input: UseHeadSafeInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseHeadSafeInput> {
   const head = options.head || injectHead(options.nuxt)
-  return headSafe(input, { head, ...options }) as ActiveHeadEntry<UseHeadSafeInput>
+  return headSafe(input, { head, ...options })
 }
 
 export function useSeoMeta (input: UseSeoMetaInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseSeoMetaInput> {
   const head = options.head || injectHead(options.nuxt)
-  return seoMeta(input, { head, ...options }) as ActiveHeadEntry<UseSeoMetaInput>
-}
-
-/**
- * @deprecated Use `useHead` instead and wrap with `if (import.meta.server)`
- */
-export function useServerHead (input: UseHeadInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseHeadInput> {
-  const head = options.head || injectHead(options.nuxt)
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return serverHead(input, { head, ...options }) as ActiveHeadEntry<UseHeadInput>
-}
-
-/**
- * @deprecated Use `useHeadSafe` instead and wrap with `if (import.meta.server)`
- */
-export function useServerHeadSafe (input: UseHeadSafeInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseHeadSafeInput> {
-  const head = options.head || injectHead(options.nuxt)
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return serverHeadSafe(input, { head, ...options }) as ActiveHeadEntry<UseHeadSafeInput>
-}
-
-/**
- * @deprecated Use `useSeoMeta` instead and wrap with `if (import.meta.server)`
- */
-export function useServerSeoMeta (input: UseSeoMetaInput, options: NuxtUseHeadOptions = {}): ActiveHeadEntry<UseSeoMetaInput> {
-  const head = options.head || injectHead(options.nuxt)
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return serverSeoMeta(input, { head, ...options }) as ActiveHeadEntry<UseSeoMetaInput>
+  return seoMeta(input, { head, ...options })
 }

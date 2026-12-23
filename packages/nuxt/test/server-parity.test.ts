@@ -30,10 +30,15 @@ import type {
  * `NuxtError` as a type, where here it is a value too.
  */
 interface FourXSurface {
+  defineHandler: <Result>(handler: (event: RequestEvent) => Result) => (event: RequestEvent) => Result
   defineEventHandler: <Result>(handler: (event: RequestEvent) => Result) => (event: RequestEvent) => Result
   createError: (...args: never[]) => Error
   isNuxtError: (error: unknown) => boolean
-  getRequestURL: (event: RequestEvent) => URL
+  getRequestURL: (event: RequestEvent, options?: { xForwardedHost?: boolean, xForwardedProto?: boolean }) => URL
+  getRequestHost: (event: RequestEvent, options?: { xForwardedHost?: boolean }) => string
+  getRequestProtocol: (event: RequestEvent, options?: { xForwardedProto?: boolean }) => string
+  parseCookies: (event: RequestEvent) => Record<string, string>
+  matchRouteRules: (path: string, method?: string) => AppRouteRules
   getRequestHeader: (event: RequestEvent, name: string) => string | undefined
   getRequestHeaders: (event: RequestEvent) => Record<string, string>
   setResponseStatus: (event: RequestEvent, status: number, statusText?: string) => void
@@ -57,10 +62,13 @@ interface FourXSurface {
   readValidatedBody: <Output>(event: RequestEvent, validate: (data: unknown) => ValidateResult<Output>) => Promise<Output>
   handleCors: (event: RequestEvent, options?: CorsOptions) => Response | false
   useAppConfig: (event?: RequestEvent) => SharedAppConfig
+  useServerHooks: () => Record<'hook' | 'removeHook' | 'callHook', (...args: never[]) => unknown>
+  serverFetch: (event: RequestEvent, path: string, init?: RequestInit & { forwardHeaders?: boolean | string[] }) => Promise<Response>
 }
 
 /** Value exports 4.x has. */
 const FOURX_VALUE_EXPORTS = [
+  'defineHandler',
   'defineEventHandler',
   'createError',
   'isNuxtError',
@@ -88,13 +96,19 @@ const FOURX_VALUE_EXPORTS = [
   'readValidatedBody',
   'handleCors',
   'useAppConfig',
+  'getRequestHost',
+  'getRequestProtocol',
+  'parseCookies',
+  'matchRouteRules',
+  'serverFetch',
+  'useServerHooks',
 ]
 
 /** Value exports only this branch has. */
-const MAIN_ONLY_VALUE_EXPORTS = ['NuxtError']
+const MAIN_ONLY_VALUE_EXPORTS = ['NuxtError', 'getCspNonce', 'getPrerenderCspHeaders']
 
 describe('the `nuxt/server` surface against 4.x', () => {
-  it('carries every value export 4.x does, and nothing else but `NuxtError`', async () => {
+  it('carries every value export 4.x does, plus main-only exports', async () => {
     const names = await resolveModuleExportNames(new URL('../src/server/index.ts', import.meta.url).pathname, { url: import.meta.url })
 
     expect(FOURX_VALUE_EXPORTS.filter(name => !names.includes(name))).toEqual([])

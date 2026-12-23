@@ -21,13 +21,19 @@ import type { NuxtError as NuxtErrorContract } from '../app/types'
 
 export { clearSession, getSession, updateSession, useSession } from './session'
 export { deriveSecret } from './secret'
+export { serverFetch } from './fetch'
+export { useServerHooks } from './hooks'
+export type { NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerHookable, ServerHookResult } from './hooks'
+export type { ServerFetchInit, ServerFetchResponse } from './fetch'
 export { handleCors } from './cors'
 export type { CorsOptions } from './cors'
+export { getCspNonce, getPrerenderCspHeaders } from './csp'
+export type { PrerenderCspHeaders } from './csp'
 export { getValidatedQuery, readValidatedBody } from './validate'
 export type { ValidateResult } from './validate'
 export type { Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate } from './session'
 
-export type { AppRouteRules, RequestEvent, RequestEventContext, ServerRoutes } from 'nuxt/schema'
+export type { AppRouteRules, NuxtServerHooks, RequestEvent, RequestEventContext, ServerRoutes } from 'nuxt/schema'
 export type { NuxtErrorDetails } from '../app/error'
 export type { NuxtErrorJSON } from '../app/types'
 
@@ -40,7 +46,7 @@ export type { NuxtErrorJSON } from '../app/types'
 export type { NuxtRequestEvent } from 'nuxt/schema'
 
 /**
- * A request handler, as {@link defineEventHandler} returns it.
+ * A request handler, as {@link defineHandler} returns it.
  *
  * @since 4.6.0
  */
@@ -56,19 +62,26 @@ export type EventHandler<Result = unknown> = (event: RequestEvent) => Result
  * @example
  * ```ts
  * // server/api/hello.ts
- * import { defineEventHandler, getQuery } from 'nuxt/server'
+ * import { defineHandler, getQuery } from 'nuxt/server'
  *
- * export default defineEventHandler((event) => {
+ * export default defineHandler((event) => {
  *   const { name } = getQuery<{ name?: string }>(event)
  *   return { message: `Hello, ${name ?? 'world'}!` }
  * })
  * ```
  *
- * @since 4.6.0
+ * @since 4.7.0
  */
-export function defineEventHandler<Result> (handler: EventHandler<Result>): EventHandler<Result> {
+export function defineHandler<Result> (handler: EventHandler<Result>): EventHandler<Result> {
   return handler
 }
+
+/**
+ * Alias of {@link defineHandler}.
+ *
+ * @since 4.6.0
+ */
+export const defineEventHandler: typeof defineHandler = defineHandler
 
 export { createError, NuxtError }
 
@@ -120,12 +133,88 @@ export function isNuxtError<DataT = unknown> (error: unknown): error is NuxtErro
 }
 
 /**
- * The URL of the incoming request.
+ * Forwarded headers to trust. Enable only behind a proxy that overwrites them.
  *
  * @since 4.6.0
  */
-export function getRequestURL (event: EventWithURL): URL {
-  return event.url ?? new URL(event.req.url)
+export interface ForwardedOptions {
+  /** Read the host from the first entry of `X-Forwarded-Host`. */
+  xForwardedHost?: boolean
+  /** Read the protocol from the first entry of `X-Forwarded-Proto`, when it is `http` or `https`. */
+  xForwardedProto?: boolean
+}
+
+/**
+ * The URL of the incoming request, as a new `URL` each call.
+ *
+ * @example
+ * ```ts
+ * const origin = getRequestURL(event, { xForwardedHost: true, xForwardedProto: true }).origin
+ * ```
+ *
+ * @since 4.6.0
+ */
+export function getRequestURL (event: EventWithURL, options: ForwardedOptions = {}): URL {
+  const url = new URL(event.url ?? event.req.url)
+  url.protocol = getRequestProtocol(event, options)
+  if (options.xForwardedHost) {
+    const host = getRequestHost(event, options)
+    if (host) {
+      applyForwardedHost(url, host)
+    }
+  }
+  return url
+}
+
+/**
+ * The `Host` of the request: the `Host` header, the host of the request URL when there is
+ * none, or an empty string.
+ *
+ * @since 4.6.0
+ */
+export function getRequestHost (event: EventWithURL, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
+  if (options.xForwardedHost) {
+    const forwarded = event.req.headers.get('x-forwarded-host')?.split(',')[0]!.trim()
+    if (forwarded) {
+      return forwarded
+    }
+  }
+  const host = event.req.headers.get('host')
+  if (host) {
+    return host
+  }
+  const url = event.url ?? (URL.canParse(event.req.url) ? new URL(event.req.url) : undefined)
+  return url?.host || ''
+}
+
+/**
+ * The protocol of the request, without the trailing colon.
+ *
+ * @since 4.6.0
+ */
+export function getRequestProtocol (event: EventWithURL, options: Pick<ForwardedOptions, 'xForwardedProto'> = {}): string {
+  if (options.xForwardedProto) {
+    const forwarded = event.req.headers.get('x-forwarded-proto')?.split(',')[0]!.trim()
+    if (forwarded === 'https' || forwarded === 'http') {
+      return forwarded
+    }
+  }
+  return (event.url ?? new URL(event.req.url)).protocol.slice(0, -1)
+}
+
+const PORT_RE = /^\d{1,5}$/
+
+function applyForwardedHost (url: URL, host: string): void {
+  const separator = host.lastIndexOf(':')
+  const hasPort = separator > host.lastIndexOf(']')
+  const hostname = hasPort ? host.slice(0, separator) : host
+  const previous = url.hostname
+  url.hostname = hostname
+  if (url.hostname === previous && hostname.toLowerCase() !== previous) {
+    return
+  }
+  const port = hasPort ? host.slice(separator + 1) : ''
+  url.port = PORT_RE.test(port) && +port < 65536 ? port : ''
 }
 
 /**
@@ -157,7 +246,7 @@ export function getRequestHeaders (event: EventWithRequest): Record<string, stri
  * @example
  * ```ts
  * // server/api/users/[id].ts
- * export default defineEventHandler((event) => {
+ * export default defineHandler((event) => {
  *   const { id } = getRouterParams(event, { decode: true })
  *   return { id }
  * })
@@ -253,8 +342,10 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  * Read and parse the request body, once per request.
  *
  * A URL-encoded body is parsed into an object of its fields, with a repeated
- * field collected into an array. Anything else is parsed as JSON, and a body
- * that is not valid JSON is a `400`. An empty body reads as `undefined`.
+ * field collected into an array. A `multipart/form-data` body is rejected with
+ * a `415`, and is left unread for `await event.req.formData()`. Anything else
+ * is parsed as JSON, and a body that is not valid JSON is a `400`. An empty
+ * body reads as `undefined`.
  *
  * The type parameter is an assertion: validate the result with a schema when
  * it comes from a client.
@@ -263,14 +354,23 @@ export function getQuery<T extends Record<string, unknown> = Record<string, stri
  */
 export async function readBody<T = unknown> (event: EventWithRequest): Promise<T> {
   const request = event.req
-  const contentType = request.headers.get('content-type') || ''
+  const mediaType = (request.headers.get('content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
+
+  if (mediaType === 'multipart/form-data') {
+    throw createError({
+      status: 415,
+      statusText: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+  }
+
   const text = await request.text()
 
   if (!text) {
     return undefined as T
   }
 
-  if (contentType.startsWith('application/x-www-form-urlencoded')) {
+  if (mediaType === 'application/x-www-form-urlencoded') {
     return collectEntries(new URLSearchParams(text).entries()) as T
   }
 
@@ -295,6 +395,16 @@ function collectEntries (entries: Iterable<[string, string]>): Record<string, st
     }
   }
   return parsed
+}
+
+/**
+ * Read every cookie sent with the request, keyed by name.
+ *
+ * @since 4.6.0
+ */
+export function parseCookies (event: EventWithRequest): Record<string, string> {
+  const header = event.req.headers.get('cookie')
+  return header ? parse(header) as Record<string, string> : {}
 }
 
 /**
@@ -334,7 +444,7 @@ export function deleteCookie (event: EventWithResponse, name: string, options?: 
  *
  * @example
  * ```ts
- * export default defineEventHandler(event => sendRedirect(event, '/login', 302))
+ * export default defineHandler(event => sendRedirect(event, '/login', 302))
  * ```
  *
  * @since 4.6.0
@@ -361,12 +471,21 @@ export function getRouteRules (_event: Pick<RequestEvent, 'context'>): AppRouteR
 }
 
 /**
+ * The route rules for a path relative to the app base URL.
+ *
+ * @since 4.6.0
+ */
+export function matchRouteRules (_path: string, _method = 'GET'): AppRouteRules {
+  return {}
+}
+
+/**
  * The runtime configuration, including the keys only the server can read.
  *
  * @since 4.6.0
  */
 export function useRuntimeConfig (): RuntimeConfig {
-  return _useRuntimeConfig() as RuntimeConfig
+  return _useRuntimeConfig()
 }
 
 let sharedAppConfig: SharedAppConfig | undefined

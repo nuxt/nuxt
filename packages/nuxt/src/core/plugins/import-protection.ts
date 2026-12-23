@@ -1,6 +1,67 @@
-import { relative, resolve } from 'pathe'
+import { join, relative, resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
-import type { NuxtOptions } from 'nuxt/schema'
+import { ImpoundPlugin } from 'impound'
+import { withTrailingSlash } from 'ufo'
+import { addBuildPlugin, addVitePlugin } from '@nuxt/kit'
+import type { Nuxt, NuxtOptions } from 'nuxt/schema'
+
+import { combineRE } from '../utils/plugins.ts'
+
+const IMPOUND_PROXY_ID_RE = /^\0impound:proxy$/
+const INDEX_RELATIVE_SPECIFIER_RE = /(?:^|[\\/])\.\.?[\\/]?$/
+
+function patternFilterHint (pattern: string | RegExp): RegExp | undefined {
+  if (typeof pattern === 'string') {
+    return new RegExp(`^${escapeRE(pattern)}$`)
+  }
+  const src = pattern.source
+  // Patterns anchored to a project-relative prefix (e.g. `^server/(api|routes|...)/` or
+  // `^/abs/module/entry$`) can be reached via relative imports, so match the distinguishing
+  // path segments instead of letting every relative specifier cross the Rust/JS boundary.
+  if (src.startsWith('^') && !src.startsWith('^#') && !src.startsWith('^(nuxt') && !src.startsWith('^nuxt')) {
+    const tail = src.replace(/^\^/, '').replace(/\$$/, '')
+    if (tail.includes('nuxt\\.config')) {
+      return /nuxt\.config/
+    }
+    if (tail.includes('(api|routes|middleware|plugins)')) {
+      return /(?:^|[\\/])(?:api|routes|middleware|plugins)(?:[\\/]|$)/
+    }
+    const cleanPath = tail.replace(/\\x([0-9a-f]{2})|\\(.)/gi, (_, hex: string | undefined, ch: string) =>
+      hex ? String.fromCharCode(Number.parseInt(hex, 16)) : ch,
+    )
+    const segments = cleanPath.split(/[\\/]/).filter(Boolean)
+    const base = segments.pop()?.replace(/\.[^.]+$/, '')
+    if (base) {
+      return new RegExp(`(?:^|[\\\\/])${escapeRE(base)}(?:\\.[^\\\\/?]+)?(?:\\?.*)?$`)
+    }
+    return undefined
+  }
+  return pattern
+}
+
+/**
+ * Build a native `resolveId.filter` regex for production (`trace: 'lazy'`) impound plugins so
+ * allowed bare and relative specifiers stay on the Rust side.
+ */
+export function createImportProtectionIdFilter (matchers: Array<{ patterns: ImportPattern[] }>): RegExp | undefined {
+  const parts: RegExp[] = [IMPOUND_PROXY_ID_RE, INDEX_RELATIVE_SPECIFIER_RE]
+  for (const matcher of matchers) {
+    for (const [pattern] of matcher.patterns) {
+      if (typeof pattern === 'function') {
+        return undefined
+      }
+      const hint = patternFilterHint(pattern)
+      if (!hint) {
+        return undefined
+      }
+      parts.push(hint)
+      if (pattern instanceof RegExp && hint !== pattern) {
+        parts.push(pattern)
+      }
+    }
+  }
+  return combineRE(parts)
+}
 
 type ImportPattern = [importPattern: string | RegExp | ((id: string, importer: string) => boolean | string), warning?: string, suggestions?: string[]]
 
@@ -20,7 +81,7 @@ export function createImportProtectionPatterns (nuxt: { options: NuxtOptions }, 
   const context = contextFlags[options.context]
 
   patterns.push([
-    /^(nuxt|nuxt3|nuxt-nightly)$/,
+    /^(nuxt|nuxt-nightly)$/,
     `\`nuxt\` or \`nuxt-nightly\` cannot be imported directly in ${context}.`,
     options.context === 'nuxt-app'
       ? ['Import runtime Nuxt composables from `#app` or `#imports` instead.']
@@ -50,7 +111,7 @@ export function createImportProtectionPatterns (nuxt: { options: NuxtOptions }, 
     /(^|node_modules\/)@nuxt\/cli(?:-nightly)?(?:$|\/)(?!runtime\/)/,
     /(^|node_modules\/)nuxi/,
     /(^|node_modules\/)nitropack(?:-nightly)?(?:$|\/)(?!(?:dist\/)?(?:node_modules|presets|runtime|types))/,
-    /(^|node_modules\/)nitro(?:-nightly)?\/(builder|meta|vite|tsconfig)/,
+    /(^|node_modules\/)nitro(?:-nightly)?\/(builder|meta|vite(?!\/runtime(?:$|\/))|tsconfig)/,
     /(^|node_modules\/)nuxt\/(config|kit|schema)/,
   ]) {
     patterns.push([
@@ -92,6 +153,64 @@ export function createImportProtectionPatterns (nuxt: { options: NuxtOptions }, 
   }
 
   return patterns
+}
+
+/**
+ * Deny imports that cannot work in the Vue app (and, more strictly, in the `shared/` directory).
+ */
+export function addImportProtectionPlugins (nuxt: Nuxt) {
+  const sharedDir = withTrailingSlash(resolve(nuxt.options.rootDir, nuxt.options.dir.shared))
+  const relativeSharedDir = withTrailingSlash(relative(nuxt.options.rootDir, resolve(nuxt.options.rootDir, nuxt.options.dir.shared)))
+  const sharedPatterns = [/^#shared\//, new RegExp('^' + escapeRE(sharedDir)), new RegExp('^' + escapeRE(relativeSharedDir))]
+  const trace = nuxt.options.dev ? true : 'lazy' as const
+  const sharedMatcher = {
+    include: sharedPatterns,
+    patterns: createImportProtectionPatterns(nuxt, { context: 'shared' }),
+  }
+  const nuxtAppMatcher = {
+    // Exclude top-level resolutions by plugins
+    exclude: [relative(nuxt.options.rootDir, join(nuxt.options.srcDir, 'index.html')), ...sharedPatterns],
+    patterns: createImportProtectionPatterns(nuxt, { context: 'nuxt-app' }),
+  }
+  addBuildPlugin({
+    webpack: () => ImpoundPlugin.webpack({ cwd: nuxt.options.rootDir, trace, ...sharedMatcher }),
+    rspack: () => ImpoundPlugin.rspack({ cwd: nuxt.options.rootDir, trace, ...sharedMatcher }),
+  }, { server: false, prepend: true })
+
+  addBuildPlugin({
+    webpack: () => ImpoundPlugin.webpack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher }),
+    rspack: () => ImpoundPlugin.rspack({ cwd: nuxt.options.rootDir, trace, ...nuxtAppMatcher }),
+  })
+
+  // In Vite the main impound plugin (resolveId) is prepended to run before Vite's resolver, while
+  // the trace plugin (transform) runs after SFC compilation so es-module-lexer can parse the
+  // compiled JS. Both matchers share a single plugin instance so eager tracing parses each module once.
+  for (const envOptions of [{ client: false }, { server: false }] as const) {
+    const error = envOptions.client !== false
+    const matcherOptions = { error, ...(!error && { warn: 'once' as const }) }
+    const matchers = error
+      ? [{ ...sharedMatcher, ...matcherOptions }, { ...nuxtAppMatcher, ...matcherOptions }]
+      : [{ ...nuxtAppMatcher, ...matcherOptions }]
+    const vitePlugins = [ImpoundPlugin.vite({ cwd: nuxt.options.rootDir, trace, matchers })].flat()
+      .map((p) => {
+        const plugin = Object.assign(p, { name: `nuxt:import-protection:${p.name}` })
+        if (trace !== true && typeof plugin.resolveId === 'function') {
+          const idFilter = createImportProtectionIdFilter(matchers)
+          if (idFilter) {
+            plugin.resolveId = { filter: { id: idFilter }, handler: plugin.resolveId }
+          }
+        }
+        return plugin
+      })
+    const mainPlugins = vitePlugins.filter(p => !p.name.includes('trace'))
+    const tracePlugins = vitePlugins.filter(p => p.name.includes('trace'))
+    if (mainPlugins.length) {
+      addVitePlugin(() => mainPlugins, { ...envOptions, prepend: true })
+    }
+    if (tracePlugins.length) {
+      addVitePlugin(() => tracePlugins, envOptions)
+    }
+  }
 }
 
 const contextFlags = {

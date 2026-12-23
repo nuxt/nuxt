@@ -76,5 +76,3 @@ useSeoMeta({
 })
 </script>
 ```
-
-This previously used the [`useServerSeoMeta`](/docs/api/composables/use-server-seo-meta) composable, but it has been deprecated in favor of this approach.

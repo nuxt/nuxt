@@ -9,6 +9,7 @@ export { getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility } from 
 // Loader
 export { diffNuxtConfig, loadNuxtConfig } from './loader/config.ts'
 export type { LoadNuxtConfigOptions, NuxtConfigDiffEntry, ResolvedNuxtConfigContext } from './loader/config.ts'
+// eslint-disable-next-line @typescript-eslint/no-deprecated
 export { extendNuxtSchema } from './loader/schema.ts'
 export { buildNuxt, loadNuxt } from './loader/nuxt.ts'
 export type { LoadNuxtOptions } from './loader/nuxt.ts'
@@ -25,11 +26,12 @@ export const DEFAULT_JSX_FILE_EXTENSIONS: string[] = _DEFAULT_JSX_FILE_EXTENSION
 
 // Utils
 export { setGlobalHead } from './head.ts'
+export { addCspSources } from './csp.ts'
 export { addImports, addImportsDir, addImportsSources } from './imports.ts'
 export { updateAppConfig } from './app-config.ts'
 export { updateRuntimeConfig, useRuntimeConfig } from './runtime-config.ts'
-export { addBuildPlugin, addVitePlugin, addRspackPlugin, addWebpackPlugin, extendViteConfig, extendRspackConfig, extendWebpackConfig, setBuildOutput } from './build.ts'
-export type { ExtendConfigOptions, ExtendViteConfigOptions, ExtendWebpackConfigOptions } from './build.ts'
+export { addBuildPlugin, addVitePlugin, addRsbuildPlugin, addRspackPlugin, addWebpackPlugin, extendViteConfig, extendRsbuildConfig, extendRspackConfig, extendWebpackConfig, setBuildOutput } from './build.ts'
+export type { ExtendConfigOptions, ExtendRsbuildConfigOptions, ExtendViteConfigOptions, ExtendWebpackConfigOptions } from './build.ts'
 // eslint-disable-next-line @typescript-eslint/no-deprecated
 export { assertNuxtCompatibility, checkNuxtCompatibility, getNitroVersion, getNuxtVersion, hasNuxtCompatibility, isNuxtMajorVersion, normalizeSemanticVersion, isNuxt2, isNuxt3 } from './compatibility.ts'
 export type { NuxtMajorVersion } from './compatibility.ts'
@@ -45,10 +47,12 @@ export { addRouteMiddleware, extendPages, extendRouteRules } from './pages.ts'
 export type { AddRouteMiddlewareOptions, ExtendRouteRulesOptions } from './pages.ts'
 export { addPlugin, addPluginTemplate, normalizePlugin } from './plugin.ts'
 export type { AddPluginOptions } from './plugin.ts'
+// eslint-disable-next-line @typescript-eslint/no-deprecated -- only the `pathType` overload of `findPath` is deprecated
 export { createResolver, findPath, resolveAlias, resolveFiles, resolveNuxtModule, resolvePath } from './resolve.ts'
 export type { ResolvePathOptions, Resolver } from './resolve.ts'
 // eslint-disable-next-line @typescript-eslint/no-deprecated -- `addServerPlugin` is re-exported for the deprecation window
-export { addServerHandler, addDevServerHandler, addNitroPlugin, addServerPlugin, addPrerenderRoutes, useNitro, tryUseNitro, addServerImports, addServerImportsDir, addServerScanDir } from './nitro.ts'
+export { addServerHandler, addDevServerHandler, addNitroPlugin, addServerPlugin, addRendererPlugin, addPrerenderRoutes, useNitro, tryUseNitro, addServerImports, addServerImportsDir, addServerScanDir, resolveServerVariant, updateRouteRules } from './nitro.ts'
+export type { ServerImportInput } from './nitro.ts'
 export type { NitroInstance, NitroInstanceOptions } from '@nuxt/schema'
 export type { NitroRouteConfig, NitroRouteConfigV2, NitroRouteConfigV3 } from './nitro-types.ts'
 export { addTemplate, addServerTemplate, addTypeTemplate, normalizeTemplate, updateTemplates, writeTypes } from './template.ts'

@@ -1,3 +1,4 @@
+import { parse } from 'devalue'
 import { joinURL } from 'ufo'
 import { vi } from 'vitest'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
@@ -17,6 +18,7 @@ export const options: NuxtRendererOptions = {
   buildAssetsURL: (...path) => joinURL(BUILD_ASSETS_DIR, ...path),
   publicAssetsURL: (...path) => joinURL('/', ...path),
   getRouteRules: () => ({ ssr: true }),
+  matchRouteRules: () => ({ ssr: true }),
   hooks: () => ({ callHook: () => {} }),
   createResponse: (body, init) => new Response(body, init),
   // h3 and `nuxt/server` both report `HTTPError` as the name, which is how an error the app
@@ -24,10 +26,10 @@ export const options: NuxtRendererOptions = {
   createError: init => Object.assign(new Error(init.statusText), init, { name: 'HTTPError' }),
 }
 
-export function createEvent (path: string): RendererEvent {
+export function createEvent (path: string, init?: RequestInit): RendererEvent {
   const url = new URL(path, 'http://localhost')
   return {
-    req: new Request(url),
+    req: new Request(url, init),
     url,
     res: { headers: new Headers() },
     context: {},
@@ -39,4 +41,19 @@ export function render (path: string, overrides?: Partial<NuxtRendererOptions>, 
   const captureError = vi.fn<NonNullable<NuxtRendererOptions['captureError']>>()
   const renderer = createNuxtRenderer({ ...options, captureError, ...overrides })
   return renderer.fetch(event).then(async response => ({ response, html: await response.text(), captureError }))
+}
+
+const revivers = {
+  NuxtError: (data: unknown) => data,
+  EmptyShallowRef: () => undefined,
+  EmptyRef: () => undefined,
+  ShallowRef: (data: unknown) => data,
+  ShallowReactive: (data: unknown) => data,
+  Reactive: (data: unknown) => data,
+}
+
+/** The error a browser reads out of the payload of a document. */
+export function payloadError (html: string): Record<string, unknown> | undefined {
+  const contents = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
+  return contents ? (parse(contents, revivers) as { error?: Record<string, unknown> }).error : undefined
 }

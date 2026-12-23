@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/vite-server",
-  "version": "5.0.0-0",
+  "version": "5.0.0-alpha.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -20,15 +20,12 @@
   ],
   "scripts": {
     "prepack": "node ../../scripts/prepack.ts && tsdown",
-    "build": "tsdown",
-    "test:attw": "node ../../scripts/test-attw.ts"
+    "build": "tsdown"
   },
   "dependencies": {
     "@nuxt/kit": "workspace:*",
-    "clickable-path": "catalog:build",
     "defu": "catalog:build",
     "exsolve": "catalog:build",
-    "hookable": "catalog:app-runtime",
     "mocked-exports": "catalog:build",
     "my-bad": "catalog:nitro-runtime",
     "pathe": "catalog:build",
@@ -49,7 +46,7 @@
     "vite": "catalog:vite"
   },
   "engines": {
-    "node": "^22.19.0 || ^24.11.0 || >=26.0.0"
+    "node": "^22.22.0 || ^24.15.0 || >=26.0.0"
   },
   "publishConfig": {
     "exports": {

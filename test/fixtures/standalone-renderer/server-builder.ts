@@ -14,7 +14,6 @@ export const bundle: NuxtBuilder['bundle'] = (nuxt) => {
     name: 'standalone',
     label: 'Standalone renderer',
     capabilities: { server: true, dev: false },
-    buildsSeparately: true,
     // neither `nitro` nor `nitro/runtime-config` resolves in a build without nitro
     runtime: {
       fetch: join(runtimeDir, 'fetch.mjs'),

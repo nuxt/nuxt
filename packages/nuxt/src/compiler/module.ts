@@ -1,6 +1,6 @@
 import { addBuildPlugin, defineNuxtModule, resolveFiles, resolvePath } from '@nuxt/kit'
-import { buildDiagnostics } from '@nuxt/kit/internal'
-import type { CompilerScanDir, KeyedFunction, NuxtCompilerOptions } from '@nuxt/schema'
+import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
+import type { CompilerScanDir, KeyedFunction, NuxtOptions } from '@nuxt/schema'
 import type { ScanPlugin, ScanPluginFilter } from './types.ts'
 import { resolve } from 'pathe'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, normalizeExtension, toArray } from '../utils.ts'
@@ -11,15 +11,12 @@ import type { KeyedFunctionFactoriesScanResult } from './plugins/keyed-function-
 import type { Unimport } from 'unimport'
 import { KeyedFunctionsPlugin } from './plugins/keyed-functions.ts'
 
-export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
+export default defineNuxtModule<NuxtOptions['compiler']>({
   meta: {
     name: 'nuxt:compiler',
     configKey: 'compiler',
   },
-  defaults: {
-    scan: true,
-  },
-  setup (_options, nuxt) {
+  setup (options, nuxt) {
     let unimport: Unimport | undefined
     nuxt.hook('imports:context', (ctx) => {
       unimport = ctx
@@ -46,7 +43,7 @@ export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
       }))
 
       // Scan user composables directories for factory-created keyed functions
-      if (_options.scan) {
+      if (options.scan) {
         const scanPlugin = KeyedFunctionFactoriesScanPlugin({
           factories: keyedFunctionFactories,
           alias: nuxt.options.alias,
@@ -73,7 +70,7 @@ export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
         keyedFunctions: normalizedKeyedFunctions,
         getKeyedFunctions: () => normalizedKeyedFunctions,
         alias: nuxt.options.alias,
-        appDir: nuxt.options.appDir,
+        rootDir: nuxt.options.rootDir,
         dev: nuxt.options.dev,
       }))
     })
@@ -158,12 +155,12 @@ export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
     }
 
     // HMR: incrementally re-scan files when composable directories change
-    if (nuxt.options.dev && _options.scan) {
+    if (nuxt.options.dev && options.scan) {
       nuxt.hook('builder:watch', async (event, relativePath) => {
         if (!scanResult || !['add', 'change', 'unlink'].includes(event)) { return }
 
         const absolutePath = resolve(nuxt.options.srcDir, relativePath)
-        const isInScanDir = scanDirPaths.some(dir => absolutePath === dir || absolutePath.startsWith(dir + '/'))
+        const isInScanDir = scanDirPaths.some(dir => isWithinDir(absolutePath, dir))
         if (!isInScanDir) { return }
 
         const { fileResults, factoryNamesRegex, namesToFactoryMeta } = scanResult

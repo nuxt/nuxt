@@ -19,5 +19,5 @@ export function createMFS () {
   _fs.exists = p => Promise.resolve(_fs.existsSync(p))
   _fs.readFile = promisify(_fs.readFile)
 
-  return _fs as IFs & { join?(...paths: string[]): string }
+  return _fs
 }

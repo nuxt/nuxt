@@ -17,6 +17,8 @@ const config = useRuntimeConfig()
 ```
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 })
@@ -55,6 +57,8 @@ Variables that need to be accessible on the server are added directly inside `ru
 To access runtime config, we can use `useRuntimeConfig()` composable:
 
 ```ts [server/api/test.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
 
@@ -99,7 +103,7 @@ In **production runtime**, you should use platform environment variables and `.e
 
 ## `app` namespace
 
-Nuxt uses `app` namespace in runtime-config with keys including `baseURL` and `cdnURL`. You can customize their values at runtime by setting environment variables.
+Nuxt uses `app` namespace in runtime-config with keys including `baseURL` and `cdnURL`. `cdnURL` can be set at runtime with an environment variable, while `baseURL` is applied when the app is built.
 
 ::note
 This is a reserved namespace. You should not introduce additional keys inside `app`.
@@ -107,9 +111,13 @@ This is a reserved namespace. You should not introduce additional keys inside `a
 
 ### `app.baseURL`
 
-By default, the `baseURL` is set to `'/'`.
+By default, the `baseURL` is set to `'/'`. It is applied when the app is built, so set it in `nuxt.config` or build with the `NUXT_APP_BASE_URL` environment variable.
 
-However, the `baseURL` can be updated at runtime by setting the `NUXT_APP_BASE_URL` as an environment variable.
+To set it on a running server instead, enable `experimental.runtimeBaseURL` and start the server with the environment variable:
+
+```bash
+NUXT_APP_BASE_URL=/prefix/ node .output/server/index.mjs
+```
 
 Then, you can access this new base URL using `config.app.baseURL`:
 
@@ -131,6 +139,8 @@ You can use a custom CDN for serving static assets inside `.output/public` using
 And then access the new CDN url using `config.app.cdnURL`.
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 
