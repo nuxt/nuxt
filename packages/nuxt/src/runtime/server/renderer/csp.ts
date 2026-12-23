@@ -12,11 +12,8 @@ const CLOSE_TAG_RE = { script: /<\/script/gi, style: /<\/style/gi }
 const INLINE_SCRIPT_RE = /<script[^>]*>([\s\S]+?)<\/script>/gi
 const NEWLINE_RE = /\r\n?/g
 
-/** The policy of the static error page, which has an inline style and loads nothing. Directives that do not restrict what a page loads are kept. */
-export function getStaticErrorCsp (): string {
-  const kept = NUXT_CSP_POLICY!.hash.split('; ').filter(directive => !/^[a-z-]+-src(?:-elem|-attr)?(?: |$)/.test(directive))
-  return ['default-src \'none\'', 'style-src \'unsafe-inline\'', ...kept].join('; ')
-}
+/** The policy of the static error page, which has an inline style and loads nothing. */
+export const STATIC_ERROR_CSP = 'default-src \'none\'; style-src \'unsafe-inline\''
 
 export interface CspRenderState {
   /** The nonce of the response, or `undefined` when its policy lists the hashes of inline scripts and styles instead. */

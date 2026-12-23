@@ -8,6 +8,7 @@ import type { SerializedErrorCause } from '#app/types'
 import { serverFetch } from 'nitro'
 
 import { appendVary, isJsonRequest } from 'nuxt/internal/renderer/error'
+import { keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
 import { NUXT_ERROR_SIGNATURE, errorPageQuery, toJSONErrorBody } from '#internal/nuxt/host'
 import type { SSRErrorInput } from '../host/nuxt4'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
@@ -191,7 +192,7 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
   // the scripts of the page have the nonce or hashes of its own policy
   for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
     const policy = res.headers.get(name)
-    if (policy) { headers.set(name, policy) }
+    if (policy) { headers.set(name, keepDocumentDirectives(policy, headers.get(name))) }
   }
 
   return new Response(html, {

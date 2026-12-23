@@ -141,12 +141,16 @@ describe('server-rendered CSP', () => {
 
   it.each(['content-security-policy', 'content-security-policy-report-only'] as const)('replaces the `%s` of a failed render on the static error page', async (headerName) => {
     config.policy = { ...POLICY, headerName, hash: `${POLICY.hash}; style-src-attr 'unsafe-inline'; frame-ancestors 'none'; upgrade-insecure-requests` }
-    const event = Object.assign(createEvent({ [headerName]: 'script-src \'nonce-FAILED\'' }), { url: new URL('http://localhost/') })
+    const event = Object.assign(createEvent(), { url: new URL('http://localhost/') })
     const runtime = { createResponse: (body: BodyInit, init: ResponseInit) => new Response(body, init) } as unknown as NuxtRendererOptions
     const { headers } = await renderErrorResponse(runtime, event, new Error('page'), () => Promise.reject(new Error('error page')))
 
+    const embedded = Object.assign(createEvent({ [headerName]: 'default-src \'self\'; frame-ancestors https://app.example' }), { url: event.url })
+    const kept = await renderErrorResponse(runtime, embedded, new Error('page'), () => Promise.reject(new Error('error page')))
+    expect(kept.headers.get(headerName)).toBe('default-src \'none\'; style-src \'unsafe-inline\', frame-ancestors https://app.example')
+
     const policies = [...headers].filter(([name]) => name.startsWith('content-security-policy'))
-    expect(policies).toEqual([[headerName, 'default-src \'none\'; style-src \'unsafe-inline\'; frame-ancestors \'none\'; upgrade-insecure-requests']])
+    expect(policies).toEqual([[headerName, 'default-src \'none\'; style-src \'unsafe-inline\', frame-ancestors \'none\'; upgrade-insecure-requests']])
   })
 
   it('stamps tags that are pushed while streaming', () => {

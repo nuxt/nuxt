@@ -73,18 +73,18 @@ describe('error response headers', () => {
 })
 
 describe('error page CSP', () => {
-  it('sends the CSP of the rendered page, which allows its scripts', async () => {
+  it('sends the CSP of the rendered page, which allows its scripts, and keeps `frame-ancestors`', async () => {
     const res = await createFetchHandler({
       fetch: (event) => {
         if (event.url.pathname === '/__nuxt_error') {
           return Promise.resolve(new Response('error', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
         }
-        event.res.headers.set('content-security-policy', 'script-src \'nonce-FAILED\'')
+        event.res.headers.set('content-security-policy', 'script-src \'nonce-FAILED\'; frame-ancestors https://app.example')
         return Promise.reject(new Error('boom')).catch(error => rethrowWithResponseHeaders(event, error))
       },
     }, () => ({}))(new Request('http://localhost/account'))
 
-    expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\'')
+    expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example')
   })
 })
 

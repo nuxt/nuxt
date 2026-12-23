@@ -286,9 +286,13 @@ describe('HTML error page', () => {
 
   it('sends the CSP of the rendered error page, which allows its scripts', async () => {
     const policy = (nonce: string) => ({ 'content-security-policy': `script-src 'nonce-${nonce}'` })
-    serverFetch.mockResolvedValue(new Response('<html></html>', { headers: policy('PAGE') }))
+    serverFetch.mockImplementation(() => Promise.resolve(new Response('<html></html>', { headers: policy('PAGE') })))
     const res = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('FAILED'))
     expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\'')
+
+    const app = { 'content-security-policy': 'default-src \'self\'; script-src \'nonce-FAILED\'; frame-ancestors https://app.example; sandbox' }
+    const restricted = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', app)
+    expect(restricted.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example; sandbox')
 
     serverFetch.mockResolvedValue(new Response('<html></html>'))
     const withoutPolicy = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('APP'))
