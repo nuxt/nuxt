@@ -2,7 +2,7 @@ import { stat } from 'node:fs/promises'
 import { describe, expect, it } from 'vitest'
 import { join, resolve } from 'pathe'
 import { loadNuxt } from '../src/loader/nuxt.ts'
-import { findPath, resolveAlias, resolveNuxtModule, resolvePath } from '../src/resolve.ts'
+import { findPath, resolveAlias, resolveFiles, resolveNuxtModule, resolvePath } from '../src/resolve.ts'
 import { defineNuxtModule } from '../src/module/define.ts'
 import { addTemplate } from '../src/template.ts'
 import { fakePackage, withTempDir } from './utils.ts'
@@ -101,5 +101,18 @@ describe('findPath', () => {
 
   it('should resolve a directory with the dir type option', async () => {
     expect(await findPath(nuxt.options.rootDir, { type: 'dir' })).toBe(resolve(nuxt.options.rootDir))
+  })
+})
+
+describe('resolveFiles', () => {
+  it('resolves parent-traversing patterns even when the base directory does not exist', async () => {
+    await withTempDir({ 'shared/x.ts': 'export const x = 1\n' }, async (rootDir) => {
+      const missingDir = join(rootDir, 'missing')
+      expect(await resolveFiles(missingDir, '*.ts')).toEqual([])
+      expect(await resolveFiles(missingDir, '../shared/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
+      expect(await resolveFiles(missingDir, './../shared/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
+      expect(await resolveFiles(missingDir, '..{,/shared}/*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
+      expect(await resolveFiles(`${missingDir}/../shared`, '*.ts')).toEqual([join(rootDir, 'shared/x.ts')])
+    })
   })
 })

@@ -8,6 +8,7 @@ import type { NuxtLayouts } from '../../pages/runtime/composables'
 import { isInComponentSetup, tryUseNuxtApp, useNuxtApp } from '../nuxt'
 import { PageRouteSymbol } from '../components/injections'
 import { sanitizeStatusCode } from '../utils/http-status'
+import { untrack } from '../utils/untrack'
 import { getScriptProtocol, getUserTrace, isAbsoluteHref } from '../utils'
 import type { NuxtError } from './error'
 import { createError, showError } from './error'
@@ -59,8 +60,8 @@ function isScopeWithinInstance (instance: ComponentInternalInstance): boolean {
 
 /** @since 3.0.0 */
 export const useRoute: typeof _useRoute = (() => {
+  const nuxtApp = useNuxtApp()
   if (import.meta.dev && !getCurrentInstance() && isProcessingMiddleware()) {
-    const nuxtApp = useNuxtApp()
     if (!isInComponentSetup(nuxtApp)) {
       const middleware = nuxtApp._processingMiddleware
       const trace = getUserTrace().map(({ source, line, column }) => `at ${source}:${line}:${column}`).join('\n')
@@ -70,10 +71,10 @@ export const useRoute: typeof _useRoute = (() => {
   if (hasInjectionContext()) {
     const instance = getCurrentInstance()
     if (!instance || isScopeWithinInstance(instance)) {
-      return inject(PageRouteSymbol, useNuxtApp()._route)
+      return inject(PageRouteSymbol, nuxtApp._route)
     }
   }
-  return useNuxtApp()._route
+  return nuxtApp._route
 }) as unknown as typeof _useRoute
 
 /** @since 3.0.0 */
@@ -261,7 +262,8 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
       features.push('noopener=true')
     }
 
-    open(openPath, target, features.join(', '))
+    const featuresString = features.join(', ')
+    untrack(() => open(openPath, target, featuresString))
     return Promise.resolve()
   }
 
@@ -340,15 +342,22 @@ export function navigateTo (to: RouteLocationRaw | undefined | null, options?: N
 
   // Client-side redirection using vue-router
   if (isExternal) {
-    nuxtApp._cookieWriters?.forEach(write => write())
+    if (nuxtApp._cookieWriters?.size) {
+      untrack(() => {
+        nuxtApp._cookieWriters!.forEach(write => write())
+      })
+    }
     window.addEventListener('pagehide', (event) => {
       if (!event.persisted) { nuxtApp._scope.stop() }
     }, { once: true })
-    if (options?.replace) {
-      location.replace(toPath)
-    } else {
-      location.href = toPath
-    }
+    const replace = options?.replace
+    untrack(() => {
+      if (replace) {
+        location.replace(toPath)
+      } else {
+        location.href = toPath
+      }
+    })
     // Within in a Nuxt route middleware handler
     if (inMiddleware) {
       // Abort navigation when app is hydrated

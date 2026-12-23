@@ -81,5 +81,15 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. If \`typescript.tsConfig\` sets \`moduleResolution\` to \`"node"\` or \`"node10"\`, remove that too. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
       docs: false,
     },
+    NUXT_B5052: {
+      why: (p: { value: string }) => `\`experimental.componentIslands\` was set to \`${p.value}\`, but legacy (v1) component islands were removed in Nuxt 5.`,
+      fix: 'Set `experimental.componentIslands` to `\'auto\'` (the default), `true` or `{ remoteIsland: true }` instead, and migrate your server components and islands as described in `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',
+      docs: false,
+    },
+    NUXT_B5053: {
+      why: (p: { option: string }) => `\`experimental.componentIslands\` uses \`${p.option}\`, which is no longer needed. Nuxt 5 has a single component islands implementation, where \`v-load-client\` works without \`selectiveClient\`.`,
+      fix: 'Remove it from your `nuxt.config`, or replace `\'v2\'` with `true` to keep component islands enabled. See `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',
+      docs: false,
+    },
   },
 })

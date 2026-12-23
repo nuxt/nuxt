@@ -2,19 +2,25 @@
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { computed, effectScope, nextTick, ref } from 'vue'
+import { withDiagnostics } from '../capture-console.ts'
 
 const MAX_TIMEOUT_DELAY = 2_147_483_647
 
 describe('useCookie', () => {
-  it('should watch custom cookie refs', () => {
+  it('should watch custom cookie refs', async () => {
     const user = useCookie('userInfo', {
+      serializer: 'json',
       default: () => ({ score: -1 }),
       maxAge: 60 * 60,
     })
     const computedVal = computed(() => user.value.score)
     expect(computedVal.value).toBe(-1)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":-1}'))
     user.value.score++
     expect(computedVal.value).toBe(0)
+    await nextTick()
+    expect(document.cookie).toContain('userInfo=' + encodeURIComponent('{"score":0}'))
   })
 
   it('should not re-read `document.cookie` for every call', async () => {
@@ -134,6 +140,7 @@ describe('useCookie', () => {
   it('should not watch custom cookie refs when shallow', () => {
     for (const value of ['shallow', false] as const) {
       const user = useCookie('shallowUserInfo', {
+        serializer: 'json',
         default: () => ({ score: -1 }),
         maxAge: 60 * 60,
         watch: value,
@@ -196,7 +203,7 @@ describe('useCookie', () => {
       expect(writes).toEqual([])
 
       useCookie('present-expired', { maxAge: 0, default: () => 'value' })
-      useCookie('present-null')
+      useCookie('present-null', { serializer: 'json' })
       useCookie('absent-expired-with-default', { maxAge: 0, default: () => 'value' })
       expect(writes).toEqual([
         'present-expired=; Max-Age=0; Path=/',
@@ -394,13 +401,15 @@ describe('useCookie', () => {
   })
 
   it('should report a cookie that cannot be serialized', () => {
-    expect(() => useCookie('invalid name', { default: () => 'value' })).toThrow(expect.objectContaining({
-      code: 'NUXT_E7011',
-      cause: expect.any(TypeError),
-    }))
-    expect(() => useCookie('invalid-same-site', { default: () => 'value', sameSite: 'none' })).toThrow(expect.objectContaining({
-      code: 'NUXT_E7011',
-    }))
+    withDiagnostics(() => {
+      expect(() => useCookie('invalid name', { default: () => 'value' })).toThrow(expect.objectContaining({
+        code: 'NUXT_E7011',
+        cause: expect.any(TypeError),
+      }))
+      expect(() => useCookie('invalid-same-site', { default: () => 'value', sameSite: 'none' })).toThrow(expect.objectContaining({
+        code: 'NUXT_E7011',
+      }))
+    }, ['NUXT_E7011', 'NUXT_E7011'])
   })
 
   it('should keep session cookies without expires or maxAge as plain refs', async () => {
@@ -419,6 +428,82 @@ describe('useCookie', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('should support custom class instances with a custom serializer', async () => {
+    const encode = vi.fn((value: Intl.Locale) => value.toString())
+    const serializer = {
+      decode: (value: string | null | undefined) => new Intl.Locale(value!),
+      encode,
+    }
+
+    const withDefault = useCookie<Intl.Locale | undefined>('class-locale-default', {
+      serializer,
+      default: () => new Intl.Locale('de-DE'),
+    })
+    expect(withDefault.value).toBeInstanceOf(Intl.Locale)
+    expect(withDefault.value?.toString()).toBe('de-DE')
+    expect(document.cookie).toContain('class-locale-default=de-DE')
+
+    withDefault.value = new Intl.Locale('fr-FR')
+    await nextTick()
+    expect(withDefault.value).toBeInstanceOf(Intl.Locale)
+    expect(withDefault.value?.toString()).toBe('fr-FR')
+    expect(document.cookie).toContain('class-locale-default=fr-FR')
+
+    withDefault.value = undefined
+    await vi.waitFor(() => expect(document.cookie).not.toContain('class-locale-default='))
+    expect(encode.mock.calls.every(([value]) => value instanceof Intl.Locale)).toBe(true)
+
+    document.cookie = 'class-date-read=2026-01-02T03%3A04%3A05.000Z'
+    await nextTick()
+    const fromCookie = useCookie('class-date-read', {
+      decode: value => new Date(decodeURIComponent(value!)),
+      encode: value => encodeURIComponent(value.toISOString()),
+    })
+    expect(fromCookie.value).toBeInstanceOf(Date)
+    expect(fromCookie.value?.toISOString()).toBe('2026-01-02T03:04:05.000Z')
+
+    fromCookie.value = new Date('2027-06-07T08:09:10.000Z')
+    await nextTick()
+    expect(fromCookie.value).toBeInstanceOf(Date)
+    expect(document.cookie).toContain('class-date-read=' + encodeURIComponent('2027-06-07T08:09:10.000Z'))
+  })
+
+  it('should update a readonly cookie with decode-only object and class values via CookieStore', async () => {
+    const name = 'readonly-decode-only-cookiestore'
+    document.cookie = `${name}=first`
+    const className = 'readonly-class-cookiestore'
+    document.cookie = `${className}=de-DE`
+    await nextTick()
+
+    const scope = effectScope()
+    const [cookie, locale] = scope.run(() => [
+      useCookie(name, {
+        readonly: true,
+        decode: value => value ? { raw: value } : undefined,
+      }),
+      useCookie(className, {
+        readonly: true,
+        decode: value => value ? new Intl.Locale(value) : undefined,
+      }),
+    ])!
+    onTestFinished(() => scope.stop())
+
+    expect(cookie.value).toEqual({ raw: 'first' })
+    expect(locale.value).toBeInstanceOf(Intl.Locale)
+    expect(locale.value?.toString()).toBe('de-DE')
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name, value: 'second' }], deleted: [] }))
+    expect(cookie.value).toEqual({ raw: 'second' })
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [{ name: className, value: 'fr-FR' }], deleted: [] }))
+    expect(locale.value).toBeInstanceOf(Intl.Locale)
+    expect(locale.value?.toString()).toBe('fr-FR')
+
+    cookieStore.dispatchEvent(new window.CookieChangeEvent('change', { changed: [], deleted: [{ name }, { name: className }] }))
+    expect(cookie.value).toBeUndefined()
+    expect(locale.value).toBeUndefined()
   })
 })
 
@@ -792,11 +877,11 @@ describe('useCookie outside components', () => {
   })
 
   it('should not write a nested change when `watch` is not deep', async () => {
-    const cookie = useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    const cookie = useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     await nextTick()
     cookie.value.count++
 
-    useCookie('outside-component-shallow', { default: () => ({ count: 1 }), watch: 'shallow' })
+    useCookie('outside-component-shallow', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow' })
     expect(cookie.value.count).toBe(2)
     expect(document.cookie).toContain('outside-component-shallow=' + encodeURIComponent(JSON.stringify({ count: 1 })))
   })
@@ -834,6 +919,11 @@ describe('useCookie outside components', () => {
     expect(useCookie('shared-behaviour-cookie', { readonly: true })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { watch: false })).not.toBe(writable)
     expect(useCookie('shared-behaviour-cookie', { maxAge: 60 })).not.toBe(writable)
+    const customA = $cookie.create({ encode: v => `a-${v}`, decode: v => v?.slice(2) })
+    const customB = $cookie.create({ encode: v => `b-${v}`, decode: v => v?.slice(2) })
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(writable)
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).not.toBe(useCookie('shared-behaviour-cookie', { $cookie: customB }))
+    expect(useCookie('shared-behaviour-cookie', { $cookie: customA })).toBe(useCookie('shared-behaviour-cookie', { $cookie: customA }))
   })
 
   it('should not keep options a later call left out', async () => {
@@ -870,11 +960,11 @@ describe('useCookie outside components', () => {
     vi.useFakeTimers()
     onTestFinished(() => vi.useRealTimers())
 
-    const cookie = useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
+    const cookie = useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 60 })
     await nextTick()
     cookie.value.count++
 
-    expect(useCookie('outside-component-pending-options', { default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
+    expect(useCookie('outside-component-pending-options', { serializer: 'json', default: () => ({ count: 1 }), watch: 'shallow', maxAge: 3600 })).toBe(cookie)
 
     cookie.value = { ...cookie.value }
     vi.advanceTimersByTime(120_000)
@@ -920,5 +1010,41 @@ describe('useCookie outside components', () => {
     expect(liveCookieListeners()).toBe(2)
     scope.stop()
     expect(liveCookieListeners()).toBe(0)
+  })
+
+  it('should update a readonly cookie with decode-only object values on sync', async () => {
+    const name = 'outside-component-readonly-decode-only'
+    const decode = (value: string | null | undefined) => value ? { raw: value } : undefined
+    document.cookie = `${name}=first`
+    await nextTick()
+
+    const cookie = useCookie(name, { readonly: true, decode })
+    expect(cookie.value).toEqual({ raw: 'first' })
+
+    await nextTick()
+    document.cookie = `${name}=second`
+    expect(useCookie(name, { readonly: true, decode })).toBe(cookie)
+    expect(cookie.value).toEqual({ raw: 'second' })
+
+    await nextTick()
+    document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 GMT`
+    expect(useCookie(name, { readonly: true, decode })).toBe(cookie)
+    expect(cookie.value).toBeUndefined()
+  })
+
+  it('should apply a changed decoder on sync even when the encoded value matches', async () => {
+    const name = 'outside-component-codec-sync'
+    document.cookie = `${name}=1`
+    await nextTick()
+
+    const first = useCookie(name)
+    expect(first.value).toBe('1')
+
+    const numeric = useCookie(name, {
+      decode: value => Number(value),
+      encode: String,
+    })
+    expect(numeric).toBe(first)
+    expect(numeric.value).toBe(1)
   })
 })

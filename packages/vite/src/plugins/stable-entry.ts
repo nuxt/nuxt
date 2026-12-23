@@ -68,17 +68,21 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
       appliesToClient ||= hashed
       return hashed
     },
-    renderChunk (code, chunk, _options, meta) {
+    renderChunk (code, chunk, outputOptions, meta) {
       const entry = Object.values(meta.chunks).find(chunk => chunk.isEntry && chunk.name === 'entry')?.fileName
       if (!entry || !chunk.imports.includes(entry)) {
         return
       }
 
       const filename = new RegExp(`(?<=['"])[\\./]*${escapeStringRegexp(basename(entry))}`, 'g')
-      const s = rolldownString(code, chunk.fileName)
+      if (!outputOptions?.sourcemap) {
+        const next = code.replaceAll(filename, '#entry')
+        return next === code ? undefined : { code: next, map: null }
+      }
+      const s = rolldownString(code, chunk.fileName, meta)
       s.replaceAll(filename, '#entry')
 
-      return generateTransform(s, chunk.fileName)
+      return s.hasChanged() ? generateTransform(s, chunk.fileName) : undefined
     },
     generateBundle: {
       order: 'pre',

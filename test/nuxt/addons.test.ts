@@ -408,7 +408,7 @@ describe('addon extensions wrapping promise methods', () => {
 
   it('supports promise-method wrappers via createUseFetch', async () => {
     registerEndpoint('/api/addons-then-throw', defineEventHandler(() => {
-      throw new Error('fetch error')
+      return new Response('fetch error', { status: 500 })
     }))
 
     const addon = defineUseFetchAddon({

@@ -10,6 +10,7 @@ const SINGLE_TAGS = new Set(['htmlAttrs', 'bodyAttrs', 'base'])
  * island response, applying unhead's merging, deduplication and `useHeadSafe` rules.
  */
 export function mergeIslandHead (source: Pick<Unhead<any>, 'entries' | 'plugins'>): SerializableHead {
+  if (!source.entries.size) { return {} }
   const head = createHead({ disableDefaults: true, plugins: [SafeInputPlugin] })
   // registered by `useSeoMeta`
   const flatMeta = source.plugins.get('flatMeta')

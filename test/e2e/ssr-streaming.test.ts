@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test'
 import { parse } from 'devalue'
-import { expect, fixtureDir, test } from './test-utils'
+import { isNitropack } from '../matrix'
+import { consoleLogs, expect, fixtureDir, test } from './test-utils'
 
 test.describe.configure({ mode: 'serial' })
 
@@ -88,12 +89,12 @@ test.describe('SSR Streaming', () => {
     expect(html).toContain('window.__unhead__.push(')
   })
 
-  test('async page streams head updates via suspense chunks', async ({ fetch }) => {
+  test('head tags registered after an await in page setup land in the shell <head>', async ({ fetch }) => {
     const html = await fetch('/async-head').then(r => r.text())
 
-    expect(html).toContain('Async Head Title')
-    expect(html).toContain('Async description from suspense')
-    expect(html).toContain('window.__unhead__.push(')
+    const head = html.slice(0, html.indexOf('</head>'))
+    expect(head).toContain('<title>Async Head Title</title>')
+    expect(head).toContain('Async description from suspense')
   })
 
   // late JSON-LD/noscript/bodyClose tags come back as real markup, only
@@ -342,10 +343,190 @@ test.describe('SSR Streaming', () => {
     await expect(page.locator('[data-testid="shell-text"]')).toHaveCount(0)
   })
 
-  // `/late-status` sets `418` after an await, once a streamed shell has committed the status
-  test('a post-await setResponseStatus is dropped when streaming, applied when buffered', async ({ baseURL }) => {
-    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(200)
+  test('a post-await setResponseStatus in page setup is applied when streaming', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status')).status).toBe(418)
     expect((await fetchRaw(baseURL, '/late-status', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  test('a post-await setResponseStatus in a page child is dropped when streaming, applied when buffered', async ({ baseURL }) => {
+    expect((await fetchRaw(baseURL, '/late-status-child')).status).toBe(200)
+    expect((await fetchRaw(baseURL, '/late-status-child', { headers: { 'user-agent': 'Googlebot/2.1' } })).status).toBe(418)
+  })
+
+  test('a fatal error after an await in page setup renders the error page with its status', async ({ baseURL }) => {
+    const res = await fetchRaw(baseURL, '/item/missing')
+    const html = await res.text()
+
+    expect(res.status).toBe(404)
+    expect(html).toContain('Item not found')
+    expect(html).not.toContain('window.__unhead__={_q:[]')
+  })
+
+  test('an async page streams the children it renders after its setup', async ({ baseURL }) => {
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/item/known?gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Item known')
+      expect(html, 'the page must stream while its child is held').toContain('Item known')
+      expect(html).not.toContain('slow item child')
+
+      await release()
+      await readUntil('slow item child (resolved after 300ms)')
+      expect(html).toContain('slow item child (resolved after 300ms)')
+    } finally {
+      await release()
+    }
+  })
+
+  test('nested pages decide the status of a streamed response', async ({ baseURL }) => {
+    const missing = await fetchRaw(baseURL, '/nested-item/missing')
+    expect(missing.status).toBe(404)
+    expect(await missing.text()).toContain('Nested item not found')
+
+    const known = await fetchRaw(baseURL, '/nested-item/known')
+    expect(known.status).toBe(200)
+    const html = await known.text()
+    expect(html).toContain('nested parent')
+    expect(html).toContain('Nested item known')
+  })
+
+  for (const wrap of ['component', 'transition', 'keepalive', 'element']) {
+    test(`a page rendered in a custom <NuxtPage> slot decides the status (${wrap} wrapper)`, async ({ baseURL }) => {
+      const missing = await fetchRaw(baseURL, `/slotted/missing?wrap=${wrap}`)
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Slotted item not found')
+
+      const known = await fetchRaw(baseURL, `/slotted/known?wrap=${wrap}`)
+      expect(known.status).toBe(200)
+      expect(await known.text()).toContain('Slotted item known')
+    })
+
+    test(`a page rendered in a custom <NuxtPage> slot hydrates (${wrap} wrapper)`, async ({ page, goto }) => {
+      const errors = collectErrors(page)
+      await goto(`/slotted/known?wrap=${wrap}`)
+
+      await expect(page.locator('h1').first()).toHaveText('Slotted item known')
+      expect(errors).toEqual([])
+      expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+    })
+  }
+
+  for (const options of [
+    { page: 'named', name: 'NamedTypePage', inheritAttrs: 'false' },
+    { page: 'unnamed', name: '', inheritAttrs: '' },
+  ]) {
+    test(`a custom <NuxtPage> slot reads the options of the ${options.page} page component`, async ({ baseURL, page, goto }) => {
+      const html = await fetchRaw(baseURL, `/type-name/${options.page}`).then(r => r.text())
+      const text = (testId: string) => html.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`))?.[1]?.trim()
+      expect(html).toContain(`${options.page} type page`)
+      expect(text('type-name')).toBe(options.name)
+      // the route name (`type-name-named`) or the file name (`named`), depending on the build
+      expect(text('type-__name')).toMatch(new RegExp(`(?:^|-)${options.page}$`))
+      expect(text('type-inherit-attrs')).toBe(options.inheritAttrs)
+      expect(html).toContain(options.inheritAttrs ? 'data-attr="from-slot"' : 'data-fallthrough="from-slot"')
+
+      const errors = collectErrors(page)
+      await goto(`/type-name/${options.page}`)
+      await expect(page.getByTestId('type-name')).toHaveText(options.name)
+      await expect(page.getByTestId('type-__name')).toHaveText(text('type-__name')!)
+      await expect(page.getByTestId('type-inherit-attrs')).toHaveText(options.inheritAttrs)
+      expect(errors).toEqual([])
+      expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+    })
+  }
+
+  test('a custom <NuxtPage> slot reads the page props and passes slot content to the page', async ({ baseURL, page, goto }) => {
+    const html = await fetchRaw(baseURL, '/type-name/props/abc').then(r => r.text())
+    expect(html).toContain('props type page abc')
+    expect(html).toMatch(/data-testid="type-props-id"[^>]*>\s*abc\s*</)
+    expect(html).toContain('content from the slot')
+
+    const errors = collectErrors(page)
+    await goto('/type-name/props/abc')
+    await expect(page.getByTestId('type-props-id')).toHaveText('abc')
+    await expect(page.locator('section')).toContainText('content from the slot')
+    expect(errors).toEqual([])
+    expect(consoleLogs(page).filter(log => log.text.includes('Hydration'))).toEqual([])
+  })
+
+  test('the shell does not wait for a slow sibling of the page in a custom <NuxtPage> slot', async ({ baseURL }) => {
+    const id = String(Math.random())
+    const release = () => fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    try {
+      const res = await fetchRaw(baseURL, `/slotted/known?wrap=element&gate=${id}`, { signal: AbortSignal.timeout(5000) })
+      expect(res.status).toBe(200)
+
+      const reader = res.body!.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      const readUntil = async (marker: string) => {
+        while (!html.includes(marker)) {
+          const { done, value } = await reader.read()
+          if (done) { return }
+          html += decoder.decode(value, { stream: true })
+        }
+      }
+
+      await readUntil('Slotted item known')
+      expect(html, 'the page must stream while its sibling is held').toContain('Slotted item known')
+      expect(html).not.toContain('gated sibling')
+
+      await release()
+      await readUntil('gated sibling')
+      expect(html).toContain('gated sibling')
+    } finally {
+      await release()
+    }
+  })
+
+  // repeated, as a layout renders differently once its async component has loaded
+  test('a layout that awaits holds the status for itself and its page', async ({ baseURL }) => {
+    for (let i = 0; i < 2; i++) {
+      const missing = await fetchRaw(baseURL, '/layout-item/missing')
+      expect(missing.status).toBe(404)
+      expect(await missing.text()).toContain('Layout item not found')
+
+      const refused = await fetchRaw(baseURL, '/layout-item/known?fail')
+      expect(refused.status).toBe(403)
+      expect(await refused.text()).toContain('Layout refused')
+
+      const known = await fetchRaw(baseURL, '/layout-item/known')
+      expect(known.status).toBe(200)
+      const html = await known.text()
+      expect(html).toContain('slow layout')
+      expect(html).toContain('Layout item known')
+    }
+  })
+
+  test('a request aborted while the status is held stops waiting for the page', async ({ baseURL }) => {
+    test.skip(isNitropack, 'nitropack v2 middleware cannot observe the render it wraps')
+    const id = String(Math.random())
+    const state = () => fetchRaw(baseURL, `/api/release-gate?id=${id}`).then(r => r.json() as Promise<{ waiting: boolean, status: number | null }>)
+
+    const controller = new AbortController()
+    const request = fetchRaw(baseURL, `/abort-wait?id=${id}`, { signal: controller.signal }).catch(() => {})
+    await expect.poll(async () => (await state()).waiting).toBe(true)
+
+    controller.abort()
+    await request
+    await expect.poll(async () => (await state()).status, { timeout: 5000 }).toBe(499)
+
+    await fetchRaw(baseURL, `/api/release-gate?id=${id}&release`)
+    expect((await fetchRaw(baseURL, '/')).status).toBe(200)
   })
 
   // the `/nonce` fixture plugin stamps `test-csp-nonce` on the head scripts
@@ -437,21 +618,14 @@ test.describe('SSR Streaming', () => {
     expect(buffered).toMatch(/<\/html><!--render:document-->$/)
   })
 
-  // island teleports cannot be stitched into streamed body markup, so they are emitted as
-  // `<template>`s at the end of the document and relocated by an inline script before hydration
-  test('island page streams, with slot content as a relocation template', async ({ fetch }) => {
+  test('island page streams, with slot content in place', async ({ fetch }) => {
     const res = await fetch('/islands')
     const html = await res.text()
 
     expect(res.headers.get('transfer-encoding')).toBe('chunked')
     expect(html).toContain(BOOTSTRAP)
-    expect(html).toMatch(/data-island-uid="[^"]*"> Island says: hello from server/)
-
-    expect(html).toMatch(/<template data-island-uid="[^"]*" data-island-slot="default">/)
-    expect(html).toContain('slotted from page')
-    expect(html).toContain('template[data-island-uid]')
-    expect(html).toContain('island before slot')
-    expect(html).toContain('island after slot')
+    expect(html).toContain('Island says: hello from server')
+    expect(html).toMatch(/island before slot[\s\S]*slotted from page[\s\S]*island after slot/)
   })
 
   test('island page hydrates with slot content in place and no errors', async ({ page, goto }) => {
@@ -465,17 +639,13 @@ test.describe('SSR Streaming', () => {
     const slotIsland = page.locator('[data-testid="slot-island"]').first()
     await expect(slotIsland).toContainText('island before slot')
     await expect(slotIsland.locator('[data-testid="slot-content"]')).toHaveText('slotted from page')
-    await expect(page.locator('template[data-island-uid]')).toHaveCount(0)
 
     expect(errors).toEqual([])
   })
 
-  // a `nuxt-client` component inside a server component is teleported via the `uid;client` marker
-  test('selective-client island hydrates and stays interactive', async ({ fetch, page, goto, builder }) => {
-    test.skip(builder !== 'vite', 'selective-client islands ship a per-component client chunk only on the vite builder')
+  test('`v-load-client` component in an island hydrates and stays interactive', async ({ fetch, page, goto }) => {
     const html = await fetch('/islands').then(r => r.text())
 
-    expect(html).toMatch(/<template data-island-uid="[^"]*" data-island-component="[^"]*">/)
     expect(html).toContain('server-rendered island shell')
     expect(html).toContain('count: 0')
 

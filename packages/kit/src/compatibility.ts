@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { satisfies } from 'verkit'
+import { compareMain, satisfies, truncate, tryParseRange } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
 import type { Nuxt, NuxtCompatibility, NuxtCompatibilityIssues } from '@nuxt/schema'
 import { directoryToURL } from './internal/esm.ts'
@@ -10,6 +10,23 @@ import { kitDiagnostics } from './diagnostics/kit-api.ts'
 const SEMANTIC_VERSION_RE = /-\d+[.-][0-9a-f]+/
 export function normalizeSemanticVersion (version: string): string {
   return version.replace(SEMANTIC_VERSION_RE, '') // Remove edge prefix
+}
+
+/**
+ * Check a version against a constraint, counting a prerelease as the release it leads up to
+ * unless the constraint names a prerelease of that same release.
+ */
+export function satisfiesConstraint (version: string, constraint: string): boolean {
+  const current = normalizeSemanticVersion(version)
+  const release = truncate(current, 'patch')
+  const range = tryParseRange(constraint, { includePrerelease: true })
+  if (!release || !range) {
+    return false
+  }
+  return range.sets.some((set) => {
+    const namesPrerelease = set.some(({ version: bound }) => bound?.prerelease?.length && compareMain(bound, release) === 0)
+    return satisfies(namesPrerelease ? current : release, { ...range, sets: [set] })
+  })
 }
 
 const builderMap: Record<string, string> = {
@@ -27,7 +44,7 @@ export async function checkNuxtCompatibility (constraints: NuxtCompatibility, nu
 
   if (constraints.nuxt) {
     const nuxtVersion = getNuxtVersion(nuxt)
-    if (!satisfies(normalizeSemanticVersion(nuxtVersion), constraints.nuxt, { includePrerelease: true })) {
+    if (!satisfiesConstraint(nuxtVersion, constraints.nuxt)) {
       issues.push({
         name: 'nuxt',
         message: `Nuxt version \`${constraints.nuxt}\` is required but currently using \`${nuxtVersion}\``,
@@ -48,7 +65,7 @@ export async function checkNuxtCompatibility (constraints: NuxtCompatibility, nu
         for (const parent of [nuxt.options.rootDir, nuxt.options.workspaceDir, import.meta.url]) {
           const builderVersion = await readPackageJSON(nuxt.options.builder, { parent }).then(r => r.version).catch(() => undefined)
           if (builderVersion) {
-            if (!satisfies(normalizeSemanticVersion(builderVersion), constraint, { includePrerelease: true })) {
+            if (!satisfiesConstraint(builderVersion, constraint)) {
               issues.push({
                 name: 'builder',
                 message: `Not compatible with \`${builderVersion}\` of \`${currentBuilder}\`. This module requires \`${constraint}\`.`,
@@ -63,7 +80,7 @@ export async function checkNuxtCompatibility (constraints: NuxtCompatibility, nu
 
   if (constraints.nitro) {
     const nitroVersion = getNitroFullVersion(nuxt)
-    if (nitroVersion && !satisfies(normalizeSemanticVersion(nitroVersion), constraints.nitro, { includePrerelease: true })) {
+    if (nitroVersion && !satisfiesConstraint(nitroVersion, constraints.nitro)) {
       issues.push({
         name: 'nitro',
         message: `Nitro version \`${constraints.nitro}\` is required but currently using \`${nitroVersion}\``,
