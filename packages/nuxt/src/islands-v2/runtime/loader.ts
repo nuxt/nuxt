@@ -83,12 +83,18 @@ export default /* @__PURE__ */ defineComponent({
       activeKey = key
       Loaded.value = component
     }
-    const loaded = load(props.data[1], props.data[2] ?? 'default')
+    let loading = load(props.data[1], props.data[2] ?? 'default')
+    // A newer response can request another chunk before the first one has loaded.
+    const latestLoad = async (): Promise<void> => {
+      const current = loading
+      await current
+      if (current !== loading) { return latestLoad() }
+    }
     watch([() => props.data, () => props.remote], ([next]) => {
       const key = importKey(next)
       if (key !== requestedKey) {
         requestedKey = key
-        load(next[1], next[2] ?? 'default')
+        loading = load(next[1], next[2] ?? 'default')
       } else if (key === activeKey) {
         activeData.value = next
         activeSlotCalls.value = props.slotCalls
@@ -154,7 +160,7 @@ export default /* @__PURE__ */ defineComponent({
     }
     // Replacing the hydrated fallback mounts the component.
     // Otherwise setup suspends and hydrates it.
-    return props.fallback ? render : loaded.then(() => render)
+    return props.fallback ? render : latestLoad().then(() => render)
   },
 })
 

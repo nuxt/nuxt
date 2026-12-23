@@ -1,11 +1,13 @@
 import {
   Fragment,
+  type PropType,
   type Slots,
   Static,
   Suspense,
   Teleport,
   type VNode,
   cloneVNode,
+  computed,
   createCommentVNode,
   createElementVNode,
   createStaticVNode,
@@ -457,6 +459,21 @@ const StaticNode = /* @__PURE__ */ defineComponent({
   },
 })
 
+// The server HTML of a component region, shown until the component's chunk has loaded.
+const PendingComponent = /* @__PURE__ */ defineComponent({
+  name: 'NuxtIslandPendingComponent',
+  props: {
+    ssrFallback: {
+      type: Function as PropType<() => VNode | undefined>,
+      required: true,
+    },
+  },
+  setup (props) {
+    const vnode = computed(() => props.ssrFallback())
+    return () => vnode.value
+  },
+})
+
 // A loop, not `push(...items)`: a fallback can hold more nodes than a call takes arguments.
 function pushAll (target: VNode[], items: VNode[]): void {
   for (const item of items) { target.push(item) }
@@ -491,6 +508,8 @@ function handleMarkerComment (
         createCommentVNode(comment.data),
         h(Suspense, null, {
           default: () => h(loader, { data: marker.tuple, slotCalls, nonce, nonces, islandSlots: slots, remote, fallback, ssrFallback, placeholders, namespace: parentNs }),
+          // Hydration keeps the server DOM in place while the chunk loads.
+          ...ssrFallback && !context.adopt ? { fallback: () => h(PendingComponent, { ssrFallback }) } : {},
         }),
         createCommentVNode(marker.markers.componentEnd),
       ],

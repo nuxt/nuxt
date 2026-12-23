@@ -98,6 +98,58 @@ describe('islands v2 loader fallback and slot cache', () => {
     app.unmount()
   })
 
+  it('shows the server HTML on client mount until the chunk loads', async () => {
+    let resolveChunk!: (component: Component) => void
+    importFn.mockReturnValue(new Promise((resolve) => { resolveChunk = resolve }))
+    const text = ref('first')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const warnings: string[] = []
+    const app = createApp({
+      render: () => h('main', [htmlToVNode(islandHtml('/components/Slow.vue', `<span class="ssr-text">${text.value}</span>`), { nonce: NONCE })]),
+    })
+    app.config.warnHandler = msg => warnings.push(msg)
+    app.mount(container)
+    expect(container.querySelector('.ssr-text')?.textContent).toBe('first')
+
+    text.value = 'second'
+    await flush()
+    expect(container.querySelector('.ssr-text')?.textContent).toBe('second')
+
+    resolveChunk(defineComponent({ render: () => h('span', { class: 'loaded' }, 'loaded') }))
+    await flush()
+    expect(container.querySelector('.ssr-text')).toBeNull()
+    expect(container.querySelectorAll('.loaded')).toHaveLength(1)
+    expect(warnings).toEqual([])
+    app.unmount()
+  })
+
+  it('shows the server HTML until the chunk of a newer response loads', async () => {
+    const resolvers: Record<string, (component: Component) => void> = {}
+    importFn.mockImplementation((chunk: string) => new Promise((resolve) => { resolvers[chunk] = resolve }))
+    const name = ref('A')
+    const container = document.createElement('div')
+    document.body.append(container)
+    const app = createApp({
+      render: () => h('main', [htmlToVNode(islandHtml(`/components/${name.value}.vue`, `<span class="ssr-text">${name.value}</span>`), { nonce: NONCE })]),
+    })
+    app.mount(container)
+    name.value = 'B'
+    await flush()
+
+    const component = (text: string) => defineComponent({ render: () => h('span', { class: 'loaded' }, text) })
+    resolvers['/components/A.vue']!(component('A'))
+    await flush()
+    expect(container.querySelector('.ssr-text')?.textContent).toBe('B')
+    expect(container.querySelector('.loaded')).toBeNull()
+
+    resolvers['/components/B.vue']!(component('B'))
+    await flush()
+    expect(container.querySelector('.ssr-text')).toBeNull()
+    expect(container.querySelector('.loaded')?.textContent).toBe('B')
+    app.unmount()
+  })
+
   it('shows the server HTML of a newer response for the same chunk while the chunk fails to load', async () => {
     importFn.mockRejectedValue(new Error('chunk 404'))
     const text = ref('first')
