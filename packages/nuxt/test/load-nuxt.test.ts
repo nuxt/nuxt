@@ -172,7 +172,7 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, unhead: { legacy: true } as NuxtConfig['unhead'], experimental: { viteEnvironmentApi: true, clientNodePlaceholder: false, asyncCallHook: true, alwaysRunFetchOnKeyChange: true, pendingWhenIdle: true, clientFallback: true, headNext: false, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, parseErrorData: false, serverAppConfig: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, unhead: { legacy: true } as NuxtConfig['unhead'], experimental: { viteEnvironmentApi: true, clientNodePlaceholder: false, asyncCallHook: true, alwaysRunFetchOnKeyChange: true, pendingWhenIdle: true, clientFallback: true, headNext: false, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, parseErrorData: false, serverAppConfig: false, typedPages: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
     expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`, `unhead.legacy`' })
@@ -376,15 +376,15 @@ describe('loadNuxt', () => {
     await nuxt.close()
   })
 
-  it('allows modules to enable `experimental.asyncContext`', async () => {
+  it.each([true, false])('allows modules to set `features.asyncContext` to %s', async (asyncContext) => {
     const nuxt = await loadNuxt({
       cwd: repoRoot,
       ready: true,
       overrides: {
-        experimental: { asyncContext: false },
+        features: { asyncContext: !asyncContext },
         modules: [
           (_options, nuxt) => {
-            nuxt.options.experimental.asyncContext = true
+            nuxt.options.features.asyncContext = asyncContext
           },
         ],
       },
@@ -394,8 +394,12 @@ describe('loadNuxt', () => {
     await nuxt.callHook('vite:extend', { config } as any)
     const pluginNames = config.plugins.flat().map(p => p?.name)
 
-    expect(pluginNames).toContain('nuxt:vue-async-context')
-    expect((nuxt as any)._nitro?.options.experimental?.asyncContext).toBe(true)
+    if (asyncContext) {
+      expect(pluginNames).toContain('nuxt:vue-async-context')
+    } else {
+      expect(pluginNames).not.toContain('nuxt:vue-async-context')
+    }
+    expect((nuxt as any)._nitro?.options.experimental?.asyncContext).toBe(asyncContext)
 
     await nuxt.close()
   })
