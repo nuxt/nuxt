@@ -6,6 +6,7 @@ import { type } from 'arktype'
 import type { StandardSchemaWithJSONSchema } from '@nuxt/schema'
 import type { RuntimeConfigSchemaEntry } from '@nuxt/schema/internal'
 
+import { withDiagnostics } from '../../../test/capture-console.ts'
 import { configDiagnostics } from '../src/diagnostics/config.ts'
 import {
   compileRuntimeConfigSchema,
@@ -146,14 +147,18 @@ describe('compileRuntimeConfigSchema', () => {
   })
 
   it('should reject a schema that cannot be converted to JSON Schema', () => {
-    expect(() => compileRuntimeConfigSchema(z.string().transform(value => value.length), ['length'])).toThrow('`runtimeConfig.length` cannot be converted to JSON Schema: Transforms cannot be represented in JSON Schema')
-    const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as StandardSchemaWithJSONSchema
-    expect(() => compileRuntimeConfigSchema(standardOnly, ['plain'])).toThrow('it does not implement Standard JSON Schema')
+    withDiagnostics(() => {
+      expect(() => compileRuntimeConfigSchema(z.string().transform(value => value.length), ['length'])).toThrow('`runtimeConfig.length` cannot be converted to JSON Schema: Transforms cannot be represented in JSON Schema')
+      const standardOnly = { '~standard': { version: 1, vendor: 'x', validate: (value: unknown) => ({ value }) } } as unknown as StandardSchemaWithJSONSchema
+      expect(() => compileRuntimeConfigSchema(standardOnly, ['plain'])).toThrow('it does not implement Standard JSON Schema')
+    }, ['NUXT_B5031', 'NUXT_B5031'])
   })
 
   it('should reject a schema that validates asynchronously', () => {
     const schema = z.string().default('a').refine(() => Promise.resolve(true))
-    expect(() => compileRuntimeConfigSchema(schema, ['token'])).toThrow('`runtimeConfig.token` cannot be converted to JSON Schema: it validates asynchronously')
+    withDiagnostics(() => {
+      expect(() => compileRuntimeConfigSchema(schema, ['token'])).toThrow('`runtimeConfig.token` cannot be converted to JSON Schema: it validates asynchronously')
+    }, 'NUXT_B5031')
   })
 })
 
@@ -172,7 +177,9 @@ describe('extractRuntimeConfigSchemas', () => {
   })
 
   it('should reject a schema for the whole runtime config that is not a single object', () => {
-    expect(() => extractRuntimeConfigSchemas(z.union([z.object({ token: z.string() }), z.object({ mode: z.literal('a') })]))).toThrow('must describe a single object')
+    withDiagnostics(() => {
+      expect(() => extractRuntimeConfigSchemas(z.union([z.object({ token: z.string() }), z.object({ mode: z.literal('a') })]))).toThrow('must describe a single object')
+    }, 'NUXT_B5031')
   })
 
   it('should use a value merged over a schema as its default', () => {
@@ -335,6 +342,20 @@ describe('getRuntimeConfigSchema', () => {
     ])).toEqual({
       p: { db: { p: { host: 's', port: 'n', ssl: 'b' }, r: ['host', 'port', 'ssl'], d: { port: 5432, ssl: true } } },
     })
+  })
+
+  it('should infer a `null` value as a nullable string', () => {
+    const runtimeConfig = { token: null, public: { list: [null] } }
+    const schema = getRuntimeConfigSchema(runtimeConfig)
+    expect(schema).toEqual({ p: { token: { o: ['z', 's'] }, public: { p: { list: { a: { o: ['z', 's'] } } } } } })
+    expect(runtimeConfigSchemaToType(schema, runtimeConfig)).toMatchInlineSnapshot(`
+      "{
+        token: null | string,
+        public: {
+          list: Array<null | string>,
+        },
+      }"
+    `)
   })
 
   it('should only describe declared schemas without inference', () => {

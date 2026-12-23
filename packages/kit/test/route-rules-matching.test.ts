@@ -37,4 +37,19 @@ describe('default route rules matching', () => {
     expect(matching.resolveRouteRules(router, '/Foo/bar', true)).toEqual({ a: 1, b: 2 })
     expect(matching.resolveRouteRules(router, '/Foo/bar', false)).toEqual({})
   })
+
+  it('keeps `appMiddleware` that the rules of any reading of a path enable', () => {
+    const router = matching.createRouter([
+      { route: '/en/:page', method: '', data: { appMiddleware: { auth: false } } },
+      { route: '/:locale/admin/**', method: '', data: { appMiddleware: { auth: true } } },
+      { route: '/admin/**', method: '', data: { appMiddleware: { auth: true } } },
+      { route: '/admin/login', method: '', data: { appMiddleware: { auth: false } } },
+    ], true)
+    for (const path of ['/en/admin%2Fusers', '/en/admin/users', '/admin/users']) {
+      expect(matching.resolveRouteRules(router, path, true).appMiddleware, path).toEqual({ auth: true })
+    }
+    for (const path of ['/en/admin', '/admin/login', '/admin%2Flogin']) {
+      expect(matching.resolveRouteRules(router, path, true).appMiddleware, path).toEqual({ auth: false })
+    }
+  })
 })

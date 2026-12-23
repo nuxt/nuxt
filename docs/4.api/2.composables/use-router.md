@@ -41,15 +41,13 @@ Read `vue-router` documentation about the `Router` interface.
 ```ts [Example]
 const router = useRouter()
 
-router.addRoute({ name: 'home', path: '/home', component: Home })
-router.removeRoute('home')
 router.getRoutes()
-router.hasRoute('home')
-router.resolve({ name: 'home' })
+router.hasRoute('index')
+router.resolve({ name: 'index' })
 ```
 
 ::note
-`router.addRoute()` adds route details into an array of routes and it is useful while building [Nuxt plugins](/docs/directory-structure/app/plugins) while `router.push()` on the other hand, triggers a new navigation immediately and it is useful in pages, Vue components and composable.
+The route table is fixed when the app is built, so `addRoute()` and `removeRoute()` throw. Add routes with the [`pages:extend`](/docs/api/advanced/hooks#nuxt-hooks-build-time) hook instead, or disable [`experimental.staticRoutes`](/docs/guide/going-further/experimental-features#staticroutes) to change the route table at runtime.
 ::
 
 ## Based on History API

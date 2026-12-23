@@ -5,9 +5,9 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { bundlerDiagnostics } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, kServerApi } from '@nuxt/kit/internal'
 import type { DevCssModuleNode } from '@nuxt/kit/internal'
-import type { Nuxt } from '@nuxt/schema'
+import type { DevServerHandler, Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
 import { setupDevServer } from '../src/dev.ts'
@@ -18,7 +18,7 @@ type Handle = (req: IncomingMessage, res: ServerResponse, next: (error?: unknown
 
 const spyOnFailure = () => vi.spyOn(bundlerDiagnostics, 'NUXT_B7036').mockImplementation(() => undefined as never)
 
-async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode> }) {
+async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErrorLogged?: (error: unknown) => boolean, handle?: Handle, runnable?: boolean, rootDir?: string, baseURL?: string, ssrModules?: Map<string, DevCssModuleNode>, devServerHandlers?: DevServerHandler[] }) {
   let devMiddleware: Handle | undefined
   const viteServer = {
     middlewares: {
@@ -39,12 +39,13 @@ async function serve (options: { ssrLoadModule?: () => Promise<unknown>, hasErro
       _layers: options.rootDir ? [{ config: { rootDir: options.rootDir } }] : [],
       app: { baseURL: options.baseURL ?? '/' },
       devServer: { errorChannel: '/__nuxt_dev__/error' },
+      devServerHandlers: options.devServerHandlers ?? [],
       vite: { plugins: [] },
     },
     hook: (name: string, fn: (server: unknown) => void) => name === 'vite:serverCreated' && fn(viteServer),
   } as unknown as Nuxt
   setupDevServer(nuxt, '/app/index.html', '/app/.nuxt/vite-server/server-entry.mjs')
-  if (options.rootDir) {
+  if (options.rootDir || options.devServerHandlers?.length) {
     const plugin = (nuxt.options.vite.plugins as Plugin[]).find(plugin => plugin.name === 'nuxt:vite-server:dev')!
     ;(plugin.configureServer as { handler: (server: unknown) => () => void }).handler({ ...viteServer, environments: {} })()
   }
@@ -149,6 +150,30 @@ describe('the dev server', () => {
     } finally {
       await server.close()
       await rm(rootDir, { recursive: true, force: true })
+    }
+  })
+
+  it('serves portable dev server handlers with peer IP and falls through on non-matching paths', async () => {
+    const devHandler = Object.defineProperty({
+      route: '/.well-known/appspecific/com.chrome.devtools.json',
+      method: 'GET' as const,
+      handler: (event: { req: Request & { ip?: string } }) => ({ ip: event.req.ip }),
+    }, kServerApi, { value: 'nuxt' })
+    const server = await serve({
+      devServerHandlers: [devHandler],
+      ssrLoadModule: () => Promise.resolve({ fetch: () => new Response('rendered') }),
+    })
+
+    try {
+      const res = await server.fetch('/.well-known/appspecific/com.chrome.devtools.json')
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ ip: '127.0.0.1' })
+
+      const page = await server.fetch('/about')
+      expect(page.status).toBe(200)
+      expect(await page.text()).toBe('rendered')
+    } finally {
+      await server.close()
     }
   })
 })

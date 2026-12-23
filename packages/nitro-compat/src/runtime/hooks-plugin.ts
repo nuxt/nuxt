@@ -1,6 +1,7 @@
 import { definePlugin } from 'nitro'
 
 import { nitroCompatServerDiagnostics } from './diagnostics.ts'
+import { hasUpstreamResponse } from './ended-response.ts'
 import { LEGACY_RESPONSE_HOOKS, hasLegacyHookListener, markLegacyHookBridge, observeLegacyHooks } from './hook-registry.ts'
 import { isStreamedResponse } from './render-response.ts'
 
@@ -47,9 +48,9 @@ export default definePlugin((nitroApp) => {
 
     // a streamed response is already being written, so its body cannot be read back: a
     // clone tees the source, and reading one branch to its end holds the response until
-    // the source ends. The renderer marks the responses it streams; any other body is read
-    // only as far as it is already in hand
-    let streamed = isStreamedResponse(response)
+    // the source ends. The renderer marks the responses it streams, and the v1 proxy helpers
+    // mark the requests they relay
+    let streamed = isStreamedResponse(response) || hasUpstreamResponse(event)
     let body: unknown
     if (!streamed) {
       const text = await readBodyInHand(response)
@@ -84,37 +85,75 @@ export default definePlugin((nitroApp) => {
 })
 
 const LIVE = Symbol('live')
-const READ_BUDGET_MS = 50
+
+/** A body larger than this is left to stream rather than buffered for a hook. */
+const MAX_BUFFERED_BYTES = 1024 * 1024
+
+/** How long a body of declared length may deliver nothing before it is left to stream. */
+const MAX_STALL_MS = 5000
+
+/** How long a body of declared length may be held in total, however steadily it arrives. */
+const MAX_HOLD_MS = 60_000
+
+/** Reads of one body before it is left to stream, as chunks that are always ready never yield. */
+const MAX_READS = 1024
 
 /**
- * The text of a response body, read from a clone if the whole body arrives within the
- * current turn and the read budget. A body of declared length, such as a blob or a file, has
- * the whole read budget to arrive. A body still being produced is left to stream: the
- * clone is cancelled, which leaves the response itself untouched.
+ * The text of a response body, read from a clone. A body of declared length, such as a blob
+ * or a file, is read to its end however slowly it arrives, so long as it keeps arriving. A
+ * body without one, which may be produced for as long as the client stays connected, is read
+ * only as far as it is already in hand. Either read stops at `MAX_BUFFERED_BYTES` or
+ * `MAX_READS`, and a body of declared length is given up on after `MAX_HOLD_MS`. A body left to stream is
+ * cancelled from the clone, which leaves the response itself untouched.
  */
 async function readBodyInHand (response: Response): Promise<string | undefined | typeof LIVE> {
+  if (!response.body) {
+    return ''
+  }
+  const length = response.headers.get('content-length')
+  const declaredLength = length === null ? Number.NaN : Number(length)
+  if (declaredLength > MAX_BUFFERED_BYTES) {
+    return LIVE
+  }
+  const hasLength = Number.isFinite(declaredLength)
+  const deadline = Date.now() + MAX_HOLD_MS
+
   let timer: ReturnType<typeof setTimeout> | undefined
-  const wait = response.headers.has('content-length') ? READ_BUDGET_MS : 0
-  const turn = new Promise<typeof LIVE>((resolve) => { timer = setTimeout(resolve, wait, LIVE) })
+  let expire!: (value: typeof LIVE) => void
+  const stalled = new Promise<typeof LIVE>((resolve) => { expire = resolve })
+  const wait = (ms: number) => {
+    clearTimeout(timer)
+    timer = setTimeout(expire, ms, LIVE)
+  }
+  wait(hasLength ? MAX_STALL_MS : 0)
+
   try {
-    const reader = response.clone().body?.getReader()
-    if (!reader) {
-      return ''
+    const reader = response.clone().body!.getReader()
+    const stop = (): typeof LIVE => {
+      reader.cancel().catch(() => {})
+      return LIVE
     }
     const decoder = new TextDecoder()
-    const deadline = Date.now() + READ_BUDGET_MS
     let text = ''
+    let bytes = 0
+    let reads = 0
     while (true) {
-      const result = await Promise.race([reader.read(), turn])
-      if (result !== LIVE && result.done) {
+      const result = await Promise.race([reader.read(), stalled])
+      if (result === LIVE) {
+        return stop()
+      }
+      if (result.done) {
         return text + decoder.decode()
       }
-      // chunks that are always ready resolve as microtasks, which the timer cannot interrupt
-      if (result === LIVE || Date.now() > deadline) {
-        reader.cancel().catch(() => {})
-        return LIVE
+      bytes += result.value.byteLength
+      const remaining = deadline - Date.now()
+      if (++reads > MAX_READS || bytes > MAX_BUFFERED_BYTES || remaining <= 0) {
+        return stop()
       }
       text += decoder.decode(result.value, { stream: true })
+      if (hasLength) {
+        wait(Math.min(MAX_STALL_MS, remaining))
+      }
     }
   } catch {
     return undefined

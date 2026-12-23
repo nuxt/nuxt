@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createError } from 'nuxt/server'
 import { rethrowWithResponseHeaders } from 'nuxt/internal/renderer/app'
 import { SSR_ERROR_PARAM, decodeSSRError } from 'nuxt/internal/renderer/error'
 
-import { createFetchHandler } from '../src/runtime/renderer.ts'
-import type { NuxtRenderer } from '../src/runtime/renderer.ts'
+import { createFetchHandler, createRendererOptions } from '../src/runtime/renderer.ts'
+import type { MatchRouteRules, NuxtRenderer } from '../src/runtime/renderer.ts'
+
+vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
+  ...await importOriginal<typeof import('nuxt/internal/renderer-config')>(),
+  NUXT_CSP: true,
+}))
 
 function rendererFailingWith (error: unknown, cookies: string[], pageCookies: string[] = []): NuxtRenderer {
   return {
@@ -72,6 +77,55 @@ describe('error response headers', () => {
   })
 })
 
+describe('error page CSP', () => {
+  function rendererWithCsp (sent: string, writtenByNuxt: boolean): NuxtRenderer {
+    return {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          return Promise.resolve(new Response('<div id="__nuxt">error</div>', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
+        }
+        event.res.headers.set('content-security-policy', sent)
+        if (writtenByNuxt) {
+          (event.context as { nuxt?: Record<string, unknown> }).nuxt = { '~cspHeaderWritten': { 'content-security-policy': sent } }
+        }
+        return Promise.reject(new Error('boom')).catch(error => rethrowWithResponseHeaders(event, error))
+      },
+    }
+  }
+
+  it('keeps a CSP header the app set, and replaces one Nuxt wrote for the failed render', async () => {
+    const csp = async (renderer: NuxtRenderer) => (await createFetchHandler(renderer, () => ({}))(new Request('http://localhost/account'))).headers.get('content-security-policy')
+
+    expect(await csp(rendererWithCsp('frame-ancestors \'none\'', false))).toBe('frame-ancestors \'none\'')
+    expect(await csp(rendererWithCsp('script-src \'nonce-FAILED\'', true))).toBe('script-src \'nonce-PAGE\'')
+  })
+})
+
+describe('error page CSP rules', () => {
+  it('renders the error page with the CSP rules of the failed request', async () => {
+    const rules: Record<string, Record<string, unknown>> = {
+      '/admin': { 'noScripts': true, '~cspRules': { 1: 4 }, '~cspReadings': [{ 1: 4 }, {}] },
+      '/__nuxt_error': { 'streaming': false, '~cspRules': { 0: 1 } },
+    }
+    const matchRouteRules = ((path: string) => rules[path] ?? {}) as MatchRouteRules
+    const options = createRendererOptions((() => ({})) as never, matchRouteRules)
+    const rendered = async (path: string) => {
+      let used: unknown
+      await createFetchHandler({
+        fetch: (event) => {
+          if (event.url.pathname !== '/__nuxt_error') { return Promise.reject(createError({ status: 403 })) }
+          used = options.getRouteRules(event as never)
+          return Promise.resolve(new Response('error'))
+        },
+      }, matchRouteRules)(new Request(`http://localhost${path}`))
+      return used
+    }
+
+    expect(await rendered('/admin')).toEqual({ 'ssr': true, 'streaming': false, '~cspRules': { 1: 4 }, '~cspReadings': [{ 1: 4 }, {}] })
+    expect(await rendered('/open')).toEqual({ ssr: true, streaming: false })
+  })
+})
+
 describe('error page', () => {
   function errorPageInput (error: unknown) {
     let encoded: string | undefined
@@ -112,6 +166,45 @@ describe('error page', () => {
     const error = Object.assign(new Error('[GET] "/api/me": 401 Unauthorized'), { name: 'FetchError', status: 401, data: { token: 'secret' } })
 
     expect((await errorPageInput(error))?.data).toBeUndefined()
+  })
+
+  it('does not render an error page when already rendering one', async () => {
+    let errorPageCalls = 0
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          errorPageCalls++
+          return Promise.resolve(new Response('<div id="__nuxt">error</div>', { headers: { 'content-type': 'text/html' } }))
+        }
+        return Promise.reject(createError({ status: 404, statusText: 'Not Found' }))
+      },
+    }
+
+    const response = await createFetchHandler(renderer, () => ({}))(
+      new Request('http://localhost/missing'),
+      { nuxt: { '~rendering-error': true } },
+    )
+
+    expect(response.status).toBe(404)
+    expect(errorPageCalls).toBe(0)
+  })
+
+  it('sets `noSSR` on the internal error request when the failed route opted out of SSR', async () => {
+    let noSSR: unknown
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          noSSR = (event.context as { nuxt?: Record<string, unknown> }).nuxt?.noSSR
+          return Promise.resolve(new Response('<div id="__nuxt"></div>', { headers: { 'content-type': 'text/html' } }))
+        }
+        return Promise.reject(createError({ status: 410, statusText: 'Gone' }))
+      },
+    }
+
+    const response = await createFetchHandler(renderer, path => path === '/csr-only' ? { ssr: false } : {})(new Request('http://localhost/csr-only'))
+
+    expect(response.status).toBe(410)
+    expect(noSSR).toBe(true)
   })
 })
 

@@ -1,18 +1,20 @@
 import { existsSync } from 'node:fs'
 import { genArrayFromRaw, genDynamicImport, genExport, genImport, genObjectFromRawEntries, genSafeVariableName, genString } from 'knitwork'
-import { isAbsolute, join, relative, resolve } from 'pathe'
+import { dirname, isAbsolute, join, relative, resolve } from 'pathe'
 import escapeRE from 'escape-string-regexp'
 import { resolveModulePath } from 'exsolve'
 import { hash } from 'ohash'
 import { camelCase } from 'scule'
 import { filename, reverseResolveAlias } from 'pathe/utils'
-import { tryUseNitro } from '@nuxt/kit'
-import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, resolveAppBaseURL, resolveBuildId, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
+import { runWithNuxtContext, tryUseNitro } from '@nuxt/kit'
+import { bundlerDiagnostics, getRouteRulesMatching, getRuntimeConfigSchema, isGeneratedPayloadRouteRule, isWithinDir, resolveAppBaseURL, resolveBuildId, resolvePackageDeclaration, runtimeConfigSchemaToType, useServerBuild } from '@nuxt/kit/internal'
 
 import { annotatePlugins, breakCircularDependencies, filterPluginDependencies, hasPluginCapability, sortPluginsByDependsOn } from './app.ts'
 import type { PluginCapability } from './app.ts'
 import { setPluginDependenciesForMode } from './plugins/plugin-metadata.ts'
 import { EXTENSION_RE } from './utils/index.ts'
+import { nuxtIslandPath } from '../islands-v2/module.ts'
+import { distDir } from '../dirs.ts'
 import type { Nuxt, NuxtApp, NuxtOptions, NuxtPage, NuxtTemplate } from 'nuxt/schema'
 
 const defuPath = resolveModulePath('defu', { try: true, from: import.meta.url }) ?? 'defu'
@@ -49,7 +51,7 @@ export const rootComponentTemplate: NuxtTemplate = {
   dependsOn: [],
   // TODO: fix upstream in vite - this ensures that vite generates a module graph for islands
   // but should not be necessary (and has a warmup performance cost). See https://github.com/nuxt/nuxt/pull/24584.
-  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands.mjs\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
+  getContents: ctx => (ctx.nuxt.options.dev ? 'import \'#build/components.islands\';\n' : '') + genExport(ctx.app.rootComponent!, ['default']),
 }
 // TODO: Use an alias
 export const errorComponentTemplate: NuxtTemplate = {
@@ -72,6 +74,35 @@ export const islandRendererTemplate: NuxtTemplate = {
       'export default IslandRenderer',
     ].join('\n')
   },
+}
+export const nuxtIslandTemplate: NuxtTemplate = {
+  filename: 'nuxt-island.mjs',
+  dependsOn: [],
+  getContents: () => genExport(nuxtIslandPath, ['default']),
+}
+export const islandSlotsClientTemplate: NuxtTemplate = {
+  filename: 'island-slots.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const renderIslandSlots = () => null',
+}
+export const islandSlotsServerTemplate: NuxtTemplate = {
+  filename: 'island-slots.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? genExport(resolve(distDir, 'islands-v2/runtime/utils/render-island-slots'), ['renderIslandSlots'])
+    : 'export const renderIslandSlots = () => null',
+}
+export const islandSsrClientTemplate: NuxtTemplate = {
+  filename: 'island-ssr.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
+}
+export const islandSsrServerTemplate: NuxtTemplate = {
+  filename: 'island-ssr.server.mjs',
+  dependsOn: [],
+  getContents: ctx => ctx.nuxt.options.experimental.componentIslands
+    ? genExport(resolve(distDir, 'app/composables/ssr'), ['prerenderRoutes', 'useRequestFetch'])
+    : 'export const prerenderRoutes = () => {}\nexport const useRequestFetch = () => undefined',
 }
 // TODO: Use an alias
 export const testComponentWrapperTemplate: NuxtTemplate = {
@@ -120,7 +151,10 @@ function createPluginTemplate (mode: 'client' | 'server'): NuxtTemplate {
       const exports: string[] = []
       const imports: string[] = []
       for (const plugin of plugins) {
-        const path = relative(nuxt.options.rootDir, plugin.src)
+        // `buildDir` can move between builds, which must not rename the plugin
+        const path = nuxt.options.buildDir && isWithinDir(plugin.src, nuxt.options.buildDir)
+          ? '#build/' + relative(nuxt.options.buildDir, plugin.src)
+          : relative(nuxt.options.rootDir, plugin.src)
         const variable = genSafeVariableName(filename(plugin.src) || path).replace(PLUGIN_TEMPLATE_RE, '_') + '_' + hash(path).replace(/-/g, '_')
         exports.push(variable)
         imports.push(genImport(plugin.src, variable))
@@ -238,8 +272,9 @@ export const schemaTemplate: NuxtTemplate = {
 export const schemaNodeTemplate: NuxtTemplate = {
   filename: 'types/modules.d.ts',
   dependsOn: [],
-  getContents: ({ nuxt }) => {
-    const relativeRoot = relative(resolve(nuxt.options.buildDir, 'types'), nuxt.options.rootDir)
+  getContents: async ({ nuxt }) => {
+    const typesDir = resolve(nuxt.options.buildDir, 'types')
+    const relativeRoot = relative(typesDir, nuxt.options.rootDir)
     // The `node` environment resolves as `nodenext`, which will not retry extensions for
     // a path that does not name a file, so a module's own entry has to be named in full.
     const moduleExtensions = [...nuxt.options.extensions, '.mjs', '.cjs']
@@ -261,7 +296,27 @@ export const schemaNodeTemplate: NuxtTemplate = {
       return specifier
     }
 
-    const modules: [string, string, NuxtOptions['_installedModules'][number]][] = []
+    const getTypeImportName = async (m: NuxtOptions['_installedModules'][number]) => {
+      const name = m.entryPath || m.meta.name!
+      const resolvedPath = m.resolvedPath
+      if (!resolvedPath || !isAbsolute(resolvedPath) || name[0] === '.' || name[0] === '#' || isAbsolute(name)) {
+        return
+      }
+      if (await resolvePackageDeclaration(name, typesDir)) {
+        return
+      }
+      const from = [dirname(resolvedPath), ...(nuxt.options.modulesDir || [])]
+      const declaration = await resolvePackageDeclaration(name, from)
+        ?? (m.meta.rawPath && m.meta.rawPath !== name && m.meta.rawPath[0] !== '.' && m.meta.rawPath[0] !== '#' && !isAbsolute(m.meta.rawPath)
+          ? await resolvePackageDeclaration(m.meta.rawPath, from)
+          : undefined)
+      if (declaration) {
+        const path = relative(typesDir, declaration)
+        return isAbsolute(path) ? path : path[0] === '.' ? path : './' + path
+      }
+    }
+
+    const modules: [configKey: string, importName: string, typeImportName: string, mod: NuxtOptions['_installedModules'][number]][] = []
     for (const m of nuxt.options._installedModules) {
       if (!m.meta || !m.meta.configKey || !m.meta.name) {
         continue
@@ -269,14 +324,16 @@ export const schemaNodeTemplate: NuxtTemplate = {
       if (m.meta.name.startsWith('nuxt:') || m.meta.name === 'nuxt-config-schema') {
         continue
       }
-      modules.push([genString(m.meta.configKey), getImportName(m.entryPath || m.meta.name), m])
+      const importName = getImportName(m.entryPath || m.meta.name)
+      const typeImportName = await getTypeImportName(m) ?? importName
+      modules.push([genString(m.meta.configKey), importName, typeImportName, m])
     }
 
     // `defineNuxtModule` passes the input type of a module schema as `'~input'` in the defaults type argument
     const moduleInputType = (importName: string, fallback = 'Partial<O>') => `typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<any, infer D, false> ? D extends { '~input': infer I } ? unknown extends I ? ${fallback} : I : ${fallback} : ${fallback}`
 
     const moduleOptionsInterface = (options: { addJSDocTags: boolean, unresolved: boolean }) => [
-      ...modules.flatMap(([configKey, importName, mod]) => {
+      ...modules.flatMap(([configKey, importName, typeImportName, mod]) => {
         if (!options.unresolved && RESOLVED_MODULE_CONFIG_KEYS.has(mod.meta.configKey ?? '')) {
           return []
         }
@@ -311,14 +368,14 @@ export const schemaNodeTemplate: NuxtTemplate = {
           `     * Configuration for \`${importName}\``,
           ...options.addJSDocTags && link ? [`     * @see ${link}`] : [],
           `     */`,
-          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(importName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
+          `    [${configKey}]${options.unresolved ? '?' : ''}: typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O, any, boolean> ? (${moduleInputType(typeImportName, options.unresolved ? 'Partial<O>' : 'O')}) | false : Record<string, any> | false`,
         ]
       }),
-      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
+      modules.length > 0 && options.unresolved ? `    modules?: (undefined | null | false | NuxtModule<any> | string | [NuxtModule | string, Record<string, any>] | ${modules.map(([configKey, importName, _typeImportName, mod]) => `[${genString(mod.meta?.rawPath || importName)}, Exclude<NuxtConfig[${configKey}], boolean>]`).join(' | ')})[],` : '',
     ].filter(Boolean)
 
-    const moduleDependencies = modules.flatMap(([_configKey, importName, mod]) => [
-      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(importName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(importName)}) | false : Record<string, unknown>> | false`,
+    const moduleDependencies = modules.flatMap(([_configKey, importName, typeImportName, mod]) => [
+      `    [${genString(mod.meta.name || importName)}]?: ModuleDependencyMeta<typeof ${genDynamicImport(typeImportName, { wrapper: false })}.default extends NuxtModule<infer O> ? (${moduleInputType(typeImportName)}) | false : Record<string, unknown>> | false`,
     ]).join('\n')
 
     return [
@@ -750,6 +807,31 @@ export const dollarFetchSetupClientTemplate: NuxtTemplate = {
   getContents: () => 'export {}\n',
 }
 
+// `#build/render-checkpoint` wraps the page and layout that `<NuxtPage>` and `<NuxtLayout>` render
+// when SSR streaming is enabled, so the status of a streamed response can wait for their async setup.
+export const renderCheckpointServerTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.server.mjs',
+  dependsOn: [],
+  getContents ({ nuxt }) {
+    const ssrStreaming = nuxt.options.experimental.ssrStreaming
+    return typeof ssrStreaming === 'object' && ssrStreaming.enabled
+      ? genExport(resolve(nuxt.options.appDir, 'components/render-checkpoint'), [{ name: 'renderCheckpoint', as: 'default' }])
+      : 'export default undefined\n'
+  },
+}
+
+export const renderCheckpointClientTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.client.mjs',
+  dependsOn: [],
+  getContents: () => 'export default undefined\n',
+}
+
+export const renderCheckpointTypeTemplate: NuxtTemplate = {
+  filename: 'render-checkpoint.d.ts',
+  dependsOn: [],
+  getContents: () => 'declare const renderCheckpoint: ((vnode: import(\'vue\').VNode) => import(\'vue\').VNode) | undefined\nexport default renderCheckpoint\n',
+}
+
 export const dollarFetchTypeTemplate: NuxtTemplate = {
   filename: 'fetch.d.ts',
   dependsOn: [],
@@ -793,7 +875,7 @@ export const nuxtConfigTemplate: NuxtTemplate = {
     }
     const componentIslandsActive = hasActiveComponentIslands(ctx)
     const componentIslands = shouldEnableComponentIslands(ctx.nuxt, ctx.app)
-    const nitro = tryUseNitro()
+    const nitro = runWithNuxtContext(ctx.nuxt, tryUseNitro)
     const serverRoutes = nitro && getRouteRulesMatching(ctx.nuxt).resolveServerRoutes(nitro)
     const hasCachedRoutes = !!serverRoutes?.some(r => r.data.isr || r.data.cache)
     const isStatic = nitro ? nitro.options.static : !!ctx.nuxt.options.nitro.static
@@ -813,7 +895,6 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const appManifest = ${!!ctx.nuxt.options.experimental.appManifest}`,
       `export const serverPathFallback = ${!!ctx.nuxt.options.experimental.serverPathFallback}`,
       `export const remoteComponentIslands = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && ctx.nuxt.options.experimental.componentIslands.remoteIsland}`,
-      `export const selectiveClient = ${typeof ctx.nuxt.options.experimental.componentIslands === 'object' && Boolean(ctx.nuxt.options.experimental.componentIslands.selectiveClient)}`,
       `export const devPagesDir = ${ctx.nuxt.options.dev ? JSON.stringify(ctx.nuxt.options.dir.pages) : 'null'}`,
       `export const devRootDir = ${ctx.nuxt.options.dev ? JSON.stringify(ctx.nuxt.options.rootDir) : 'null'}`,
       `export const nuxtLinkDefaults = ${JSON.stringify(ctx.nuxt.options.experimental.defaults.nuxtLink)}`,
@@ -845,6 +926,8 @@ export const nuxtConfigTemplate: NuxtTemplate = {
       `export const hasParallelPlugins = ${pluginsUse('parallel')}`,
       `export const hasPluginHooks = ${pluginsUse('hasHooks')}`,
       `export const hasIslandOptOutPlugins = ${pluginsUse('hasEnv')}`,
+      // read by the server builders, which also serve Nuxt 4 builds with `<Teleport>` islands
+      `export const islandTeleports = false`,
     ].join('\n\n')
   },
 }
@@ -854,8 +937,12 @@ const DECLARATION_RE = /\.d\.[cm]?ts$/
 export const buildTypeTemplate: NuxtTemplate = {
   filename: 'types/build.d.ts',
   dependsOn: [],
-  getContents ({ app }) {
+  getContents ({ app, nuxt }) {
     let declarations = ''
+
+    if (nuxt.options.experimental.componentIslands) {
+      declarations += 'declare module "#build/island-slots";\ndeclare module "#build/island-ssr";\ndeclare module "#islands-v2-manifest";\n'
+    }
 
     for (const file of app.templates) {
       if (file.write || !file.filename || DECLARATION_RE.test(file.filename)) {
@@ -933,10 +1020,12 @@ export const routeRulesTemplate: NuxtTemplate = {
   dependsOn: (_change, { nuxt }) => !!nuxt.options.experimental.inlineRouteRules,
   getContents ({ nuxt }) {
     const matching = getRouteRulesMatching(nuxt)
-    const allRoutes = matching.resolveRoutes(nuxt)
+    const allRoutes = runWithNuxtContext(nuxt, () => matching.resolveRoutes(nuxt))
     for (const { route } of allRoutes) { matching.assertEncodingIndependentRouteRuleKey(route) }
-    const routes = allRoutes
-      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys) && VALID_MANIFEST_KEYS.some(key => route.data[key] !== undefined))
+    const pageRoutes = allRoutes
+      .filter(route => route.route !== '/__nuxt_error' && !isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys))
+    const hasClientRules = (data: Record<string, any>) => VALID_MANIFEST_KEYS.some(key => data[key] !== undefined)
+    const routes = pageRoutes.filter(route => hasClientRules(route.data))
     const hasRedirects = `export const hasRedirects = ${routes.some(({ data }) => !!data.redirect)}`
     if (!routes.length) {
       return [hasRedirects, `export default () => ({})`].join('\n')
@@ -959,20 +1048,24 @@ export const routeRulesTemplate: NuxtTemplate = {
       for (const { route } of routes) { matching.assertCaseIndependentRouteRuleKey(route) }
     }
     const warned = warnedKeyCollisions.get(nuxt) ?? warnedKeyCollisions.set(nuxt, new Set()).get(nuxt)!
-    const router = matching.createRouter(routes, fold, (existing, route, key) => {
-      if (warned.has(key)) { return }
+    const clientKeys = new Set(routes.map((route) => {
+      const { method, path } = matching.parseRoute(route)
+      return method ? `${method} ${path}` : path
+    }))
+    const router = matching.createRouter(pageRoutes, fold, (existing, route, key) => {
+      if (warned.has(key) || !(clientKeys.has(existing) || clientKeys.has(route))) { return }
       warned.add(key)
       bundlerDiagnostics.NUXT_B7022({ existing, route, canFold: fold })
     })
     return [
       hasRedirects,
       `import { defu } from ${JSON.stringify(defuPath)}`,
-      `const matcher = ${router.compileToString({ matchAll: true, serialize })}`,
+      `const matcher = ${router.compileToString({ serialize, filter: hasClientRules })}`,
       matching.genNormalizePathCode(fold),
       resolverCode,
       wildcardRedirects
-        ? `export default path => resolveWildcardRedirect(defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse()), path)`
-        : `export default path => defu({}, ...matchAllRouteRules(path => matcher('', normalizePath(path)).map(r => r.data), path).reverse())`,
+        ? `export default path => resolveWildcardRedirect(mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse())), path)`
+        : `export default path => mergeAllRouteRules(path => matcher('', normalizePath(path)), path, rules => defu({}, ...rules.map(r => r.data).reverse()))`,
     ].filter(Boolean).join('\n')
   },
 }

@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { relative, resolve } from 'pathe'
 import { resolvePath } from '@nuxt/kit'
-import { buildClientAndServer, resolveSpaLoadingTemplate } from '@nuxt/kit/internal'
+import { buildClientAndServer, resolveAppEntry, resolveSpaLoadingTemplate } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { joinURL } from 'ufo'
 import type { Plugin } from 'vite'
@@ -24,7 +24,7 @@ export async function resolveDocument (nuxt: Nuxt, path: string): Promise<string
     return readFile(path, 'utf-8')
   }
 
-  const entry = await resolvePath(resolve(nuxt.options.appDir, nuxt.options.dev || nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry'))
+  const entry = await resolvePath(resolveAppEntry(nuxt))
   // in dev the document is served rather than built, so vite resolves the entry from a
   // request URL rather than from the document's own location
   const src = nuxt.options.dev ? joinURL('/@fs', entry) : './' + relative(resolve(path, '..'), entry)

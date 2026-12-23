@@ -3,7 +3,7 @@ import type {} from 'nitropack'
 import type { Nitro, NitroConfig, NitroDevEventHandler, NitroEventHandler, NitroOptions, NitroRouteConfig, NitroRouteRules, NitroRuntimeConfig } from 'nitropack/types'
 import type { EventHandler, H3Event } from 'h3'
 import type { DevServerLog, NuxtIslandContext, NuxtIslandResponse, NuxtRenderChunkContext, NuxtRenderCloseContext, NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtRenderRouteContext } from '#app/types'
-import type { NuxtRequestContext, RequestEvent, RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp, TracingChannelOptions } from 'nuxt/schema'
+import type { CSPRouteRule, NuxtRequestContext, RequestEvent, RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp, TracingChannelOptions } from 'nuxt/schema'
 
 /**
  * The event the app layer and the render hooks receive: an h3 v1 event that h3 helpers
@@ -57,8 +57,7 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
+    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
   }
   interface NitroConfig {
@@ -71,8 +70,7 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
+    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
   }
   interface NitroConfig {
@@ -103,8 +101,6 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>
@@ -136,8 +132,6 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    /** @deprecated Use `noScripts` instead */
-    experimentalNoScripts?: boolean
   }
   interface NitroRuntimeHooks {
     'dev:ssr-logs': (ctx: { logs: DevServerLog[], path: string }) => void | Promise<void>

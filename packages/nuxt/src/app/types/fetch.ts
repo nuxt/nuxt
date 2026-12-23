@@ -1,6 +1,7 @@
 import type { FetchRequest, FetchResponse, FetchOptions as OFetchOptions } from 'ofetch'
 import type { AnyHTTPMethod, LooseTypedHeaders, TypedFetchErrorBody, TypedFetchPath, TypedFetchRequestBody, TypedFetchRequestHeaders, TypedFetchRequestQuery, TypedFetchRequires, TypedFetchResponseBody, ValidFetchInput } from 'fetchdts'
 import type { ErrorBody, Methods, Path, RequestBody, RequestHeaders, RequestQuery, Requires, Response, StrictFetchPaths, ValidInput } from '#build/server-routes'
+import type { ServerPaths } from 'nuxt/schema'
 
 /** A lowercased HTTP method a server route can be registered for. */
 export type ServerRouteMethod = 'get' | 'head' | 'patch' | 'post' | 'put' | 'delete' | 'connect' | 'options' | 'trace'
@@ -65,13 +66,16 @@ export type ValidTypedFetchPath<Request, Method extends AnyServerRouteMethod> =
         : unknown
 
 /**
- * A request accepted by Nuxt's typed `$fetch`: a route the server serves, or any non-string request
- * `fetch` accepts.
+ * A candidate request for Nuxt's typed `$fetch`: a route the server serves, a path suggested through
+ * `ServerPaths`, or any non-string request `fetch` accepts.
+ *
+ * Paths suggested through `ServerPaths` without a matching route in `ServerRoutes` are still
+ * rejected when strict route typing is enabled.
  *
  * The path union is emitted as source by the route compiler, so it needs no normalising before it
  * is used as a constraint here.
  */
-export type TypedFetchRequest = Path | Exclude<FetchRequest, string>
+export type TypedFetchRequest = Path | Exclude<FetchRequest, string> | Extract<keyof ServerPaths, string>
 
 /**
  * The type a request to `Request` resolves to, or `Default` where no route matches.
@@ -112,17 +116,17 @@ export type AvailableServerRouteMethod<Request> = Lowercase<Methods<Request> & s
  * is enough to break that, which `useFetch`'s options always have. The requiredness of `body`
  * therefore lives in {@link RequiredRequestBody}, intersected at the call signature.
  *
- * A request the route set cannot resolve - a path built at runtime, or a `Request` object - falls
- * back to ofetch's own types rather than narrowing to nothing, which the accessors handle.
+ * Generic wrapper assignment erases an overload's request to `any`. The `[string] extends [Request]`
+ * guard keeps ofetch's options for that request before it can match a single-segment, dynamic or wildcard route.
  *
  * The parameters are declared invariant so that TypeScript does not measure their variance, which
  * it does by resolving the accessors against placeholder types at a cost that grows with the route
  * set.
  */
 export type TypedRequestShape<in out Request, in out Method extends AnyServerRouteMethod> = {
-  body?: Declared<RequestBody<Request, Uppercase<Method>, never>, OFetchOptions['body']>
-  query?: Declared<RequestQuery<Request, Uppercase<Method>, never>, OFetchOptions['query']>
-  headers?: DeclaredHeaders<RequestHeaders<Request, Uppercase<Method>, never>>
+  body?: [string] extends [Request] ? OFetchOptions['body'] : Declared<RequestBody<Request, Uppercase<Method>, never>, OFetchOptions['body']>
+  query?: [string] extends [Request] ? OFetchOptions['query'] : Declared<RequestQuery<Request, Uppercase<Method>, never>, OFetchOptions['query']>
+  headers?: [string] extends [Request] ? OFetchOptions['headers'] : DeclaredHeaders<RequestHeaders<Request, Uppercase<Method>, never>>
 }
 
 /**
@@ -156,17 +160,26 @@ export type RequiredRequestBody<Request, Method extends AnyServerRouteMethod> =
     : unknown
 
 /**
- * Whether the route declares a body a request to it cannot omit, asking the generated answer first.
+ * A body typed as `any` or left unresolved by an import can be omitted.
  *
- * A route that declares nothing declares `never`, which is not a body anyone can supply, so it does
- * not count as required however the accessor answers.
+ * @internal
+ */
+type HasDeclaredBody<Body> = [0] extends [1 & Body] ? false : [Body] extends [never] ? false : true
+
+/**
+ * Whether the route declares a body a request to it cannot omit.
+ *
+ * Skip route matching for an overload's erased request, as in {@link TypedRequestShape}.
+ * For a known path, only a concrete body can be required.
  *
  * @internal
  */
 type RequiresBody<Request, Method extends AnyServerRouteMethod> =
-  [RequestBody<Request, Uppercase<Method>, never>] extends [never]
+  [string] extends [Request]
     ? false
-    : Requires<Request, Uppercase<Method>, 'body'>
+    : HasDeclaredBody<RequestBody<Request, Uppercase<Method>, never>> extends true
+      ? Requires<Request, Uppercase<Method>, 'body'>
+      : false
 
 /**
  * Requires `body` for a request to `Request` with `Method`, without saying what it holds.
@@ -319,16 +332,18 @@ export type DeclaredServerError<Schema, Request, Method extends AnyServerRouteMe
 
 /** As {@link TypedRequestShape}, resolved against a declared route set. */
 export type DeclaredRequestShape<Schema, Request, Method extends AnyServerRouteMethod> = {
-  body?: Declared<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>, OFetchOptions['body']>
-  query?: Declared<TypedFetchRequestQuery<Schema, Request, Uppercase<Method>, never>, OFetchOptions['query']>
-  headers?: DeclaredHeaders<TypedFetchRequestHeaders<Schema, Request, Uppercase<Method>, never>>
+  body?: [string] extends [Request] ? OFetchOptions['body'] : Declared<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>, OFetchOptions['body']>
+  query?: [string] extends [Request] ? OFetchOptions['query'] : Declared<TypedFetchRequestQuery<Schema, Request, Uppercase<Method>, never>, OFetchOptions['query']>
+  headers?: [string] extends [Request] ? OFetchOptions['headers'] : DeclaredHeaders<TypedFetchRequestHeaders<Schema, Request, Uppercase<Method>, never>>
 }
 
 /** @internal */
 type RequiresDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
-  [TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>] extends [never]
+  [string] extends [Request]
     ? false
-    : TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
+    : HasDeclaredBody<TypedFetchRequestBody<Schema, Request, Uppercase<Method>, never>> extends true
+      ? TypedFetchRequires<Schema, Request, Uppercase<Method>, 'body'>
+      : false
 
 /** As {@link RequiredFetchBody}, resolved against a declared route set. */
 export type RequiredDeclaredBody<Schema, Request, Method extends AnyServerRouteMethod> =
@@ -365,6 +380,10 @@ type DefaultFetchMethod<T, Request, DefaultRequest> =
  * that `$fetch` validates a path it can see and passes one it cannot; `useFetch` keeps the pattern,
  * which it needs so a literal survives `ref` and `computed`.
  *
+ * `T` is wrapped in `NoInfer` where it is used, so only naming it overrides the route's type.
+ * Otherwise, the call's contextual type (eg, in `const x: Foo = await $fetch(url)`) would be taken as `T`.
+ * But in this case, we want an error if the route resolves to a different type.
+ *
  * Concrete, never generic over the route set: `$fetch` is declared as a value in generated types
  * and returned from `useRequestFetch()`, both of which need a type with no schema parameter.
  */
@@ -373,22 +392,22 @@ export interface TypedFetch<DefaultT = unknown, DefaultB extends string = ''> {
     request: R,
     opts?: TypedFetchOptions<_R, M, B>,
     ...unmatched: UnmatchedRouteArgs<_R, M>
-  ): Promise<TypedServerResponse<_R, T, M>>
+  ): Promise<TypedServerResponse<_R, NoInfer<T>, M>>
   <T = DefaultT, R extends AnyFetchRequest = AnyFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, AnyFetchRequest>, const B extends string = FallbackBaseURL<R, AnyFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
     request: R & ValidTypedFetchPath<_R, M>,
     opts?: TypedFetchOptions<_R, M, B>,
-  ): Promise<TypedServerResponse<_R, T, M>>
+  ): Promise<TypedServerResponse<_R, NoInfer<T>, M>>
 
   raw: {
     <T = DefaultT, R extends TypedFetchRequest = TypedFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, TypedFetchRequest>, const B extends string = FallbackBaseURL<R, TypedFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
       request: R,
       opts?: TypedFetchOptions<_R, M, B>,
       ...unmatched: UnmatchedRouteArgs<_R, M>
-    ): Promise<FetchResponse<TypedServerResponse<_R, T, M>>>
+    ): Promise<FetchResponse<TypedServerResponse<_R, NoInfer<T>, M>>>
     <T = DefaultT, R extends AnyFetchRequest = AnyFetchRequest, M extends AnyServerRouteMethod = DefaultFetchMethod<T, R, AnyFetchRequest>, const B extends string = FallbackBaseURL<R, AnyFetchRequest>, _R = ResolvedFetchPath<R, EffectiveBaseURL<DefaultB, B>>>(
       request: R & ValidTypedFetchPath<_R, M>,
       opts?: TypedFetchOptions<_R, M, B>,
-    ): Promise<FetchResponse<TypedServerResponse<_R, T, M>>>
+    ): Promise<FetchResponse<TypedServerResponse<_R, NoInfer<T>, M>>>
   }
 
   create: <T = DefaultT, const B extends string = unknown extends T ? DefaultB : string>(defaults: Omit<OFetchOptions, 'baseURL'> & { baseURL?: B }) => TypedFetch<T, EffectiveBaseURL<DefaultB, B>>

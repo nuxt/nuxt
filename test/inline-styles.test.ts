@@ -49,7 +49,8 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
     await buildInProcess(rootDir, {
       css: ['~/assets/empty-global.css', '~/assets/global.css'],
       buildDir,
-      nitro: { output: { dir: globalOutputDir }, prerender: { routes: ['/'] } },
+      nitro: { output: { dir: globalOutputDir } },
+      prerender: { routes: ['/'] },
     })
 
     const html = await readFile(join(globalOutputDir, 'public', 'index.html'), 'utf-8')

@@ -20,6 +20,7 @@ export default defineNuxtConfig({
     '/themed': { appLayout: 'themed' },
     '/**': { rendererPlugin: { scope: 'every route' } },
     '/rules': { rendererPlugin: { label: 'from a route rule' } },
+    '/api/greeting': { rendererPlugin: { label: 'for a server handler' } },
   },
   sourcemap: false,
   compatibilityDate: 'latest',

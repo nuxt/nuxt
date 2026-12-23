@@ -63,7 +63,7 @@ export function findOptionsApiSetupBody (program: ESTree.Program, { exclusive = 
   for (const statement of program.body) {
     if (statement.type !== 'ExportDefaultDeclaration') { continue }
 
-    let declaration = unwrapStaticExpression(statement.declaration as ESTree.Node)
+    let declaration = unwrapStaticExpression(statement.declaration)
     // `export default defineComponent({ ... })`
     if (declaration?.type === 'CallExpression') {
       if (exclusive && (declaration.callee.type !== 'Identifier' || !COMPONENT_DEFINERS.has(declaration.callee.name))) { return }

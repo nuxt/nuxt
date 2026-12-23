@@ -1,11 +1,10 @@
-import { addRoute, createRouter, findAllRoutes } from 'rou3'
+import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
-import type { CompileRouterToStringOptions } from 'rou3/compiler'
 import { defu } from 'defu'
 import { tryUseNitro } from '../nitro.ts'
 import { pageDiagnostics } from '../diagnostics/pages.ts'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
-import { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules } from './route-path.ts'
+import { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, mergeAllRouteRules, routePathReadings } from './route-path.ts'
 
 /** One entry of a route-rules router: the pattern it matches and the rules it resolves to. */
 export interface RouteRulesRoute {
@@ -18,7 +17,20 @@ export interface RouteRulesRoute {
 export interface RouteRulesRouter {
   routes: RouteRulesRoute[]
   matchAll (method: string, path: string): Record<string, any>[]
-  compileToString (options?: CompileRouterToStringOptions): string
+  /** The rules {@link RouteRulesRouter.matchAll} resolves, each with the rank of its pattern. */
+  matchAllRanked (method: string, path: string): RankedRouteRules[]
+  /**
+   * Compile a matcher that resolves the rules a path matches with their ranks, as
+   * {@link RouteRulesRouter.matchAllRanked} does. `filter` leaves out the routes whose rules it
+   * rejects, ranking the others as in the whole router.
+   */
+  compileToString (options?: { serialize?: (data: Record<string, any>) => string, filter?: (data: Record<string, any>) => boolean }): string
+}
+
+/** The rules of one route-rule pattern, with its position in the order of every pattern of the router. */
+export interface RankedRouteRules {
+  rank: number
+  data: Record<string, any>
 }
 
 const HTTP_METHODS = new Set(['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'CONNECT', 'TRACE', 'QUERY'])
@@ -213,19 +225,90 @@ export function assertEncodingIndependentRouteRuleKey (key: string): void {
 
 const CATCH_ALL_RE = /\*\*?|:\w+[*+]/g
 
-/**
- * Throw if a route-rule key has more than one catch-all (`*`, `**`, `:name+` or `:name*`),
- * which the route-rule router does not support.
- *
- * @internal
- */
-export function assertSingleCatchAllRouteRuleKey (key: string): void {
+function assertSingleCatchAllRouteRuleKey (key: string): void {
   let count = 0
   for (const { text, constraint } of splitRouteConstraints(key)) {
-    if (!constraint) { count += text.match(CATCH_ALL_RE)?.length ?? 0 }
+    if (!constraint) { count += text.replace(ESCAPED_CHAR_RE, '-').match(CATCH_ALL_RE)?.length ?? 0 }
   }
   if (count > 1) {
     throw pageDiagnostics.NUXT_B4027({ route: key }, { method: 'error' })
+  }
+}
+
+const NAMED_OR_DOUBLE_STAR_RE = /:\w+[*+?]?|\*\*/g
+const INNER_STAR_RE = /\*(?!\/*$)/
+const ESCAPED_CHAR_RE = /\\./g
+
+function assertTrailingStarRouteRuleKey (key: string): void {
+  const pattern = splitRouteConstraints(key).map(({ text, constraint }) => constraint ? '()' : text).join('')
+  if (INNER_STAR_RE.test(pattern.replace(ESCAPED_CHAR_RE, '-').replace(NAMED_OR_DOUBLE_STAR_RE, '_'))) {
+    throw pageDiagnostics.NUXT_B4030({ route: key }, { method: 'error' })
+  }
+}
+
+function routeRuleKeySegments (pattern: string): string[] {
+  return splitRouteConstraints(pattern)
+    .map(({ text, constraint }) => constraint ? '()' : text.replace(ESCAPED_CHAR_RE, '~'))
+    .join('')
+    .split('/')
+    .filter(Boolean)
+}
+
+const ENCODED_SYNTAX_RE = /%(?:25)*(?:2[4689A-C]|3[ABD]|40|5C|7[BD])/i
+// rou3 0.9 (nitropack) reads a param name as `[\w-]+`, rou3 1.0 (Nitro v3) as `\w+`
+const SEGMENT_RES = {
+  any: {
+    namedConstraint: /:\w+\(\)/g,
+    catchAll: /^(?:\*\*(?::\w+)?|:\w+(?:\(\))?[*+])$/,
+    optional: /^:\w+(?:\(\))?\?$/,
+  },
+  segment: {
+    namedConstraint: /:[\w-]+\(\)/g,
+    catchAll: /^(?:\*\*(?::[\w-]+)?|:[\w-]+(?:\(\))?[*+])$/,
+    optional: /^:[\w-]+(?:\(\))?\?$/,
+  },
+}
+
+/**
+ * Throw if a route-rule key has a shape the route-rule matchers do not support: a percent-encoded
+ * reserved or pattern character, a group, an optional param other than a last segment of its own,
+ * or a catch-all before its last segment. When `star` is `any`, as Nitro v3 reads keys, a `*` must also be the last segment of
+ * the key, the key can have only one catch-all, and a param cannot have the constraint `(.*)`.
+ *
+ * @internal
+ */
+export function assertSupportedRouteRuleKey (key: string, star: 'segment' | 'any'): void {
+  for (const { text, constraint } of splitRouteConstraints(key)) {
+    if (constraint) {
+      if (star === 'any' && text === '(.*)') {
+        throw pageDiagnostics.NUXT_B4036({ route: key }, { method: 'error' })
+      }
+      continue
+    }
+    const escape = text.match(ENCODED_SYNTAX_RE)?.[0]
+    if (escape) {
+      throw pageDiagnostics.NUXT_B4035({ route: key, escape }, { method: 'error' })
+    }
+  }
+  if (star === 'any') {
+    assertSingleCatchAllRouteRuleKey(key)
+    assertTrailingStarRouteRuleKey(key)
+  }
+  const segments = routeRuleKeySegments(parseRouteRuleKey(key).path)
+  const res = SEGMENT_RES[star]
+  if (segments.some(segment => /[{}]/.test(segment) || segment.replace(res.namedConstraint, '').includes('('))) {
+    throw pageDiagnostics.NUXT_B4031({ route: key }, { method: 'error' })
+  }
+  const inner = segments.slice(0, -1)
+  if (segments.some((segment, i) => segment.includes('?') && (i < inner.length || !res.optional.test(segment)))) {
+    throw pageDiagnostics.NUXT_B4032({ route: key }, { method: 'error' })
+  }
+  if (inner.some(segment => res.catchAll.test(segment) || segment.includes('**'))) {
+    throw pageDiagnostics.NUXT_B4033({ route: key }, { method: 'error' })
+  }
+  const last = segments.at(-1)
+  if (star === 'any' && last?.includes('*') && !res.catchAll.test(last) && last !== '*') {
+    throw pageDiagnostics.NUXT_B4034({ route: key }, { method: 'error' })
   }
 }
 
@@ -295,10 +378,24 @@ export function assertCaseIndependentRouteRuleKey (key: string): void {
   }
 }
 
+const ENCODED_ROUTE_SYNTAX_RE = /\\[\s\S]|%(?:2[489ab]|3a|7[bd])|(?<=(?<!\\):(?:[\w$]|%(?:3\d|[46][1-9a-f]|[57][\da]|5f))+)%(?:3\d|[46][1-9a-f]|[57][\da]|5f)/gi
+
+/**
+ * Replace each escape of a route pattern character (`%24` `$`, `%28` `(`, `%29` `)`, `%2A` `*`,
+ * `%2B` `+`, `%3A` `:`, `%7B` `{` or `%7D` `}`) in the literal text of a route-rule key, and of
+ * a letter, digit or `_` right after a param name, with that character escaped by a backslash,
+ * so that decoding the key matches the character literally rather than as pattern syntax or as
+ * part of the param name.
+ */
+function escapeEncodedRouteSyntax (text: string): string {
+  return text.replace(ENCODED_ROUTE_SYNTAX_RE, token => token[0] === '\\' ? token : '\\' + String.fromCharCode(Number.parseInt(token.slice(1), 16)))
+}
+
 /**
  * Normalise a route-rule key like {@link normalizeRouteRulePath}, except for its regex
- * constraints, which are kept as written. rou3 tests a constraint against the encoded path
- * segment, so a constraint must not match an encoded character (see
+ * constraints, which are kept as written, and for escaped pattern characters, which stay
+ * literal (see {@link escapeEncodedRouteSyntax}). rou3 tests a constraint against the encoded
+ * path segment, so a constraint must not match an encoded character (see
  * {@link assertEncodingIndependentRouteRuleKey}).
  *
  * @internal
@@ -306,7 +403,7 @@ export function assertCaseIndependentRouteRuleKey (key: string): void {
 export function normalizeRouteRuleKey (key: string, fold: boolean): string {
   return splitRouteConstraints(key)
     .map((part) => {
-      return part.constraint ? part.text : normalizeRouteRulePath(part.text, fold)
+      return part.constraint ? part.text : normalizeRouteRulePath(escapeEncodedRouteSyntax(part.text), fold)
     })
     .join('')
 }
@@ -330,6 +427,92 @@ export function normalizeRouteRuleLookupPath (path: string, fold: boolean): stri
  */
 export function isGeneratedPayloadRouteRule (route: RouteRulesRoute, generatedKeys: Array<string> | undefined): boolean {
   return !!generatedKeys?.includes(route.route)
+}
+
+/**
+ * The keys in `dynamicKeys`, the payload rules the server builder derived only from page rules with
+ * a dynamic segment, that are still in `generatedKeys`. Such a rule can match a payload URL that a
+ * more specific authored rule also matches, so the server leaves them out of its route rules.
+ *
+ * @internal
+ */
+export function dynamicGeneratedPayloadKeys (generatedKeys: Array<string> | undefined, dynamicKeys: Array<string> | undefined): Set<string> {
+  const generated = new Set(generatedKeys)
+  return new Set(dynamicKeys?.filter(key => generated.has(key)))
+}
+
+/**
+ * Whether a route rule key has a dynamic segment.
+ *
+ * @internal
+ */
+export function isDynamicRouteRuleKey (key: string): boolean {
+  return /[:*]/.test(key.replace(ESCAPED_CHAR_RE, ''))
+}
+
+const CATCH_ALL_KEY_RE = /(?:\/\*\*(?::[\w$-]+)?|:[\w$-]+[*+])$/
+const STAR_CATCH_ALL_KEY_RE = /(?:\/\*{1,2}(?::[\w$]+)?|:[\w$]+[*+])$/
+const OPTIONAL_KEY_SEGMENT_RE = { any: /\/:[\w$]+(?:\([^/]*\))?\?$/, segment: /\/:[\w$-]+(?:\([^/]*\))?\?$/ }
+const TRAILING_KEY_SLASHES_RE = /\/+$/
+
+/**
+ * The keys of the `_payload.json` rules derived from a route rule, which match the payload URL of
+ * each path its own key matches. A catch-all key and a key for a payload URL are kept as they are.
+ * A key ending in an optional param has two payload keys, the first with the param and the second
+ * without. With `star` set to `'segment'`, as nitropack reads keys, a trailing `*` matches one
+ * segment rather than any number of them.
+ * Otherwise an escaped character in the key matches itself. `filename` is the payload file name,
+ * `_payload.js` when JSON payloads are disabled.
+ *
+ * @internal
+ */
+export function toPayloadRouteRuleKeys (key: string, fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json'): string[] {
+  const suffix = `/${filename}`
+  const path = normalizeRouteRuleKey(key, fold).replace(TRAILING_KEY_SLASHES_RE, '')
+  if ((star === 'any' ? STAR_CATCH_ALL_KEY_RE : CATCH_ALL_KEY_RE).test(key) || (star === 'any' ? path.replace(ESCAPED_CHAR_RE, escaped => escaped[1]!) : path).endsWith(suffix)) { return [key] }
+  const trimmed = key.replace(TRAILING_KEY_SLASHES_RE, '')
+  const optional = trimmed.match(OPTIONAL_KEY_SEGMENT_RE[star])
+  return optional ? [trimmed.slice(0, -1) + suffix, trimmed.slice(0, optional.index) + suffix] : [trimmed + suffix]
+}
+
+/**
+ * The key of the pages whose payload URLs a key for a payload URL matches: the key without its
+ * last segment, or `undefined` when the last segment of `key` is not `filename`. With `star` set
+ * to `'segment'`, as nitropack reads keys, an escaped character does not match itself.
+ *
+ * @internal
+ */
+export function toPayloadPageRouteRuleKey (key: string, fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json'): string | undefined {
+  const { method, path } = star === 'any' ? parseRouteRuleKey(key) : { method: '', path: key }
+  const trimmed = path.replace(TRAILING_KEY_SLASHES_RE, '')
+  const index = trimmed.lastIndexOf('/')
+  const last = normalizeRouteRuleKey(trimmed.slice(index + 1), fold)
+  if ((star === 'any' ? last.replace(ESCAPED_CHAR_RE, escaped => escaped[1]!) : last) !== normalizeRouteRulePath(filename, fold)) { return }
+  const page = trimmed.slice(0, index) || '/'
+  return method ? `${method} ${page}` : page
+}
+
+/**
+ * The payload keys of each of `keys`, by {@link toPayloadRouteRuleKeys}, as `[payloadKey, key]`
+ * pairs: first the payload keys a key lifts onto, from the least specific key to the most specific
+ * as ranked by {@link rankRouteRulePatterns} with `compare`, then the keys kept as they are.
+ *
+ * @internal
+ */
+export function toPayloadRouteRuleEntries (keys: string[], fold: boolean, star: 'segment' | 'any' = 'any', filename = '_payload.json', compare: (a: string, b: string) => string = compareRoutes): Array<[payloadKey: string, key: string]> {
+  const pathOf = (key: string) => normalizeRouteRuleKey(star === 'any' ? parseRouteRuleKey(key).path : key, fold).replace(TRAILING_KEY_SLASHES_RE, '') || '/'
+  const ranks = rankRouteRulePatterns([...new Set(keys.map(pathOf))], compare, star)
+  const lifted: Array<[string, string, number]> = []
+  const kept: Array<[string, string]> = []
+  for (const key of keys) {
+    const payloadKeys = toPayloadRouteRuleKeys(key, fold, star, filename)
+    if (payloadKeys[0] === key) {
+      kept.push([key, key])
+    } else {
+      lifted.push(...payloadKeys.map(payloadKey => [payloadKey, key, ranks.get(pathOf(key))!] as [string, string, number]))
+    }
+  }
+  return [...lifted.sort((a, b) => a[2] - b[2]).map(([payloadKey, key]) => [payloadKey, key] as [string, string]), ...kept]
 }
 
 /**
@@ -359,7 +542,7 @@ export function normalizeRouteRules (config: Record<string, RouteRuleConfig> | u
     } else if (swr === false && cache === undefined) {
       rules.cache = false
     } else if (cache !== undefined) {
-      rules.cache = cache === false ? false : cache
+      rules.cache = cache
     }
 
     normalized[key] = rules
@@ -415,41 +598,111 @@ export function resolveRouteRulesRoutes (nuxt: Nuxt): { routes: RouteRulesRoute[
   return { routes, baseURL: nuxt.options.app.baseURL || '' }
 }
 
+const DYNAMIC_SEGMENT_RE = /[:*(]/
+
+function patternSegmentKinds (pattern: string, star: 'segment' | 'any'): Array<[kind: number, text: string]> {
+  return routeRuleKeySegments(pattern).map((segment) => {
+    if (SEGMENT_RES[star].catchAll.test(segment)) { return [0, ''] }
+    if (star === 'any' && segment === '*') { return [1, ''] }
+    return DYNAMIC_SEGMENT_RE.test(segment) ? [2, ''] : [3, segment]
+  })
+}
+
+/**
+ * The rank of each of `patterns`, by which a lookup orders the patterns it matches, least
+ * specific first. A pattern ranks below the patterns it contains (by `compare`, which throws for
+ * patterns it cannot relate), and otherwise below a pattern whose first segment of a different
+ * kind is more specific, or failing that, whose first different static segment sorts after its
+ * own. Patterns that differ only in their params share a rank. The patterns are keys
+ * {@link assertSupportedRouteRuleKey} accepts, or such keys with a payload segment appended.
+ * `star` is `any` when a `*` matches any number of segments, and `segment` when it matches
+ * within one.
+ *
+ * @internal
+ */
+export function rankRouteRulePatterns (patterns: string[], compare: (a: string, b: string) => string, star: 'segment' | 'any'): Map<string, number> {
+  const contained = new Map(patterns.map(pattern => [pattern, 0]))
+  for (let i = 0; i < patterns.length; i++) {
+    for (let j = i + 1; j < patterns.length; j++) {
+      const [a, b] = [patterns[i]!, patterns[j]!]
+      let relation: string
+      try {
+        relation = compare(a, b)
+      } catch {
+        continue
+      }
+      if (relation === 'superset') { contained.set(b, contained.get(b)! + 1) }
+      if (relation === 'subset') { contained.set(a, contained.get(a)! + 1) }
+    }
+  }
+  const kinds = new Map(patterns.map(pattern => [pattern, patternSegmentKinds(pattern, star)]))
+  const compareRanks = (a: string, b: string) => {
+    const [ka, kb] = [kinds.get(a)!, kinds.get(b)!]
+    let texts = 0
+    for (let i = 0; i < Math.max(ka.length, kb.length); i++) {
+      const [kindA = 4, textA = ''] = ka[i] ?? []
+      const [kindB = 4, textB = ''] = kb[i] ?? []
+      if (kindA !== kindB) { return kindA - kindB }
+      texts ||= textA < textB ? -1 : textA > textB ? 1 : 0
+    }
+    return texts
+  }
+  const sorted = [...contained.keys()].sort((a, b) => contained.get(a)! - contained.get(b)! || compareRanks(a, b))
+  const ranks = new Map<string, number>()
+  sorted.forEach((pattern, i) => {
+    const previous = sorted[i - 1]
+    const tied = previous !== undefined && contained.get(previous) === contained.get(pattern) && compareRanks(previous, pattern) === 0
+    ranks.set(pattern, tied ? ranks.get(previous)! : i)
+  })
+  return ranks
+}
+
+const RANKED_MATCHER_CODE = `(m => (method, path) => m(method, path).map(r => r.data).sort((a, b) => a.rank - b.rank))`
+
 /**
  * Build a route-rules router over the rules that apply to a request with `method` (a page
  * request by default): patterns are registered under `baseURL`, and a lookup resolves every
- * pattern it matches, least specific first.
+ * pattern it matches, least specific first, as ranked by {@link rankRouteRulePatterns}.
  *
  * @internal
  */
 export function createRouteRulesRouter (allRoutes: RouteRulesRoute[], baseURL: string, method = 'GET'): RouteRulesRouter {
   const routes = resolveMethodRouteRulesRoutes(allRoutes, method)
   const base = baseURL.endsWith('/') ? baseURL.slice(0, -1) : baseURL
-  const router = createRouter<Record<string, any>>()
-  for (const route of routes) {
-    addRoute(router, '', base + route.route, route.data)
+  const ranks = rankRouteRulePatterns([...new Set(allRoutes.map(route => base + parseRouteRulesRoute(route).path))], compareRoutes, 'any')
+  const createRankedRouter = (routes: RouteRulesRoute[]) => {
+    const router = createRouter<RankedRouteRules>()
+    for (const route of routes) {
+      addRoute(router, '', base + route.route, { rank: ranks.get(base + route.route)!, data: route.data })
+    }
+    return router
   }
+  const router = createRankedRouter(routes)
+  const matchAllRanked = (method: string, path: string) => findAllRoutes(router, method, path).map(route => route.data).sort((a, b) => a.rank - b.rank)
 
   return {
     routes,
-    matchAll: (method, path) => findAllRoutes(router, method, path).map(route => route.data),
-    compileToString (options) {
-      // a lone catch-all under no base matches every path, so it compiles to its data rather
+    matchAll: (method, path) => matchAllRanked(method, path).map(route => route.data),
+    matchAllRanked,
+    compileToString ({ filter, serialize = JSON.stringify } = {}) {
+      const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
+      const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
+      // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
-      if (base || routes.length !== 1 || routes[0]!.route !== '/**') {
-        return compileRouterToString(router, options)
+      if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**') {
+        const ranked = serializeRanked({ rank: ranks.get('/**')!, data: compiledRoutes[0]!.data })
+        return `/* @__PURE__ */ (() => {const r=${ranked};return () => [r];})()`
       }
-      const data = (options?.serialize || JSON.stringify)(routes[0]!.data)
-      const match = `{data,params:{"_":p.slice(1)}}`
-      return `/* @__PURE__ */ (() => {const data=${data};return ((_m, p)=>(${options?.matchAll ? `[${match}]` : match}));})()`
+      const compiled = compileRouterToString(createRankedRouter(compiledRoutes), { matchAll: true, serialize: serializeRanked })
+      return `/* @__PURE__ */ ${RANKED_MATCHER_CODE}(${compiled})`
     },
   }
 }
 
 /**
- * Source of the `normalizePath` and `matchAllRouteRules` helpers a compiled matcher looks rules
- * up through, case-folding when `fold` is set: `decodeRoutePath`, `foldRouteCase` and
- * `matchAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
+ * Source of the `normalizePath` and `mergeAllRouteRules` helpers a compiled matcher looks rules
+ * up through, case-folding when `fold` is set: `decodeRoutePath`, `foldRouteCase`,
+ * `routePathReadings` and `mergeAllRouteRules` are inlined by source so that the runtime lookup and the build-time key
  * normalisation cannot drift apart.
  *
  * @internal
@@ -459,7 +712,8 @@ export function genNormalizePathCode (fold: boolean): string {
     `const decodeRoutePath = ${decodeRoutePath.toString()}`,
     `const encodeRoutePath = ${encodeRoutePath.toString()}`,
     fold ? `const foldRouteCase = ${foldRouteCase.toString()}` : ``,
-    `const matchAllRouteRules = ${matchAllRouteRules.toString()}`,
+    `const routePathReadings = ${routePathReadings.toString()}`,
+    `const mergeAllRouteRules = ${mergeAllRouteRules.toString()}`,
     `const normalizePath = (path) => {`,
     `  if (typeof path !== 'string') { return path }`,
     `  return encodeRoutePath(${fold ? 'foldRouteCase(decodeRoutePath(path))' : 'decodeRoutePath(path)'})`,
@@ -491,13 +745,7 @@ export function resolveWildcardRedirect<T extends { redirect?: unknown }> (rules
   const redirect = rules.redirect as { to: string, base?: string } | string | undefined
   if (!redirect || typeof redirect !== 'object') { return rules }
   const pathname = path.replace(/[?#].*$/, '')
-  const base = redirect.base
-  let tail = pathname
-  if (base) {
-    tail = /\*\*|:\w+[?*+]/.test(base)
-      ? (pathname.startsWith(base) ? pathname.slice(base.length) : pathname)
-      : base.split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
-  }
+  let tail = (redirect.base || '').split('/').slice(1).reduce(rest => rest.replace(/^(?:\/|%2f)+(?:(?!%2f)[^/])*/i, ''), pathname)
   tail = tail.replace(/^(?:[/\\]|%(?:25)*(?:2f|5c))+/i, '/')
   if (tail === '/') { tail = '' }
   const to = redirect.to
@@ -535,5 +783,5 @@ export function createNormalizedRouteRulesRouter (routes: RouteRulesRoute[], bas
     normalizedKeys.set(key, original)
     return { ...route, route: path }
   })
-  return createRouteRulesRouter(normalizedRoutes, normalizeRouteRulePath(String(baseURL || ''), fold), method)
+  return createRouteRulesRouter(normalizedRoutes, normalizeRouteRulePath(escapeEncodedRouteSyntax(String(baseURL || '')), fold), method)
 }

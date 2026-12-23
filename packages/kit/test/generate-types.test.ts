@@ -545,6 +545,25 @@ describe('tsConfig generation', () => {
     })
   })
 
+  it('should add type references for modules registered with options', async () => {
+    const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+      modules: [
+        ['delayed-module-0', { flag: true }],
+        ['@scope/module', { flag: true }],
+        ['./modules/local', { flag: true }],
+        ['~/modules/aliased', { flag: true }],
+        ['/my-app/modules/absolute', { flag: true }],
+        [() => {}, { flag: true }],
+      ],
+    }))
+    for (const contents of [declaration, nodeDeclaration]) {
+      expect(contents.match(/\/\/\/ <reference types="[^"]*" \/>/g)).toEqual([
+        '/// <reference types="delayed-module-0" />',
+        '/// <reference types="@scope/module" />',
+      ])
+    }
+  })
+
   it('should add the declarations of a module registered by a path outside the project root', async () => {
     await withTempDir({
       'shared/module.mjs': 'export default {}',
@@ -620,6 +639,143 @@ describe('tsConfig generation', () => {
         }))
         expect(tsConfig.files).toEqual(['./nuxt.d.ts', join(moduleDir, 'module.d.mts')])
       }
+    })
+  })
+
+  it('should only reference the types of a module registered by name that resolves outside the project root', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'packages/linked-module/package.json': { name: 'linked-module', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'packages/linked-module/dist/module.mjs': 'export default {}',
+      'packages/linked-module/dist/module.d.mts': 'export {}\n',
+      'packages/linked-module/dist/module.d.cts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      await fsp.mkdir(join(rootDir, 'node_modules'))
+      await fsp.symlink(join(dir, 'packages/linked-module'), join(rootDir, 'node_modules/linked-module'), 'junction')
+      const { tsConfig, legacyTsConfig, declaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules')],
+        modules: ['linked-module'],
+        _installedModules: [{ meta: { name: 'linked-module' }, entryPath: 'linked-module', timings: {} }],
+      }))
+      expect(tsConfig.files).toBeUndefined()
+      expect(legacyTsConfig.files).toBeUndefined()
+      expect(declaration).toContain('/// <reference types="linked-module" />')
+    })
+  })
+
+  it('should reference the declaration file of modules not resolvable from typesDir', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'base/node_modules/layer-only/package.json': { name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'base/node_modules/layer-only/dist/module.mjs': 'export default {}',
+      'base/node_modules/layer-only/dist/module.d.mts': 'export {}\n',
+      'base/node_modules/subpath-only/package.json': { name: 'subpath-only', type: 'module', exports: { './nuxt': { types: './dist/nuxt.d.mts', import: './dist/nuxt.mjs' } } },
+      'base/node_modules/subpath-only/dist/nuxt.mjs': 'export default {}',
+      'base/node_modules/subpath-only/dist/nuxt.d.mts': 'export {}\n',
+      'base/node_modules/aliased-only/package.json': { name: 'aliased-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'base/node_modules/aliased-only/dist/module.mjs': 'export default {}',
+      'base/node_modules/aliased-only/dist/module.d.mts': 'export {}\n',
+      'dep/node_modules/dep-only/package.json': { name: 'dep-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } },
+      'dep/node_modules/dep-only/dist/module.mjs': 'export default {}',
+      'dep/node_modules/dep-only/dist/module.d.mts': 'export {}\n',
+      ...Object.fromEntries(Object.entries(fakePackage('root-module', 'export default {}', { types: './index.d.ts' })).map(([path, contents]) => [join('app', path), contents])),
+      'app/node_modules/root-module/index.d.ts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const nuxt = mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        alias: { '#aliased-only': join(dir, 'base/node_modules/aliased-only/dist/module.mjs') },
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'base/node_modules'), join(dir, 'dep/node_modules')],
+        modules: ['root-module', 'layer-only', 'subpath-only/nuxt', '#aliased-only', 'dep-only'],
+      })
+      nuxt.options._layers = [
+        { config: { rootDir, srcDir: rootDir }, cwd: rootDir, configFile: join(rootDir, 'nuxt.config.ts') },
+        { config: { rootDir: join(dir, 'base'), srcDir: join(dir, 'base') }, cwd: join(dir, 'base'), configFile: join(dir, 'base/nuxt.config.ts') },
+      ]
+      const { declaration, nodeDeclaration } = await _generateTypes(nuxt)
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="root-module" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/layer-only/dist/module.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/subpath-only/dist/nuxt.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../base/node_modules/aliased-only/dist/module.d.mts" />')
+        expect(contents).toContain('/// <reference path="../../dep/node_modules/dep-only/dist/module.d.mts" />')
+        expect(contents).not.toContain('/// <reference types="layer-only" />')
+        expect(contents).not.toContain('/// <reference types="subpath-only" />')
+        expect(contents).not.toContain('/// <reference types="aliased-only" />')
+        expect(contents).not.toContain('/// <reference types="dep-only" />')
+      }
+    })
+  })
+
+  it('should follow modulesDir order when resolving declarations for modules not resolvable from typesDir', async () => {
+    const manifest = { name: 'shared-layer-mod', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }
+    await withTempDir({
+      'app/package.json': '{}',
+      'z-layer/node_modules/shared-layer-mod/package.json': manifest,
+      'z-layer/node_modules/shared-layer-mod/dist/module.mjs': 'export default {}',
+      'z-layer/node_modules/shared-layer-mod/dist/module.d.mts': 'export {}\n',
+      'a-layer/node_modules/shared-layer-mod/package.json': manifest,
+      'a-layer/node_modules/shared-layer-mod/dist/module.mjs': 'export default {}',
+      'a-layer/node_modules/shared-layer-mod/dist/module.d.mts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'z-layer/node_modules'), join(dir, 'a-layer/node_modules')],
+        modules: ['shared-layer-mod'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference path="../../z-layer/node_modules/shared-layer-mod/dist/module.d.mts" />')
+        expect(contents).not.toContain('a-layer/node_modules/shared-layer-mod')
+      }
+    })
+  })
+
+  it('should not emit declaration path references for internal _modules not resolvable from typesDir', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      'nuxt-pkg/node_modules/internal-mod/package.json': { name: 'internal-mod', type: 'module', exports: { '.': { types: './dist/types.d.mts', import: './dist/module.mjs' } } },
+      'nuxt-pkg/node_modules/internal-mod/dist/module.mjs': 'export default {}',
+      'nuxt-pkg/node_modules/internal-mod/dist/types.d.mts': 'export {}\n',
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(rootDir, 'node_modules'), join(dir, 'nuxt-pkg/node_modules')],
+        _modules: ['internal-mod'],
+      }))
+      for (const contents of [declaration, nodeDeclaration]) {
+        expect(contents).toContain('/// <reference types="internal-mod" />')
+        expect(contents).not.toContain('nuxt-pkg/node_modules/internal-mod')
+      }
+    })
+  })
+
+  it('should resolve an installed module from the modules directories of the nuxt instance', async () => {
+    await withTempDir({
+      'app/package.json': '{}',
+      ...Object.fromEntries(Object.entries(fakePackage('layer-module', 'export default {}')).map(([path, contents]) => [join('layer', path), contents])),
+    }, async (dir) => {
+      const rootDir = join(dir, 'app')
+      const { legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        rootDir,
+        srcDir: rootDir,
+        buildDir: join(rootDir, '.nuxt'),
+        modulesDir: [join(dir, 'layer/node_modules')],
+        _installedModules: [{ meta: { name: 'layer-module', rawPath: 'layer-module' }, entryPath: 'layer-module', timings: {} }],
+      }))
+
+      expect(legacyTsConfig.include).toContain(join(relative(join(rootDir, '.nuxt'), join(dir, 'layer/node_modules/layer-module')), 'runtime'))
     })
   })
 
@@ -767,6 +923,33 @@ describe('tsConfig generation', () => {
       expect(paths[alias]?.[0], `alias-loop substitution for ${alias}`).toMatch(pattern)
       expect(paths[`${alias}-hooked`]?.[0], `resolveConfig substitution for ${alias}-hooked`).toMatch(pattern)
     }
+  })
+
+  it('should fall back to `.d.mts` declarations for an alias to a directory that holds them', async () => {
+    await withTempDir({
+      'node_modules/pkg/dist/app/index.mjs': 'export {}',
+      'node_modules/pkg/dist/app/index.d.mts': 'export {}',
+      'src/index.ts': 'export {}',
+    }, async (dir) => {
+      const nuxt = mockNuxtWithOptions({
+        rootDir: dir,
+        srcDir: dir,
+        buildDir: join(dir, '.nuxt'),
+        modulesDir: [join(dir, 'node_modules')],
+        alias: { '#esm': join(dir, 'node_modules/pkg/dist/app/'), '#src': join(dir, 'src/') },
+        _layers: [{ config: { rootDir: dir, srcDir: dir } }],
+      } as NuxtConfig)
+
+      const { tsConfig, serverTsConfig } = await _generateTypes(nuxt)
+
+      for (const config of [tsConfig, serverTsConfig]) {
+        const paths = config.compilerOptions?.paths
+        expect(paths?.['#esm']).toEqual(['../node_modules/pkg/dist/app', '../node_modules/pkg/dist/app/index.d.mts'])
+        expect(paths?.['#esm/*']).toEqual(['../node_modules/pkg/dist/app/*', '../node_modules/pkg/dist/app/*.d.mts', '../node_modules/pkg/dist/app/*/index.d.mts'])
+        expect(paths?.['#src']).toEqual(['../src'])
+        expect(paths?.['#src/*']).toEqual(['../src/*'])
+      }
+    })
   })
 
   it('should add #build after #components to paths', async () => {

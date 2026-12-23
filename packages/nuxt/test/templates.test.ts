@@ -1,6 +1,8 @@
 import { existsSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { relative, resolve } from 'pathe'
+import { join, relative, resolve } from 'pathe'
 import ts from 'typescript'
 
 // `templates.ts` re-imports `./app.ts`, which reads `defaultTemplates.*` at
@@ -460,6 +462,162 @@ describe('schemaNodeTemplate', () => {
     expect(block('NuxtOptions')).toContain('["myModule"]: ')
     expect(block('NuxtConfig')).toContain('["devtools"]?: ')
     expect(block('NuxtConfig')).toContain('["telemetry"]?: ')
+  })
+
+  it('imports a module that only resolves from a layer by a path relative to the types directory', async () => {
+    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-layer-module-'))
+    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+
+    const layerModDir = join(rootDir, 'layers/base/node_modules/layer-only')
+    await mkdir(join(layerModDir, 'dist'), { recursive: true })
+    await writeFile(join(layerModDir, 'package.json'), JSON.stringify({ name: 'layer-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }))
+    await writeFile(join(layerModDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(layerModDir, 'dist/module.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface Options { classSuffix: string }
+declare const mod: NuxtModule<Options, Options, false>
+export default mod
+`)
+
+    const legacyModDir = join(rootDir, 'layers/base/node_modules/legacy-only')
+    await mkdir(join(legacyModDir, 'dist'), { recursive: true })
+    await mkdir(join(legacyModDir, 'types'), { recursive: true })
+    await writeFile(join(legacyModDir, 'package.json'), JSON.stringify({ name: 'legacy-only', main: './dist/module.mjs', types: './types/index.d.ts' }))
+    await writeFile(join(legacyModDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(legacyModDir, 'types/index.d.ts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface LegacyOptions { enabled: boolean }
+declare const mod: NuxtModule<LegacyOptions, LegacyOptions, false>
+export default mod
+`)
+
+    const subpathModDir = join(rootDir, 'layers/base/node_modules/subpath-only')
+    await mkdir(join(subpathModDir, 'dist'), { recursive: true })
+    await writeFile(join(subpathModDir, 'package.json'), JSON.stringify({ name: 'subpath-only', type: 'module', exports: { './nuxt': { import: './dist/nuxt.mjs', types: './dist/nuxt.d.mts' } } }))
+    await writeFile(join(subpathModDir, 'dist/nuxt.mjs'), 'export default {}')
+    await writeFile(join(subpathModDir, 'dist/nuxt.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface SubpathOptions { prefix: string }
+declare const mod: NuxtModule<SubpathOptions, SubpathOptions, false>
+export default mod
+`)
+
+    const linkedSourceDir = join(rootDir, 'packages/linked-only')
+    await mkdir(join(linkedSourceDir, 'dist'), { recursive: true })
+    await writeFile(join(linkedSourceDir, 'package.json'), JSON.stringify({ name: 'linked-only', type: 'module', exports: { '.': { types: './dist/module.d.mts', import: './dist/module.mjs' } } }))
+    await writeFile(join(linkedSourceDir, 'dist/module.mjs'), 'export default {}')
+    await writeFile(join(linkedSourceDir, 'dist/module.d.mts'), `import type { NuxtModule } from '@nuxt/schema'
+export interface LinkedOptions { count: number }
+declare const mod: NuxtModule<LinkedOptions, LinkedOptions, false>
+export default mod
+`)
+    await symlink(linkedSourceDir, join(rootDir, 'layers/base/node_modules/linked-only'), 'junction')
+
+    await mkdir(join(rootDir, 'node_modules/root-module'), { recursive: true })
+    await writeFile(join(rootDir, 'node_modules/root-module/package.json'), JSON.stringify({ name: 'root-module', type: 'module', exports: { '.': { types: './index.d.ts', import: './index.js' } } }))
+    await writeFile(join(rootDir, 'node_modules/root-module/index.js'), 'export default {}')
+    await writeFile(join(rootDir, 'node_modules/root-module/index.d.ts'), `import type { NuxtModule } from '@nuxt/schema'
+declare const mod: NuxtModule<{ rootFlag: boolean }, { rootFlag: boolean }, false>
+export default mod
+`)
+
+    const _installedModules = [
+      { meta: { name: 'layer-only', configKey: 'layerOnly' }, entryPath: 'layer-only', resolvedPath: join(layerModDir, 'dist/module.mjs') },
+      { meta: { name: 'legacy-only', configKey: 'legacyOnly', rawPath: 'legacy-only' }, entryPath: 'legacy-only/dist/module.mjs', resolvedPath: join(legacyModDir, 'dist/module.mjs') },
+      { meta: { name: 'subpath-only', configKey: 'subpathOnly' }, entryPath: 'subpath-only/nuxt', resolvedPath: join(subpathModDir, 'dist/nuxt.mjs') },
+      { meta: { name: 'linked-only', configKey: 'linkedOnly' }, entryPath: 'linked-only', resolvedPath: join(linkedSourceDir, 'dist/module.mjs') },
+      { meta: { name: 'root-module', configKey: 'rootModule' }, entryPath: 'root-module', resolvedPath: join(rootDir, 'node_modules/root-module/index.js') },
+    ]
+    const contents = await schemaNodeTemplate.getContents!({
+      nuxt: makeNuxt({ rootDir, buildDir: join(rootDir, '.nuxt'), modulesDir: [join(rootDir, 'node_modules'), join(rootDir, 'layers/base/node_modules')], extensions: ['.ts'], _installedModules } as unknown as Partial<Nuxt['options']>),
+      app: makeApp(),
+      options: {},
+    })
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/layer-only/dist/module.d.mts")')
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/legacy-only/types/index.d.ts")')
+    expect(contents).toContain('typeof import("../../layers/base/node_modules/subpath-only/dist/nuxt.d.mts")')
+    expect(contents).not.toContain('typeof import("layer-only")')
+    expect(contents).not.toContain('typeof import("legacy-only/dist/module.mjs")')
+    expect(contents).not.toContain('typeof import("subpath-only/nuxt")')
+    expect(contents).not.toContain('typeof import("linked-only")')
+    expect(contents).toContain('typeof import("root-module")')
+    expect(contents).toContain('Configuration for `layer-only`')
+    expect(contents).toContain('@see https://www.npmjs.com/package/layer-only')
+    expect(contents).toContain('["layer-only", Exclude<NuxtConfig["layerOnly"], boolean>]')
+    expect(contents).toContain('["legacy-only", Exclude<NuxtConfig["legacyOnly"], boolean>]')
+    expect(contents).toContain('["subpath-only/nuxt", Exclude<NuxtConfig["subpathOnly"], boolean>]')
+    expect(contents).toContain('["linked-only", Exclude<NuxtConfig["linkedOnly"], boolean>]')
+
+    const typesDir = join(rootDir, '.nuxt/types')
+    await mkdir(typesDir, { recursive: true })
+    const modulesPath = join(typesDir, 'modules.d.ts')
+    const usagePath = join(rootDir, 'usage.mts')
+    await writeFile(modulesPath, contents)
+    await writeFile(usagePath, `import type { NuxtConfig } from '@nuxt/schema'
+
+export const valid: NuxtConfig = {
+  layerOnly: { classSuffix: '-dark' },
+  legacyOnly: { enabled: true },
+  subpathOnly: { prefix: 'ui' },
+  linkedOnly: { count: 1 },
+  rootModule: { rootFlag: true },
+  modules: [
+    ['layer-only', { classSuffix: '-dark' }],
+    ['legacy-only', { enabled: true }],
+    ['subpath-only/nuxt', { prefix: 'ui' }],
+    ['linked-only', { count: 1 }],
+  ],
+}
+
+export const invalidLayer: NuxtConfig = {
+  // @ts-expect-error
+  layerOnly: { classSufix: '-dark' },
+}
+
+export const invalidTuple: Extract<NonNullable<NuxtConfig['modules']>[number], ['layer-only', any]> = [
+  'layer-only',
+  // @ts-expect-error
+  { classSufix: '-dark' },
+]
+
+export const invalidLegacy: NuxtConfig = {
+  // @ts-expect-error
+  legacyOnly: { enabled: 'yes' },
+}
+
+export const invalidSubpath: NuxtConfig = {
+  // @ts-expect-error
+  subpathOnly: { prefix: 123 },
+}
+
+export const invalidLinked: NuxtConfig = {
+  // @ts-expect-error
+  linkedOnly: { count: 'one' },
+}
+`)
+
+    const program = ts.createProgram([modulesPath, usagePath], {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      allowImportingTsExtensions: true,
+      noEmit: true,
+      strict: true,
+      skipLibCheck: false,
+      types: [],
+      paths: {
+        '@nuxt/schema': [resolve(import.meta.dirname, '../../schema/src/index.ts')],
+        'nuxt/schema': [resolve(import.meta.dirname, '../schema.d.ts')],
+      },
+    })
+    const diagnostics = [
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(modulesPath)),
+      ...ts.getPreEmitDiagnostics(program, program.getSourceFile(usagePath)),
+    ].map((d) => {
+      const message = ts.flattenDiagnosticMessageText(d.messageText, '\n')
+      if (!d.file || d.start === undefined) {
+        return message
+      }
+      const { line, character } = ts.getLineAndCharacterOfPosition(d.file, d.start)
+      return `${relative(rootDir, d.file.fileName)}:${line + 1}:${character + 1} ${message}`
+    })
+    expect(diagnostics).toEqual([])
   })
 
   it('compiles with `skipLibCheck: false` and infers options for classic and `.with()` modules', async () => {

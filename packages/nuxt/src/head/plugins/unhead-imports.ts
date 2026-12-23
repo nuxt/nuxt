@@ -1,19 +1,23 @@
 import { createUnplugin } from 'unplugin'
 import { generateTransform, rolldownString } from 'rolldown-string'
-import type { Identifier, ImportSpecifier } from 'estree'
 import { normalize, relative } from 'pathe'
 import { genImport } from 'knitwork'
-import { parseAndWalk } from 'oxc-walker'
 import { headDiagnostics } from '@nuxt/kit/internal'
 import { link } from 'clickable-path'
 import escapeStringRegexp from 'escape-string-regexp'
 import { JS_ID_RE, VUE_NON_SCRIPT_BLOCK_RE, VUE_SCRIPT_ID_FILTER } from '../../core/utils/index.ts'
+import { parseModule } from '../../core/utils/parse.ts'
 import { distDir } from '../../dirs.ts'
 
 const DIST_DIR_RE = new RegExp('^' + escapeStringRegexp(normalize(distDir)).replace(/\//g, '[\\\\/]'))
 
 interface UnheadImportsPluginOptions {
   rootDir: string
+}
+
+interface ParsedImportSpecifier {
+  imported: string | undefined
+  local: string
 }
 
 const UNHEAD_LIB_RE = /node_modules[/\\](?:@unhead[/\\][^/\\]+|unhead)[/\\]/
@@ -29,11 +33,10 @@ const UNHEAD_TRANSFORM_ID_FILTER = {
   exclude: [...UNHEAD_EAGER_TRANSFORM_ID_FILTER.exclude, /^virtual:/],
 }
 
-function toImports (specifiers: ImportSpecifier[]) {
+function toImports (specifiers: ParsedImportSpecifier[]) {
   return specifiers.map((specifier) => {
-    const imported = specifier.imported as Identifier | null
-    const isNamedImport = imported && imported.name !== specifier.local.name
-    return isNamedImport ? `${imported.name} as ${specifier.local.name}` : specifier.local.name
+    const isNamedImport = specifier.imported && specifier.imported !== specifier.local
+    return isNamedImport ? `${specifier.imported} as ${specifier.local}` : specifier.local
   })
 }
 
@@ -55,28 +58,43 @@ export const UnheadImportsPlugin = (options: UnheadImportsPluginOptions) => crea
         code: { include: UnheadVueRE },
       },
       async handler (code, id, meta?: unknown) {
-        const s = rolldownString(code, id, meta)
-        const unheadSpecifiers: ImportSpecifier[] = []
-        const headSpecifiers: ImportSpecifier[] = []
-        parseAndWalk(code, id, function (node) {
-          if (node.type !== 'ImportDeclaration') { return }
-          const source = String(node.source.value)
-          if (source === UnheadVue) {
-            unheadSpecifiers.push(...node.specifiers as ImportSpecifier[])
-            s.remove(node.start, node.end)
-          } else if (source === '#app/composables/head') {
-            headSpecifiers.push(...node.specifiers as ImportSpecifier[])
-            s.remove(node.start, node.end)
+        const parsed = parseModule(code, id)
+        const unheadSpecifiers: ParsedImportSpecifier[] = []
+        const headSpecifiers: ParsedImportSpecifier[] = []
+        const rangesToRemove: Array<[number, number]> = []
+
+        for (const imp of parsed.module.staticImports) {
+          const source = imp.moduleRequest.value
+          if (source !== UnheadVue && source !== '#app/composables/head') {
+            continue
           }
-        })
+          const target = source === UnheadVue ? unheadSpecifiers : headSpecifiers
+          for (const entry of imp.entries) {
+            target.push({
+              imported: entry.importName.kind === 'Name' ? entry.importName.name ?? undefined : undefined,
+              local: entry.localName.value,
+            })
+          }
+          rangesToRemove.push([imp.start, imp.end])
+        }
+
+        if (!rangesToRemove.length) {
+          return
+        }
+
+        const s = rolldownString(code, id, meta)
+        for (let i = 0; i < rangesToRemove.length; i++) {
+          const [start, end] = rangesToRemove[i]!
+          s.remove(start, end)
+        }
 
         if (!unheadSpecifiers.length && !headSpecifiers.length) {
           return generateTransform(s, id)
         }
 
         const { unheadVueComposablesImports } = await import('@unhead/vue')
-        const composablesFromUnhead = unheadSpecifiers.filter(specifier => unheadVueComposablesImports[UnheadVue].includes((specifier.imported as Identifier)?.name))
-        const unheadOnlySpecifiers = unheadSpecifiers.filter(specifier => !unheadVueComposablesImports[UnheadVue].includes((specifier.imported as Identifier)?.name))
+        const composablesFromUnhead = unheadSpecifiers.filter(specifier => specifier.imported && unheadVueComposablesImports[UnheadVue].includes(specifier.imported))
+        const unheadOnlySpecifiers = unheadSpecifiers.filter(specifier => !specifier.imported || !unheadVueComposablesImports[UnheadVue].includes(specifier.imported))
         if (composablesFromUnhead.length) {
           // warn if user has imported from @unhead/vue themselves
           if (!normalize(id).includes('node_modules')) {

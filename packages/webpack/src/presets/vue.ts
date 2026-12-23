@@ -1,3 +1,5 @@
+import { getVueFeatureFlags } from '@nuxt/kit/internal'
+
 import VueSSRClientPlugin from '../plugins/vue/client.ts'
 import VueSSRServerPlugin from '../plugins/vue/server.ts'
 import type { WebpackConfigContext } from '../utils/config.ts'
@@ -37,11 +39,5 @@ export function vue (ctx: WebpackConfigContext) {
     })
   }
 
-  // Feature flags
-  // https://github.com/vuejs/core/tree/main/packages/vue#bundler-build-feature-flags
-  ctx.config.plugins!.push(new webpack.DefinePlugin({
-    '__VUE_OPTIONS_API__': String(ctx.nuxt.options.vue.optionsApi),
-    '__VUE_PROD_DEVTOOLS__': 'false',
-    '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': Boolean(ctx.nuxt.options.debug && ctx.nuxt.options.debug.hydration),
-  }))
+  ctx.config.plugins!.push(new webpack.DefinePlugin(getVueFeatureFlags(ctx.nuxt)))
 }

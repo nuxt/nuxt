@@ -100,7 +100,6 @@ describe('app component head extraction', () => {
     ['a second argument', `useHead({ title: 'Site' }, { tagPriority: 'low' })`],
     ['no arguments', `useHead()`],
     ['useHeadSafe', `useHeadSafe({ title: 'Site' })`],
-    ['useServerHead', `useServerHead({ title: 'Site' })`],
     ['assigned entries', `const entry = useHead({ title: 'Site' })`],
     ['optional calls', `useHead?.({ title: 'Site' })`],
     ['conditional calls', `if (import.meta.server) { useHead({ title: 'Site' }) }`],
@@ -313,7 +312,7 @@ describe('app component head in a nuxt build', async () => {
     const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
     rootDirs.push(rootDir)
     await mkdir(rootDir, { recursive: true })
-    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev } })
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev, experimental: { componentIslands: false } } })
     await setup(nuxt, rootDir)
     const app = nuxt.apps.default = createApp(nuxt)
     const generate = () => generateApp(nuxt, app)
@@ -351,7 +350,7 @@ describe('app component head in a nuxt build', async () => {
 
   it('leaves an app component that only exists in the virtual file system alone', async () => {
     const built = await build((nuxt) => {
-      const template = addTemplate({ filename: 'virtual-app.vue', getContents: () => sfc })
+      const template = nuxt.runWithContext(() => addTemplate({ filename: 'virtual-app.vue', getContents: () => sfc }))
       nuxt.hook('app:resolve', (app) => { app.mainComponent = template.dst })
     })
     expect({ appComponentHead: built.headConfig(), removed: !!(await built.transform(sfc)) }).toEqual({ appComponentHead: [], removed: false })

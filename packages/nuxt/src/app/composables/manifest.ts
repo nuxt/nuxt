@@ -35,7 +35,7 @@ function fetchManifest (): Promise<NuxtAppManifest> {
     _manifest = fetch(buildAssetsURL(`builds/meta/${useRuntimeConfig().app.buildId}.json`), { priority: 'low', keepalive: true })
       .then((res) => {
         // native `fetch` resolves non-2xx responses; surface them with a `status` so callers
-        // (e.g. the outdated-build check) can distinguish a missing manifest from a bad payload
+        // can distinguish a missing manifest from a bad payload
         if (!res.ok) {
           const error = new Error(`[nuxt] Could not fetch app manifest: ${res.status} ${res.statusText}`) as Error & { status: number }
           error.status = res.status
@@ -74,10 +74,8 @@ export function getAppManifest (): Promise<NuxtAppManifest> {
 /** @since 3.7.4 */
 export function getRouteRules (event: NuxtRequestEvent): AppRouteRules
 export function getRouteRules (options: { path: string }): Record<string, any>
-/** @deprecated use `getRouteRules({ path })` instead */
-export function getRouteRules (url: string): Record<string, any>
-export function getRouteRules (arg: string | NuxtRequestEvent | { path: string }) {
-  const path = typeof arg === 'string' ? arg : 'url' in arg ? withoutBase(arg.url.pathname, baseURL()) : arg.path
+export function getRouteRules (arg: NuxtRequestEvent | { path: string }) {
+  const path = 'url' in arg ? withoutBase(arg.url.pathname, baseURL()) : arg.path
   try {
     return routeRulesMatcher(path)
   } catch (e) {

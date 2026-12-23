@@ -1,10 +1,10 @@
-import { promises as fsp, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, promises as fsp, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import process from 'node:process'
 import { performance } from 'node:perf_hooks'
 import { dirname, join, resolve } from 'pathe'
 import { defu } from 'defu'
 import { Diagnostic } from 'nostics'
-import { findPath, getLayerDirectories, normalizePlugin, normalizeTemplate, resolveFiles, resolvePath } from '@nuxt/kit'
+import { findPath, getLayerDirectories, normalizePlugin, normalizeTemplate, resolveFiles, resolvePath, runWithNuxtContext } from '@nuxt/kit'
 import { buildDiagnostics, pageDiagnostics, pluginDiagnostics, trackPendingTemplate } from '@nuxt/kit/internal'
 
 import { linkToAlias, logger } from '../utils.ts'
@@ -48,19 +48,35 @@ const postTemplates = new Set([
   defaultTemplates.clientPluginTemplate.filename,
   defaultTemplates.serverPluginTemplate.filename,
   defaultTemplates.pluginsDeclaration.filename,
+  defaultTemplates.nuxtConfigTemplate.filename,
 ])
 
-export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?: (template: ResolvedNuxtTemplate<any>) => boolean } = {}) {
+interface GenerateOptions {
+  filter?: (template: ResolvedNuxtTemplate<any>) => boolean
+  /** Compile the templates the app already has without resolving it again, and throw if one cannot be compiled. */
+  recompile?: boolean
+}
+
+export function generateApp (nuxt: Nuxt, app: NuxtApp, options: GenerateOptions = {}) {
+  return runWithNuxtContext(nuxt, () => generateAppInContext(nuxt, app, options))
+}
+
+async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = false, ...options }: GenerateOptions) {
   const generateStart = performance.now()
-  await resolveApp(nuxt, app)
-  const resolvedAt = performance.now()
+  let resolvedAt = generateStart
+  let scannedAt = generateStart
 
-  app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates) as NuxtTemplate[]
+  if (!recompile) {
+    await resolveApp(nuxt, app)
+    resolvedAt = performance.now()
 
-  await nuxt.callHook('app:templates', app)
-  const scannedAt = performance.now()
+    app.templates = Object.values(defaultTemplates).concat(nuxt.options.build.templates)
 
-  app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+    await nuxt.callHook('app:templates', app)
+    scannedAt = performance.now()
+
+    app.templates = app.templates.map(tmpl => normalizeTemplate(tmpl, nuxt.options.buildDir))
+  }
 
   // compile plugins first as they are needed within the nuxt.vfs
   // in order to annotate templated plugins
@@ -80,6 +96,7 @@ export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?:
   const writes: Array<() => void> = []
   const dirs = new Set<string>()
   const changedTemplates: Array<ResolvedNuxtTemplate<any>> = []
+  const errors: unknown[] = []
   const FORWARD_SLASH_RE = /\//g
   const debugTemplates = !!(nuxt.options.debug && nuxt.options.debug.templates)
   async function processTemplate (template: ResolvedNuxtTemplate) {
@@ -123,15 +140,26 @@ export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?:
   }
 
   const compileStart = performance.now()
-  for (const templates of [filteredTemplates.pre, filteredTemplates.post]) {
-    if (debugTemplates) {
-      // one at a time, so each reported time covers only that template
-      for (const template of templates) {
-        await processTemplate(template).catch(() => {})
+  const pluginSourceCache = new Map<string, Promise<string>>()
+  pluginSourceCaches.set(nuxt, pluginSourceCache)
+  try {
+    for (const templates of [filteredTemplates.pre, filteredTemplates.post]) {
+      if (debugTemplates) {
+        // one at a time, so each reported time covers only that template
+        for (const template of templates) {
+          await processTemplate(template).catch(error => errors.push(error))
+        }
+      } else {
+        await Promise.all(templates.map(template => processTemplate(template).catch(error => errors.push(error))))
       }
-    } else {
-      await Promise.allSettled(templates.map(processTemplate))
     }
+  } finally {
+    if (nuxt.options.dev || nuxt.options._prepare || recompile) {
+      pluginSourceCaches.delete(nuxt)
+    }
+  }
+  if (recompile && errors.length) {
+    throw errors[0]
   }
   const compileTime = performance.now() - compileStart
 
@@ -164,6 +192,7 @@ export async function generateApp (nuxt: Nuxt, app: NuxtApp, options: { filter?:
  * against them.
  */
 function matchesDisk (path: string, contents: string) {
+  if (!existsSync(path)) { return false }
   try {
     return readFileSync(path, 'utf8') === contents
   } catch {
@@ -197,20 +226,34 @@ export async function resolveApp (nuxt: Nuxt, app: NuxtApp) {
 
   const layerDirs = getLayerDirectories(nuxt)
   const reversedLayerDirs = layerDirs.toReversed()
-
-  app.mainComponent ||= await findPath(layerDirs.flatMap(d => [join(d.app, 'App'), join(d.app, 'app')]))
-  app.mainComponent ||= resolve(nuxt.options.appDir, 'components/welcome.vue')
-
-  app.rootComponent ||= await findPath(['~/app.root', resolve(nuxt.options.appDir, 'components/nuxt-root.vue')])
-
-  app.errorComponent ||= await findPath(layerDirs.map(d => join(d.app, 'error'))) ?? resolve(nuxt.options.appDir, 'components/nuxt-error-page.vue')
-
   const extensionGlob = nuxt.options.extensions.join(',')
 
+  const [
+    mainComponent,
+    rootComponent,
+    errorComponent,
+    layoutFilesPerLayer,
+    middlewareFilesPerLayer,
+    pluginFilesPerLayer,
+    appConfigPaths,
+  ] = await Promise.all([
+    app.mainComponent ? Promise.resolve(app.mainComponent) : findPath(layerDirs.flatMap(d => [join(d.app, 'App'), join(d.app, 'app')])),
+    app.rootComponent ? Promise.resolve(app.rootComponent) : findPath(['~/app.root', resolve(nuxt.options.appDir, 'components/nuxt-root.vue')]),
+    app.errorComponent ? Promise.resolve(app.errorComponent) : findPath(layerDirs.map(d => join(d.app, 'error'))),
+    Promise.all(layerDirs.map(dirs => resolveFiles(dirs.appLayouts, `**/*{${extensionGlob}}`))),
+    Promise.all(reversedLayerDirs.map(dirs => resolveFiles(dirs.appMiddleware, [`*{${extensionGlob}}`, `*/index{${extensionGlob}}`]))),
+    Promise.all(reversedLayerDirs.map(dirs => resolveFiles(dirs.appPlugins, [`*{${extensionGlob}}`, `*/index{${extensionGlob}}`]))),
+    Promise.all(layerDirs.map(dirs => findPath(join(dirs.app, 'app.config')))),
+  ])
+
+  app.mainComponent = mainComponent || resolve(nuxt.options.appDir, 'components/welcome.vue')
+  app.rootComponent = rootComponent
+  app.errorComponent = errorComponent ?? resolve(nuxt.options.appDir, 'components/nuxt-error-page.vue')
+
   const layouts: NuxtApp['layouts'] = {}
-  for (const dirs of layerDirs) {
-    const layoutFiles = await resolveFiles(dirs.appLayouts, `**/*{${extensionGlob}}`)
-    for (const file of layoutFiles) {
+  for (let i = 0; i < layerDirs.length; i++) {
+    const dirs = layerDirs[i]!
+    for (const file of layoutFilesPerLayer[i]!) {
       const name = getNameFromPath(file, dirs.appLayouts)
       if (!name) {
         // Ignore files like `~/layouts/index.vue` which end up not having a name at all
@@ -223,12 +266,9 @@ export async function resolveApp (nuxt: Nuxt, app: NuxtApp) {
 
   // Resolve middleware/ from all config layers, layers first
   let middleware: NuxtApp['middleware'] = []
-  for (const dirs of reversedLayerDirs) {
-    const middlewareFiles = await resolveFiles(dirs.appMiddleware, [
-      `*{${extensionGlob}}`,
-      `*/index{${extensionGlob}}`,
-    ])
-    for (const file of middlewareFiles) {
+  for (let i = 0; i < reversedLayerDirs.length; i++) {
+    const dirs = reversedLayerDirs[i]!
+    for (const file of middlewareFilesPerLayer[i]!) {
       const name = getNameFromPath(file, dirs.appMiddleware)
       if (!name) {
         // Ignore files like `~/middleware/index.vue` which end up not having a name at all
@@ -244,13 +284,9 @@ export async function resolveApp (nuxt: Nuxt, app: NuxtApp) {
   let plugins: NuxtApp['plugins'] = []
   for (let i = 0; i < reversedLayerDirs.length; i++) {
     const config = reversedLayers[i]!.config
-    const dirs = reversedLayerDirs[i]!
     plugins.push(...[
       ...(config.plugins || []),
-      ...await resolveFiles(dirs.appPlugins, [
-        `*{${extensionGlob}}`,
-        `*/index{${extensionGlob}}`,
-      ]),
+      ...pluginFilesPerLayer[i]!,
     ].map(plugin => normalizePlugin(plugin as NuxtPlugin)))
   }
 
@@ -263,16 +299,14 @@ export async function resolveApp (nuxt: Nuxt, app: NuxtApp) {
   }
 
   // Normalize and de-duplicate plugins and middleware
-  middleware = uniqueBy(await resolvePaths(nuxt, middleware.toReversed(), 'path'), 'name').reverse()
-  plugins = uniqueBy(await resolvePaths(nuxt, plugins, 'src'), 'src')
+  const [resolvedMiddleware, resolvedPlugins] = await Promise.all([
+    resolvePaths(nuxt, middleware.toReversed(), 'path'),
+    resolvePaths(nuxt, plugins, 'src'),
+  ])
+  middleware = uniqueBy(resolvedMiddleware, 'name').reverse()
+  plugins = uniqueBy(resolvedPlugins, 'src')
 
-  const configs: NuxtApp['configs'] = []
-  for (const dirs of layerDirs) {
-    const appConfigPath = await findPath(join(dirs.app, 'app.config'))
-    if (appConfigPath) {
-      configs.push(appConfigPath)
-    }
-  }
+  const configs: NuxtApp['configs'] = appConfigPaths.filter((p): p is string => Boolean(p))
 
   Object.assign(app, { middleware, plugins, configs, layouts })
 
@@ -309,21 +343,56 @@ export type AnnotatedPlugin = NuxtPlugin & ExtractedPluginMeta
 
 const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 const reportedMetadataFallbacks = new WeakMap<Nuxt, Map<string, unknown>>()
+const pluginSourceCaches = new WeakMap<Nuxt, Map<string, Promise<string>>>()
+
+export function clearPluginSourceCache (nuxt: Nuxt): void {
+  pluginSourceCaches.delete(nuxt)
+}
 
 export async function annotatePlugins (nuxt: Nuxt, plugins: NuxtPlugin[]): Promise<AnnotatedPlugin[]> {
   const _plugins: AnnotatedPlugin[] = []
   const reported = reportedMetadataFallbacks.get(nuxt) || new Map<string, unknown>()
   reportedMetadataFallbacks.set(nuxt, reported)
+  const sourceCache = pluginSourceCaches.get(nuxt)
   const reportFallback = async (plugin: NuxtPlugin, reason: unknown) => {
     if (reported.get(plugin.src) === reason) { return }
     reported.set(plugin.src, reason)
     if (!(nuxt.options.debug && nuxt.options.debug.modules) && NODE_MODULES_RE.test(await fsp.realpath(plugin.src).catch(() => plugin.src))) { return }
     reportMetadataFallback(linkToAlias(plugin.src, nuxt), reason)
   }
-  for (const plugin of plugins) {
+  const readSource = (src: string): Promise<string> => {
+    if (src in nuxt.vfs) {
+      return Promise.resolve(nuxt.vfs[src]!)
+    }
+    if (sourceCache) {
+      let pending = sourceCache.get(src)
+      if (!pending) {
+        pending = fsp.readFile(src, 'utf-8').catch((err) => {
+          sourceCache.delete(src)
+          throw err
+        })
+        sourceCache.set(src, pending)
+      }
+      return pending
+    }
+    return fsp.readFile(src, 'utf-8')
+  }
+  const sources = await Promise.all(plugins.map(plugin =>
+    readSource(plugin.src!).then(
+      code => ({ code, error: undefined }),
+      error => ({ code: undefined, error }),
+    ),
+  ))
+  for (let i = 0; i < plugins.length; i++) {
+    const plugin = plugins[i]!
+    const entry = sources[i]!
+    if (entry.error !== undefined) {
+      _plugins.push({ ...plugin, _metaUnknown: true })
+      await reportFallback(plugin, entry.error)
+      continue
+    }
     try {
-      const code = nuxt.vfs[plugin.src] ?? await fsp.readFile(plugin.src!, 'utf-8')
-      const meta = await extractMetadata(code, IS_TSX.test(plugin.src) ? 'tsx' : 'ts')
+      const meta = extractMetadata(entry.code!, IS_TSX.test(plugin.src) ? 'tsx' : 'ts')
       _plugins.push({ ...meta, ...plugin })
       if (meta._metaUnknown) {
         await reportFallback(plugin, meta)

@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { Nuxt } from '@nuxt/schema'
+import type { DevServerHandler, Nuxt, ServerHandler } from '@nuxt/schema'
 import { logger, runWithNuxtContext } from '@nuxt/kit'
-import { bundlerDiagnostics, createServerBuild } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, createServerBuild, kServerApi } from '@nuxt/kit/internal'
 
 import { bundle } from '../src/index.ts'
 
-function createNuxt (options: { _prepare?: boolean, test?: boolean, misconfiguredClientBuild?: boolean } = {}): Nuxt {
+function createNuxt (options: { _prepare?: boolean, dev?: boolean, test?: boolean, misconfiguredClientBuild?: boolean, ssr?: boolean, serverHandlers?: ServerHandler[], devServerHandlers?: DevServerHandler[] } = {}): Nuxt {
   return {
     options: {
       _prepare: false,
@@ -31,8 +31,11 @@ function createNuxt (options: { _prepare?: boolean, test?: boolean, misconfigure
       experimental: { appManifest: false },
       runtimeConfig: { app: {} },
       ssr: true,
+      plugins: [],
+      devServer: { errorChannel: '/__nuxt_dev__/error' },
       serverHandlers: [],
       devServerHandlers: [],
+      _rendererPlugins: [],
       routeRules: {},
       prerender: {},
       build: { templates: [] },
@@ -79,4 +82,28 @@ describe('warnings about the build', () => {
   it('stays quiet while `@nuxt/test-utils` reads the Vite config', async () => {
     expect(await warningsFrom({ test: true, misconfiguredClientBuild: true })).toBe('')
   })
+
+  it('reports the server handlers it does not serve', async () => {
+    const served = nuxtHandler({ route: '/api/served', handler: '/app/served.ts' })
+
+    expect(await warningsFrom({ serverHandlers: [served] })).not.toContain('Unsupported')
+    expect(await warningsFrom({
+      serverHandlers: [
+        served,
+        nuxtHandler({ route: '/api/middleware', middleware: true, handler: '/app/middleware.ts' }),
+        { route: '/api/plain', handler: '/app/plain.ts' },
+      ],
+    })).toContain('Unsupported in this build, and ignored: server handlers registered without a `nuxt` variant, server middleware.')
+    expect(await warningsFrom({ ssr: false, serverHandlers: [served] })).toContain('Unsupported in this build, and ignored: server routes and server middleware.')
+  })
+
+  it('reports only dev server handlers it does not serve', async () => {
+    const portable = Object.defineProperty({ route: '/_dev/ok', handler: () => 'ok' }, kServerApi, { value: 'nuxt' })
+    expect(await warningsFrom({ dev: true, devServerHandlers: [portable] })).not.toContain('dev server handlers')
+    expect(await warningsFrom({ dev: true, devServerHandlers: [{ route: '/_dev/h3', handler: () => 'ok' }] })).toContain('dev server handlers')
+  })
 })
+
+function nuxtHandler (entry: ServerHandler): ServerHandler {
+  return Object.defineProperty(entry, kServerApi, { value: 'nuxt' })
+}

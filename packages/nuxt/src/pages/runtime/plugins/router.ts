@@ -11,14 +11,14 @@ import { generateRouteKey } from '../utils'
 
 import { getRouteRules } from '#app/composables/manifest'
 import { defineNuxtPlugin } from '#app/nuxt'
-import { _showErrorUnlessCrawler, clearError, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
+import { _clearErrorAfterNavigation, _showErrorUnlessCrawler, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
 import _routes, { handleHotUpdate } from '#build/routes'
 import routerOptions, { hashMode } from '#build/router.options.mjs'
 import { globalMiddleware, namedMiddleware } from '#build/middleware'
-import { pageIslandRoutes } from '#build/components.islands.mjs'
+import { pageIslandRoutes } from '#build/components.islands'
 import { serverPathFallback, staticRoutes, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import { traceAsync } from '#app/internal/tracing'
@@ -183,6 +183,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const error = useError()
+    const initialError = import.meta.client ? error.value : undefined
+    let initialRoute: Pick<RouteLocationNormalized, 'path' | 'query' | 'hash'> | undefined
     // we only skip redirect handlers for component islands, not page islands
     const isServerPage = import.meta.server && nuxtApp.ssrContext?.islandContext?.name?.startsWith('page_')
 
@@ -199,9 +201,17 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       router.afterEach(async (to, _from, failure) => {
         endNavigation(to)
 
-        if (import.meta.client && !nuxtApp.isHydrating && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
-          // Clear any existing errors
-          await nuxtApp.runWithContext(clearError)
+        if (import.meta.client && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
+          const redirectedFromInitialError = nuxtApp.isHydrating
+            && !nuxtApp.payload.serverRendered
+            && initialError !== undefined
+            && error.value === initialError
+            && !!initialRoute
+            && (to.path !== initialRoute.path || to.hash !== initialRoute.hash || !isSameQuery(to.query, initialRoute.query))
+          if (!nuxtApp.isHydrating || redirectedFromInitialError) {
+            // a pending `clearError({ redirect })` clears its own error once its navigation settles
+            await nuxtApp.runWithContext(_clearErrorAfterNavigation)
+          }
         }
         if (failure) {
           await nuxtApp.callHook('page:loading:end')
@@ -236,6 +246,9 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     const resolvedInitialRoute = import.meta.client && initialURL !== router.currentRoute.value.fullPath
       ? router.resolve(initialURL)
       : router.currentRoute.value
+    if (import.meta.client) {
+      initialRoute = resolvedInitialRoute
+    }
 
     // snapshot the starting route so a plugin that calls `navigateTo`
     // during `applyPlugins` is not clobbered later on
@@ -246,7 +259,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     // prerendered payload).
     const hasDeferredRoute = import.meta.client
       && nuxtApp.isHydrating
-      && nuxtApp.payload.prerenderedAt
+      && nuxtApp.payload.prerenderedAt !== undefined
       && nuxtApp.payload.path
       && initialURL.replace(PATH_TRAILING_SLASH_RE, '') !== nuxtApp.payload.path.replace(PATH_TRAILING_SLASH_RE, '')
       && isSamePath(router.currentRoute.value.path, nuxtApp.payload.path)
@@ -312,7 +325,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       await nuxtApp.callHook('page:loading:start')
       to.meta = reactive(to.meta)
       if (nuxtApp.isHydrating && initialLayout && !isReadonly(to.meta.layout)) {
-        to.meta.layout = initialLayout as any
+        to.meta.layout = initialLayout
       }
       nuxtApp._processingMiddleware = true
       nuxtApp._middlewareTo = to
@@ -484,5 +497,17 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     return { provide: { router } }
   },
 })
+
+function isSameQuery (a: RouteLocationNormalized['query'], b: RouteLocationNormalized['query']): boolean {
+  const keysA = Object.keys(a)
+  if (keysA.length !== Object.keys(b).length) { return false }
+  for (const key of keysA) {
+    if (!(key in b)) { return false }
+    const valA = toArray(a[key])
+    const valB = toArray(b[key])
+    if (valA.length !== valB.length || valA.some((v, i) => v !== valB[i])) { return false }
+  }
+  return true
+}
 
 export default plugin

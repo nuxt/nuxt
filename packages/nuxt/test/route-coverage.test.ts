@@ -184,4 +184,73 @@ describe('markPagesCoveredByRouteRule', () => {
     expect(probes).toContain('/foo/__nuxt_route_rule_probe__')
     expect(probes.filter(path => path.endsWith('-id'))).toEqual([])
   })
+
+  it('should account for parent aliases when checking coverage of nested child routes', () => {
+    const partialNitro = createNitro({
+      '/admin/**': { ssr: false },
+    })
+    const partialMarks = isCovered(partialNitro, [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', file: 'admin/users.vue' },
+          { path: '/admin/absolute', file: 'admin/absolute.vue' },
+        ],
+      },
+    ])
+    expect(partialMarks.get('/admin')).toBe(false)
+    expect(partialMarks.get('/admin/users')).toBe(false)
+    expect(partialMarks.get('/admin/absolute')).toBe(true)
+
+    const fullNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard/**': { ssr: false },
+    })
+    const fullMarks = isCovered(fullNitro, [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', file: 'admin/users.vue' },
+        ],
+      },
+    ])
+    expect(fullMarks.get('/admin')).toBe(true)
+    expect(fullMarks.get('/admin/users')).toBe(true)
+  })
+
+  it('should account for relative child aliases under an aliased parent', () => {
+    const pages: NuxtPage[] = [
+      {
+        path: '/admin',
+        alias: '/dashboard',
+        file: 'admin.vue',
+        children: [
+          { path: 'users', alias: 'members', file: 'admin/users.vue' },
+        ],
+      },
+    ]
+
+    const partialNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard': { ssr: false },
+      '/dashboard/users': { ssr: false },
+    })
+    const partialMarks = isCovered(partialNitro, pages)
+    expect(partialMarks.get('/admin')).toBe(false)
+    expect(partialMarks.get('/admin/users')).toBe(false)
+
+    const fullNitro = createNitro({
+      '/admin/**': { ssr: false },
+      '/dashboard': { ssr: false },
+      '/dashboard/users': { ssr: false },
+      '/dashboard/members': { ssr: false },
+    })
+    const fullMarks = isCovered(fullNitro, pages)
+    expect(fullMarks.get('/admin')).toBe(true)
+    expect(fullMarks.get('/admin/users')).toBe(true)
+  })
 })

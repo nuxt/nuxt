@@ -26,6 +26,17 @@ describe('`$fetch` on the vite server', () => {
     expect(context).toEqual({ user: 'daniel' })
   })
 
+  it('seeds the event with the context of the parent request it is given', async () => {
+    const renderer: NuxtRenderer = {
+      fetch: event => Promise.resolve(Response.json({ context: { ...event.context } })),
+    }
+    const fetch = createAppFetch(() => Promise.resolve(createFetchHandler(renderer, () => ({}))))
+
+    const response = await fetch('/about', undefined, { req: new Request('http://localhost/about'), context: { user: 'daniel' } })
+
+    expect(await response.json()).toEqual({ context: { user: 'daniel' } })
+  })
+
   it('seeds the error page render with the context given', async () => {
     const renderer: NuxtRenderer = {
       fetch: event => event.url.pathname === '/__nuxt_error'

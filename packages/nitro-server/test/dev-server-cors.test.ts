@@ -1,4 +1,4 @@
-import { withBase } from 'ufo'
+import { joinURL, withBase } from 'ufo'
 import { IncomingMessage, ServerResponse } from 'node:http'
 import { Socket } from 'node:net'
 import { addRoute, createRouter, findAllRoutes, findRoute } from 'rou3'
@@ -26,9 +26,12 @@ interface SetupOptions {
   responseHeaders?: Record<string, string>
   /** A middleware after the cors one, from a plugin with `configureServer` ordered `pre`. */
   laterMiddleware?: (res: ServerResponse) => void
+  cors?: Record<string, unknown>
 }
 
-function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {}, responseHeaders = {}, laterMiddleware }: SetupOptions = {}) {
+const CATCH_ALL_ROUTE_RE = /^\/(?:\*\*(?::|$)|:\w+\(\.\*\)$)/
+
+function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules = {}, publicAssets = [], devProxy = {}, nitroResponses = {}, responseHeaders = {}, laterMiddleware, cors = { origin: [origin] } }: SetupOptions = {}) {
   const nitroBaseURL = runtimeBaseURL ? '/' : baseURL
   const stack: Connect.NextHandleFunction[] = [(_req, res, next) => {
     for (const [name, value] of Object.entries(responseHeaders)) {
@@ -55,10 +58,28 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
   for (const [route, rule] of Object.entries(routeRules)) {
     addRoute(rulesRouter, '', withBase(route, nitroBaseURL), rule)
   }
+  // the routes `NitroDevApp` registers for itself, alongside the ones above
+  const addDevAppRoute = (method: string, route: string) => {
+    if (route !== '/**' && !route.startsWith('/**:')) {
+      addRoute(router, method.toUpperCase(), withBase(route, nitroBaseURL), { route, handler: 'dev-app.ts' })
+    }
+  }
+  for (const asset of publicAssets) {
+    if (!asset.fallthrough && asset.baseURL && asset.baseURL !== '/') {
+      addDevAppRoute('', joinURL(nitroBaseURL, asset.baseURL, ':path+'))
+    }
+  }
+  for (const route of Object.keys(devProxy)) {
+    addDevAppRoute('', route)
+  }
   const nitro = {
-    options: { baseURL: nitroBaseURL, devHandlers: [], devProxy, publicAssets },
+    options: { baseURL: nitroBaseURL },
     routing: {
-      routes: { match: (method: string, path: string) => findRoute(router, method, path)?.data },
+      hasRoute: (method: string, url: string) => {
+        const pathname = new URL(withBase(url, nitroBaseURL), 'http://localhost').pathname
+        const match = findRoute(router, method, pathname)?.data ?? (method.toUpperCase() === 'HEAD' ? findRoute(router, 'GET', pathname)?.data : undefined)
+        return [match ?? []].flat().some(handler => !CATCH_ALL_ROUTE_RE.test(handler!.route))
+      },
       routeRules: { matchAll: (method: string, path: string) => findAllRoutes(rulesRouter, method, path).map(route => route.data) },
     },
   } as unknown as Nitro
@@ -66,7 +87,7 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
     options: {
       app: { baseURL },
       experimental: { runtimeBaseURL },
-      devServer: { cors: { origin: [origin] } },
+      devServer: { cors },
     },
   } as unknown as Nuxt
 
@@ -119,7 +140,10 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
     const res = new ServerResponse(req)
     let body: string | undefined
     let passedOn = false
+    let error: unknown
+    let resolveEnded!: () => void
     const ended = new Promise<void>((resolve) => {
+      resolveEnded = resolve
       const end = res.end.bind(res)
       res.end = ((chunk?: unknown) => {
         body = typeof chunk === 'string' ? chunk : undefined
@@ -129,11 +153,18 @@ function setup ({ baseURL = '/', runtimeBaseURL = false, routes = [], routeRules
     })
     const run = (index: number) => {
       if (index > 1) { passedOn = true }
-      stack[index]!(req as Connect.IncomingMessage, res, () => run(index + 1))
+      stack[index]!(req as Connect.IncomingMessage, res, (err?: unknown) => {
+        if (err) {
+          error = err
+          resolveEnded()
+          return
+        }
+        run(index + 1)
+      })
     }
     run(0)
     await ended
-    return { passedOn, body, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), marker: res.getHeader('x-nuxt-dev-assets-404') }
+    return { passedOn, body, error, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), marker: res.getHeader('x-nuxt-dev-assets-404') }
   }
 }
 
@@ -271,5 +302,13 @@ describe('dev server cors for vite routes', () => {
     })
     expect(await request('/_nuxt/missing.js', 'GET')).toMatchObject({ status: 404, allowOrigin: origin, marker: undefined })
     expect(await request('/_nuxt/marked.js', 'GET')).toMatchObject({ body: 'marked', allowOrigin: undefined, marker: undefined })
+  })
+
+  it('forwards errors thrown by the CORS origin callback to next', async () => {
+    const failure = new Error('invalid origin')
+    const request = setup({
+      cors: { origin: () => { throw failure } },
+    })
+    expect(await request('/_nuxt/entry.js', 'GET')).toMatchObject({ error: failure })
   })
 })

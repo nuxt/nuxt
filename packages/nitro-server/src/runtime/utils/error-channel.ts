@@ -2,7 +2,6 @@ import type { Channel } from 'my-bad/channel'
 import type { ErrorReport, SourceLoader } from 'my-bad'
 import type { SSRSourceMaps } from '../../augments'
 import type { H3Event } from 'nitro/h3'
-import { useNitroApp } from 'nitro/app'
 import { isMainThread } from 'node:worker_threads'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -53,7 +52,8 @@ export function renderDevBadge (event: H3Event, nonce?: string): Promise<string>
  */
 export async function createErrorReport (error: unknown, event?: H3Event): Promise<ErrorReport> {
   devError.resolveErrorPaths(error, resolveTransformPath)
-  const ssrSourceMaps = useNitroApp().ssrSourceMaps
+  // the app module imports the plugin that imports this one, so it cannot be a static import
+  const ssrSourceMaps = (await import('nitro/app')).useNitroApp().ssrSourceMaps
   canRead ||= devError.createFsAccessCheck(reportFs).catch(() => () => false)
   return devError.createErrorReport(error, {
     cwd: rootDir,

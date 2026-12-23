@@ -4,7 +4,9 @@ import { join, resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import type { Nitro, NitroConfig } from 'nitropack/types'
 import { addTemplate } from '@nuxt/kit'
+import { isDynamicRouteRuleKey, normalizeRouteRuleKey, resolveBuildId, resolveBuildTimestamp, toPayloadRouteRuleEntries } from '@nuxt/kit/internal'
 import { defu } from 'defu'
+import { compareRoutes } from 'rou3'
 
 import { createNormalizedRouteRulesRouter, resolveRouteRules } from './route-rules-utils.ts'
 import { relativeWithDot } from './utils.ts'
@@ -14,12 +16,11 @@ import { relativeWithDot } from './utils.ts'
  * `prerender` route rule, which the client reads to tell which routes have a payload file.
  */
 export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options: { baseURL: string, typesDir: string }): void {
-  const buildId = nuxt.options.runtimeConfig.app.buildId || nuxt.options.buildId
-  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId }
-  const buildTimestamp = Date.now()
+  nuxt.options.runtimeConfig.app = { ...nuxt.options.runtimeConfig.app, buildId: resolveBuildId(nuxt) }
 
   const manifestPrefix = joinURL(nuxt.options.app.buildAssetsDir, 'builds')
   const tempDir = join(nuxt.options.buildDir, 'manifest')
+  const bundledManifest = join(nuxt.options.buildDir, 'app-manifest.json')
 
   nitroConfig.prerender ||= {}
   nitroConfig.prerender.ignore ||= []
@@ -40,7 +41,7 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
     },
   )
 
-  nuxt.options.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+  nuxt.options.alias['#app-manifest'] = bundledManifest
 
   // keeps the generated tsconfigs independent of the build id
   addTemplate({
@@ -57,18 +58,20 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
   // write stub manifest before build so external import of #app-manifest can be resolved
   if (!nuxt.options._prepare && !nuxt.options.dev) {
     nuxt.hook('build:before', async () => {
-      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
+      const manifest = JSON.stringify({
+        id: resolveBuildId(nuxt),
+        timestamp: resolveBuildTimestamp(nuxt),
         prerendered: [],
-      }))
+      })
+      await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
+      await fsp.writeFile(join(tempDir, `meta/${resolveBuildId(nuxt)}.json`), manifest)
+      await fsp.writeFile(bundledManifest, manifest)
     })
   }
 
   nuxt.hook('nitro:config', (config) => {
     config.alias ||= {}
-    config.alias['#app-manifest'] = join(tempDir, `meta/${buildId}.json`)
+    config.alias['#app-manifest'] = bundledManifest
   })
 
   nuxt.hook('nitro:init', (nitro) => {
@@ -90,30 +93,30 @@ export function setupAppManifest (nuxt: Nuxt, nitroConfig: NitroConfig, options:
         }
       }
 
+      // read here, as they change when the build cache cannot be used
+      const id = resolveBuildId(nuxt)
+      const timestamp = resolveBuildTimestamp(nuxt)
       const manifest = {
-        id: buildId,
-        timestamp: buildTimestamp,
+        id,
+        timestamp,
         prerendered: nuxt.options.dev ? [] : [...prerenderedRoutes].sort(),
       }
 
       await fsp.mkdir(join(tempDir, 'meta'), { recursive: true })
-      await fsp.writeFile(join(tempDir, 'latest.json'), JSON.stringify({
-        id: buildId,
-        timestamp: buildTimestamp,
-      }))
-      await fsp.writeFile(join(tempDir, `meta/${buildId}.json`), JSON.stringify(manifest))
+      await fsp.writeFile(join(tempDir, 'latest.json'), JSON.stringify({ id, timestamp }))
+      await fsp.writeFile(join(tempDir, `meta/${id}.json`), JSON.stringify(manifest))
+      await fsp.writeFile(bundledManifest, JSON.stringify(manifest))
     })
   })
 }
 
-const CATCH_ALL_RE = /(?:\/\*\*(?::[^/]+)?|:\w+[*+])$/
-const TRAILING_SLASHES_RE = /\/+$/
 const PAYLOAD_RULE_KEYS = ['isr', 'cache', 'swr', 'redirect', 'proxy', 'headers', 'cors']
 
 /**
- * Add a `_payload.json` route rule for every route that sets its own caching,
- * redirect, proxy, headers or cors, is rendered only on the client, or in development is
- * prerendered, so its payload URL resolves to the same server rules as the route.
+ * Add a `_payload.json` route rule for every route that sets its own caching, redirect, proxy,
+ * headers or cors, or in development is prerendered, so its payload URL carries the same rules
+ * for build output and the prerenderer. A payload rule a key without a dynamic segment derives
+ * takes no rules from a key with one.
  */
 export function setupPayloadRouteRules (nuxt: Nuxt): void {
   if (nuxt.options.dev) {
@@ -130,30 +133,34 @@ export function setupPayloadRouteRules (nuxt: Nuxt): void {
   nuxt.hook('nitro:init', (nitro) => {
     const addPayloadRouteRules = (nitro: Nitro) => {
       const generatedKeys: string[] = []
+      const contributions: Array<[payloadKey: string, dynamic: boolean, defaults: Record<string, any>]> = []
       const previouslyGenerated = new Set(nuxt.options._payloadRouteRuleKeys)
-      const payloadSuffix = '/_payload.json'
       const fold = !nuxt.options.router.options.sensitive
       const routeRulesMatcher = createNormalizedRouteRulesRouter(Object.entries(nitro.options.routeRules).map(([route, data]) => ({ route, data })), '', fold)
-      for (const [route, value] of Object.entries(nitro.options.routeRules)) {
-        if (route !== '/__nuxt_error' && !CATCH_ALL_RE.test(route) && !route.endsWith(payloadSuffix)) {
-          const payloadKey = route.replace(TRAILING_SLASHES_RE, '') + payloadSuffix
-          const ssr = defu(value, resolveRouteRules(routeRulesMatcher, route, fold)).ssr !== false
-          const setsRules = PAYLOAD_RULE_KEYS.some(key => key in value)
-          if (!ssr && !setsRules && resolveRouteRules(routeRulesMatcher, payloadKey, fold).ssr === false) { continue }
-          if (!ssr || setsRules || (value.prerender && nuxt.options.dev)) {
-            const defaults = { ssr } as Record<string, any>
-            for (const key of [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []]) {
-              if (key in value) {
-                defaults[key] = value[key as keyof typeof value]
-              }
-            }
-            const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
-            nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
-            if (!authored) { generatedKeys.push(payloadKey) }
-          }
+      const routeRules = { ...nitro.options.routeRules }
+      // the most specific key goes first, so its rules take precedence for a payload key several keys lift onto
+      for (const [payloadKey, route] of toPayloadRouteRuleEntries(Object.keys(routeRules), fold, 'segment', undefined, compareRoutes).reverse()) {
+        if (route === '/__nuxt_error' || payloadKey === route) { continue }
+        const value = routeRules[route]!
+        const ssr = defu(value, resolveRouteRules(routeRulesMatcher, route, fold)).ssr !== false
+        const keys = [...PAYLOAD_RULE_KEYS, ...nuxt.options.dev && ssr ? ['prerender'] : []].filter(key => value[key as keyof typeof value] !== undefined)
+        if (!keys.length) { continue }
+        const defaults: Record<string, any> = {}
+        for (const key of keys) {
+          defaults[key] = value[key as keyof typeof value]
         }
+        contributions.push([payloadKey, isDynamicRouteRuleKey(route), defaults])
       }
-      nuxt.options._payloadRouteRuleKeys = generatedKeys
+      const staticKeys = new Set(contributions.filter(([, dynamic]) => !dynamic).map(([payloadKey]) => normalizeRouteRuleKey(payloadKey, fold)))
+      for (const [payloadKey, dynamic, defaults] of contributions) {
+        // the server matches a payload key a static key derives, so it takes no rules from a dynamic key
+        if (dynamic && staticKeys.has(normalizeRouteRuleKey(payloadKey, fold))) { continue }
+        const authored = !previouslyGenerated.has(payloadKey) && nitro.options.routeRules[payloadKey] !== undefined
+        nitro.options.routeRules[payloadKey] = defu(nitro.options.routeRules[payloadKey], defaults)
+        if (!authored) { generatedKeys.push(payloadKey) }
+      }
+      nuxt.options._payloadRouteRuleKeys = [...new Set(generatedKeys)]
+      nuxt.options._dynamicPayloadRouteRuleKeys = nuxt.options._payloadRouteRuleKeys.filter(key => !staticKeys.has(normalizeRouteRuleKey(key, fold)))
     }
     nitro.hooks.hook('build:before', addPayloadRouteRules)
     // the prerenderer is created from the nitro config, without the rules added at `build:before`

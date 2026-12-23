@@ -208,5 +208,41 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string, runtime: string }) => `Run \`${p.installCommand}\` to install it, or remove \`${p.runtime}\` to build with Nitro v3.`,
       docs: false,
     },
+    NUXT_B1038: {
+      why: (p: { version?: string, range?: string }) => {
+        const needed = p.range ? `\`vue-router@${p.range}\`` : '`vue-router`'
+        return p.version
+          ? `Pages need ${needed}, but the project has \`vue-router@${p.version}\` installed.`
+          : `Pages need ${needed}, which the project does not have installed.`
+      },
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
+    NUXT_B1039: {
+      why: (p: { name: string, reason: string }) => `\`${p.name}\` is not installed, and Nitro needs it for ${p.reason}.`,
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
+      docs: false,
+    },
+    NUXT_B1040: {
+      why: (p: { builder: string, modules: string }) => `These modules depend on an \`@nuxt/kit\` that predates support for the \`${p.builder}\` server builder, so a server registration they write for a specific Nitro version can be skipped: ${p.modules}.`,
+      fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
+      docs: false,
+    },
+    NUXT_B1041: {
+      why: '`chokidar` is not installed, so file watching could not be started.',
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or use \`experimental.watcher: 'builder'\` with Vite.`,
+      docs: false,
+    },
+    NUXT_B1042: {
+      why: (p: { directive: string, blocked: string, location?: string, reportOnly?: boolean }) =>
+        `Content Security Policy${p.reportOnly ? ' (report-only)' : ''} blocked ${p.blocked} under \`${p.directive}\`${p.location ? ` (${p.location})` : ''}.`,
+      fix: (p: { hint: string }) => p.hint,
+      docs: false,
+    },
+    NUXT_B1043: {
+      why: (p: { source: string, value: string }) => `Content Security Policy value ${p.value} from ${p.source} was dropped because it is unsafe to emit.`,
+      fix: (p: { expected: string }) => p.expected,
+      docs: false,
+    },
   },
 })

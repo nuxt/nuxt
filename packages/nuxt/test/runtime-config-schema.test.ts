@@ -2,6 +2,8 @@ import fc from 'fast-check'
 import { snakeCase } from 'scule'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
+import { getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import { withDiagnostics } from '../../../test/capture-console.ts'
 
 import { applyRuntimeConfigSchema, formatRuntimeConfigIssues, toEnvKey } from '../src/runtime/server/runtime-config/schema'
 import { createRuntimeConfig } from '../src/runtime/server/runtime-config'
@@ -22,6 +24,13 @@ describe('applyRuntimeConfigSchema', () => {
     )
     expect(issues).toEqual([])
     expect(config).toEqual({ name: '0123', port: 4.5, workers: 4, secure: false, empty: null, list: ['b'], mode: 'prod', any: { a: 1 } })
+  })
+
+  it('should coerce environment variables for a `null` value to a string, or to `null`', () => {
+    const runtimeConfig = { a: null, b: null, c: null }
+    const { config, issues } = apply(runtimeConfig, getRuntimeConfigSchema(runtimeConfig), { NUXT_A: '123', NUXT_B: 'true', NUXT_C: 'null' })
+    expect(issues).toEqual([])
+    expect(config).toEqual({ a: '123', b: 'true', c: null })
   })
 
   it('should report values that cannot be coerced, keeping their defaults', () => {
@@ -643,8 +652,10 @@ describe('createRuntimeConfig', () => {
     vi.stubEnv('NUXT_PORT', 'abc')
     const useRuntimeConfig = createRuntimeConfig({ port: 3000 }, { p: { port: 'n' } })
 
-    expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
-    expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+    withDiagnostics(() => {
+      expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+      expect(() => useRuntimeConfig()).toThrow('`port` (`NUXT_PORT`) must be number')
+    }, 'NUXT_E8014')
   })
 
   it('should assign an explicitly empty environment value', () => {
@@ -731,11 +742,13 @@ describe('createRuntimeConfig', () => {
 
   it('should report an ignored value against the built value rather than the runtime config', () => {
     vi.stubEnv('NUXT_APP_BUILD_ASSETS_DIR', '/assets/')
-    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const reportEnv = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
+    const reportMismatch = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8022').mockImplementation(() => ({}) as any)
 
     createRuntimeConfig({ app: { buildAssetsDir: '/assets/' } }, { p: { app: { p: { buildAssetsDir: 's' } } } }, undefined, ['app.buildAssetsDir'], { 'app.buildAssetsDir': '/_nuxt/' })()
 
-    expect(report).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP_BUILD_ASSETS_DIR', value: '/assets/', buildValue: '/_nuxt/' })
+    expect(reportEnv).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', env: 'NUXT_APP_BUILD_ASSETS_DIR', value: '/assets/', buildValue: '/_nuxt/' })
+    expect(reportMismatch).toHaveBeenCalledWith({ path: 'app.buildAssetsDir', value: '/assets/', buildValue: '/_nuxt/' })
   })
 
   it('should compare a build id exactly rather than as a path', () => {
@@ -751,11 +764,13 @@ describe('createRuntimeConfig', () => {
     vi.stubEnv('NITRO_ENV_EXPANSION', 'true')
     vi.stubEnv('NUXT_APP_BUILD_ID', 'other')
     vi.stubEnv('TOKEN', 'build-id')
+    const report = vi.spyOn(runtimeConfigDiagnostics, 'NUXT_E8021').mockImplementation(() => ({}) as any)
     const config = { app: { buildId: '{{TOKEN}}' } }
 
     const useRuntimeConfig = createRuntimeConfig(config, { p: { app: { p: { buildId: 's' } } } }, undefined, ['app.buildId'])
 
     expect(useRuntimeConfig().app.buildId).toBe('build-id')
+    expect(report).toHaveBeenCalledWith({ path: 'app.buildId', env: 'NUXT_APP_BUILD_ID', value: 'other', buildValue: '{{TOKEN}}' })
   })
 
   it('should treat a relative path setting as the root it resolves to', () => {

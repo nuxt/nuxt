@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createEvent, options, render } from './harness'
+import { createEvent, options, payloadError, render } from './harness'
 import { createNuxtRenderer } from '../../packages/nuxt/src/runtime/server/renderer/index.ts'
 
 describe('inline error rendering', () => {
@@ -86,6 +86,19 @@ describe('inline error rendering', () => {
     expect(html).toContain('yes')
   })
 
+  it('carries the deprecated status names onto the error page and its payload', async () => {
+    const { html } = await render('/rich-data')
+
+    expect(html).toMatch(/<p id="error-status-code">\s*418\s*<\/p>/)
+    expect(html).toMatch(/<p id="error-status-message">\s*I am a teapot\s*<\/p>/)
+    expect(payloadError(html)).toMatchObject({
+      status: 418,
+      statusCode: 418,
+      statusText: 'I am a teapot',
+      statusMessage: 'I am a teapot',
+    })
+  })
+
   it('reports the error to the runtime exactly once', async () => {
     const { captureError } = await render('/throws')
 
@@ -105,7 +118,7 @@ describe('inline error rendering', () => {
     expect(response.statusText).toBe('Service Unavailable')
   })
 
-  it('server-renders the error page on a route that opted out of SSR', async () => {
+  it('renders the error page as an SPA shell on a route that opted out of SSR', async () => {
     let rules = 0
     const { response, html } = await render('/', {
       getRouteRules: () => {
@@ -115,7 +128,13 @@ describe('inline error rendering', () => {
     })
 
     expect(response.status).toBe(410)
-    expect(html).toContain('<div id="error-page">')
+    expect(html).not.toContain('<div id="error-page">')
+    expect(html).toContain('data-ssr="false"')
+    expect(payloadError(html)).toMatchObject({
+      status: 410,
+      statusCode: 410,
+      statusText: 'Gone',
+    })
   })
 
   it('keeps the headers the failed render had already written', async () => {
@@ -191,5 +210,181 @@ describe('inline error rendering', () => {
     })
 
     expect(response.status).toBe(503)
+  })
+
+  it('answers a failing sub-request made while rendering an error page with the static template', async () => {
+    const failedOnce = new WeakSet<object>()
+    let subResponse: Response | undefined
+    let subHtml: string | undefined
+    let hookCalls = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      getRouteRules: (event) => {
+        if (!failedOnce.has(event)) {
+          failedOnce.add(event)
+          throw options.createError({ status: 404, statusText: `Page not found: ${event.url.pathname}` })
+        }
+        return { ssr: true }
+      },
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && ++hookCalls <= 10) {
+            subResponse = await renderer.fetch(createEvent('/api/session'))
+            subHtml = await subResponse.text()
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/does-not-exist'))
+    const html = await response.text()
+
+    expect(response.status).toBe(404)
+    expect(html).toContain('<div id="error-page">')
+    expect(subResponse?.status).toBe(404)
+    expect(subHtml).not.toContain('<div id="error-page">')
+    expect(hookCalls).toBe(1)
+  })
+
+  it('stops a self-referential sub-request loop with 508', async () => {
+    let subStatus: number | undefined
+    let hookCalls = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && ++hookCalls <= 10) {
+            const sub = await renderer.fetch(createEvent('/'))
+            subStatus = sub.status
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/'))
+
+    expect(response.status).toBe(200)
+    expect(subStatus).toBe(508)
+    expect(hookCalls).toBe(1)
+  })
+
+  it('stops a sub-request chain with distinct URLs at the maximum render depth', async () => {
+    const statuses: number[] = []
+    let n = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && n < 50) {
+            const sub = await renderer.fetch(createEvent(`/?step=${++n}`))
+            statuses.push(sub.status)
+          }
+        },
+      }),
+    })
+
+    const response = await renderer.fetch(createEvent('/'))
+
+    expect(response.status).toBe(200)
+    expect(statuses[0]).toBe(508)
+    expect(n).toBe(10)
+  })
+
+  it('allows rendering the same path on a different origin', async () => {
+    const downstream = createNuxtRenderer(options)
+    let downstreamStatus: number | undefined
+    const upstream = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route') {
+            const response = await downstream.fetch(createEvent('http://app-b.test/'))
+            downstreamStatus = response.status
+            await response.text()
+          }
+        },
+      }),
+    })
+
+    const response = await upstream.fetch(createEvent('http://app-a.test/'))
+    await response.text()
+    expect(response.status).toBe(200)
+    expect(downstreamStatus).toBe(200)
+  })
+
+  it('allows a detached task to re-fetch the same URL after its originating render completes', async () => {
+    let release!: () => void
+    const afterInitial = new Promise<void>((r) => { release = r })
+    let followUp: Promise<Response> | undefined
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: (name, ..._args) => {
+          if (name === 'render:route' && !followUp) {
+            followUp = afterInitial.then(() => renderer.fetch(createEvent('/')))
+          }
+        },
+      }),
+    })
+
+    const initial = await renderer.fetch(createEvent('/'))
+    await initial.text()
+    expect(initial.status).toBe(200)
+
+    release()
+    const response = await followUp!
+    await response.text()
+    expect(response.status).toBe(200)
+  })
+
+  it('does not treat a detached task scheduled during an error render as nested after the error render completes', async () => {
+    let release!: () => void
+    const afterInitial = new Promise<void>((r) => { release = r })
+    let followUp: Promise<Response> | undefined
+    let routeHooks = 0
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: (name, ..._args) => {
+          if (name === 'render:route' && ++routeHooks === 2) {
+            followUp = afterInitial.then(() => renderer.fetch(createEvent('/throws')))
+          }
+        },
+      }),
+    })
+
+    const initial = await renderer.fetch(createEvent('/throws'))
+    await initial.text()
+    expect(initial.status).toBe(503)
+
+    release()
+    const response = await followUp!
+    const html = await response.text()
+    expect(response.status).toBe(503)
+    expect(html).toContain('<div id="error-page">')
+  })
+
+  it('refuses a nested `/__nuxt_error` sub-request even when `~rendering-error` is set', async () => {
+    let nestedError: unknown
+    const renderer = createNuxtRenderer({
+      ...options,
+      hooks: () => ({
+        callHook: async (name, ..._args) => {
+          if (name === 'render:route' && nestedError === undefined) {
+            const sub = createEvent('/__nuxt_error?__nuxt_error_payload=%7B%22status%22%3A418%2C%22url%22%3A%22http%3A%2F%2Flocalhost%2Fforged%22%7D')
+            ;(sub.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+            nestedError = await renderer.fetch(sub).catch(error => error)
+          }
+        },
+      }),
+    })
+
+    const outer = createEvent('/__nuxt_error?__nuxt_error_payload=%7B%22status%22%3A500%2C%22url%22%3A%22http%3A%2F%2Flocalhost%2F%22%7D')
+    ;(outer.context as { nuxt?: Record<string, unknown> }).nuxt = { '~rendering-error': true }
+    const response = await renderer.fetch(outer)
+    await response.text()
+
+    expect(response.status).toBe(200)
+    expect(nestedError).toMatchObject({ status: 404, statusText: 'Page Not Found: /__nuxt_error' })
   })
 })
