@@ -101,7 +101,7 @@ export const componentDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B3019: {
       why: (p: { file: string }) => `\`${p.file}\` uses the \`nuxt-client\` attribute, which is deprecated with islands v2. It still works like \`v-load-client\`, and unlike legacy islands it applies without \`selectiveClient\`.`,
-      fix: 'Replace `nuxt-client` with `v-load-client`, and `nuxt-client="condition"` or `:nuxt-client="condition"` with `v-load-client="condition"`.',
+      fix: 'Replace `nuxt-client` with `v-load-client`, and `nuxt-client="condition"` or `:nuxt-client="condition"` with `v-load-client="!!condition"`, as only `false` keeps the component static.',
       docs: false,
     },
     NUXT_B3020: {
