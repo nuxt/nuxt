@@ -477,7 +477,9 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       if (!nuxt.options.experimental.scanPageMeta && !nuxt.options.experimental.typedPages) { return }
 
       const pages = nuxt.apps.default?.pages || []
-      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
+      // without `scanPageMeta`, the router also reads `path` and `alias` from spreads, which are only tracked as `meta`
+      const runtimeKeys = nuxt.options.experimental.scanPageMeta ? ['path', 'alias'] : ['path', 'alias', 'meta']
+      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt), runtimeKeys))
       const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
       if (!patterns || blockedRoutes.size) {
         pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })

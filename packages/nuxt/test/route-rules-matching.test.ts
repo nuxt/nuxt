@@ -209,6 +209,12 @@ describe('a server builder matching', () => {
     expect(await early404Patterns('{ path: \'/custom\' }', { scanPageMeta: false, typedPages: true })).toEqual(['/parent', '/custom'])
   })
 
+  it('skips the early 404 patterns when a spread can set the path of a page', async () => {
+    const experimental = { scanPageMeta: false, typedPages: true }
+    expect(await withDiagnosticsAsync(() => early404Patterns('{ ...shared }', experimental), 'NUXT_B4018')).toBeUndefined()
+    expect(await early404Patterns('{ ...shared }')).toEqual(['/parent', '/parent/child'])
+  })
+
   it('keeps the early 404 patterns when the runtime metadata of a page cannot change its routes', async () => {
     expect(await early404Patterns('{ path: \'/custom\', alias: [\'/other\'], name: NAME, middleware: () => {} }')).toEqual(['/parent', '/custom', '/other'])
   })
