@@ -1,4 +1,4 @@
-import type { DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode, VNodeProps } from 'vue'
+import type { AllowedComponentProps, DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode, VNodeProps } from 'vue'
 import { Suspense, computed, defineComponent, h, inject, mergeProps, nextTick, onBeforeUnmount, onMounted, provide, shallowReactive, shallowRef, unref } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
@@ -59,7 +59,7 @@ type ResolvedLayoutProps = { [K in keyof NuxtLayouts]: StripIndexSignature<NuxtL
 
 // Merge every layout's props into one optional object (rather than a union) to keep `DefineComponent` intact.
 type LayoutProps = {
-  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps | keyof VNodeProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
+  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps | keyof VNodeProps | keyof AllowedComponentProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
 }
 
 export default defineComponent({
