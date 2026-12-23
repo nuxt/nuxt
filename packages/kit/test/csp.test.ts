@@ -192,6 +192,12 @@ describe('insertStaticCsp', () => {
     expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)
   })
 
+  it('allows an apostrophe in an unquoted attribute value', () => {
+    const html = insertStaticCsp('<head><meta name=it\'s content=\'a charset=b\'><script data-a=it\'s data-b=\'a src=b\'>start()</script></head>', createNuxt(true))
+    expect(html).toMatch(/^<head><meta http-equiv="Content-Security-Policy"/)
+    expect(html).toContain(sha256('start()'))
+  })
+
   it.each([
     '<div data-example="<script>"></div>',
     '<div data-example=\'<style>\'></div>',
