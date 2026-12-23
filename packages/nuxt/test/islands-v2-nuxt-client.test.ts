@@ -85,7 +85,7 @@ describe('islands v2 `nuxt-client` alias', () => {
     const { fixes } = await scan('<Counter :nuxt-client="enabled" />')
     warn.mockRestore()
 
-    expect(fixes).toEqual([expect.stringContaining('`v-load-client="!!condition"`')])
+    expect(fixes).toEqual([expect.stringContaining('`v-load-client="!!(condition)"`')])
   })
 })
 
