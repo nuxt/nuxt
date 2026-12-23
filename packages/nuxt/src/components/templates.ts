@@ -284,6 +284,22 @@ type _LazyContext<R> = [0] extends [1 & R]
 declare function _lazy<P, A extends unknown[], R extends { __ctx?: unknown }>(component: (props: P, ...args: A) => R): (props: P & _LazyHydrationProps, ...args: A) => _LazyContext<R>
 declare function _lazy<T>(component: T): LazyComponent<T>
 `
+/** Component types with paths relative to `buildDir`, which only a declaration file keeps out of type checks and the build cache key. */
+export const componentsRawTypesTemplate = {
+  filename: 'types/component-types.d.ts' as const,
+  dependsOn: [],
+  write: true,
+  getContents: ({ app, nuxt }) => {
+    const componentTypes = resolveComponentTypes(app, join(nuxt.options.buildDir, 'types'), nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
+    const hasIslandTypes = componentTypes.some(({ type }) => type.startsWith('IslandComponent<'))
+    return `
+${hasIslandTypes ? `import type { DefineComponent, SlotsType, VNodeProps } from 'vue'\n${islandType}` : ''}
+${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta)}export declare const ${pascalName}: ${type}`).join('\n')}
+export {}
+`
+  },
+} satisfies NuxtTemplate
+
 // TypeScript preserves generic SFC type parameters only across function calls (requiring a .ts module);
 // per-component helpers prevent unrelated components from forming inference cycles.
 export const componentsDeclarationTemplate = {
@@ -292,14 +308,13 @@ export const componentsDeclarationTemplate = {
   write: true,
   getContents: ({ app, nuxt }) => {
     const componentTypes = resolveComponentTypes(app, nuxt.options.buildDir, nuxt.options.experimental.typescriptPlugin, nuxt.options.extensions)
-    const hasIslandTypes = Boolean(nuxt.options.experimental.componentIslands) || componentTypes.some(({ type }) => type.startsWith('IslandComponent<'))
     return `
-import type { ${hasIslandTypes ? 'DefineComponent, SlotsType, VNodeProps' : 'DefineComponent'} } from 'vue'
-${hasIslandTypes ? islandType : ''}
+import type { DefineComponent } from 'vue'
+import type * as _components from './types/component-types'
+export * from './types/component-types'
 ${hydrationTypes}
 ${lazyHelperTypes}
-${componentTypes.map(({ pascalName, type, meta }) => `${renderComponentJsDoc(meta)}export declare const ${pascalName}: ${type}`).join('\n')}
-${componentTypes.map(({ pascalName }) => `function _lazy_${pascalName} (component: typeof ${pascalName}) { return _lazy(component) }`).join('\n')}
+${componentTypes.map(({ pascalName }) => `function _lazy_${pascalName} (component: typeof _components.${pascalName}) { return _lazy(component) }`).join('\n')}
 ${componentTypes.map(({ pascalName, meta }) => `${renderComponentJsDoc(meta, { lazyName: pascalName })}export declare const Lazy${pascalName}: ReturnType<typeof _lazy_${pascalName}>`).join('\n')}
 
 export declare const componentNames: string[]
