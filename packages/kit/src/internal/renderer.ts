@@ -103,6 +103,15 @@ export interface RendererConfigOptions {
   prelude?: string
 }
 
+/** The value of an override that is a string literal, rather than another expression. */
+function parseStringLiteral (expression = '""'): string | undefined {
+  try {
+    return String(JSON.parse(expression))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Generate the body of the `nuxt/internal/renderer-config` module the SSR renderer imports its
  * build-time configuration from.
@@ -114,7 +123,7 @@ export interface RendererConfigOptions {
  */
 export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nuxt = useNuxt()): string {
   const app = nuxt.options.app
-  const csp = compileCsp(nuxt, options.overrides?.spaTemplate ? String(JSON.parse(options.overrides.spaTemplate)) : undefined)
+  const csp = compileCsp(nuxt, parseStringLiteral(options.overrides?.spaTemplate))
   const noScripts = nuxt.options.features.noScripts
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming

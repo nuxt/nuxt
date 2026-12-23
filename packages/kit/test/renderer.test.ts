@@ -130,6 +130,10 @@ describe('getRendererConfig', () => {
     expect(code(true)).toContain('export const NUXT_CSP = true\n')
     expect(code(true)).toMatch(/NUXT_CSP_POLICY = \{.*"nonce":"[^"]*'strict-dynamic' 'sha256-/)
   })
+
+  it('accepts an SPA loading template that is an expression', () => {
+    expect(getRendererConfig({ overrides: { spaTemplate: 'loadTemplate()' } }, nuxt())).toContain('export const spaTemplate = loadTemplate()\n')
+  })
 })
 
 describe('getServerRuntime', () => {
