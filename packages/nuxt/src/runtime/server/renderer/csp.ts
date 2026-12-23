@@ -333,8 +333,7 @@ export function createCspRenderState (
     return undefined
   }
 
-  const isCachedRoute = !!(routeOptions.cache || routeOptions.isr || (routeOptions as { swr?: unknown }).swr)
-  const useNonce = !import.meta.prerender && !isCachedRoute && policies.some(policy => policy.nonce)
+  const useNonce = !import.meta.prerender && !isCachedRoute(routeOptions) && policies.some(policy => policy.nonce)
 
   const state: CspRenderState = {
     policies,
@@ -360,6 +359,11 @@ export function createCspRenderState (
   }
 
   return state
+}
+
+/** Whether responses for the route can be stored and sent again, which rules out a nonce. */
+function isCachedRoute (routeOptions: RendererRouteRules | undefined): boolean {
+  return !!(routeOptions?.cache || routeOptions?.isr || (routeOptions as { swr?: unknown } | undefined)?.swr)
 }
 
 /** Whether `policy` lists the hashes of inline tags, rather than the request nonce. */
@@ -483,13 +487,13 @@ export async function applyCspToStaticError (html: string, headers: Headers, eve
     }
     return html
   }
-  const nonce = policies.some(policy => policy.nonce)
+  const nonce = !isCachedRoute(routeOptions) && policies.some(policy => policy.nonce)
     ? (event?.context as { nuxt?: NuxtRequestState } | undefined)?.nuxt?.['~cspNonce'] || generateCspNonce()
     : undefined
   const styleContent = STATIC_ERROR_STYLE_RE.exec(html)?.[1]?.replace(NEWLINE_RE, '\n')
   const hashes: TagHashes = new Map()
   for (const policy of policies) {
-    if (!policy.nonce && policy.hashHeaderTemplate && !hashes.has(policy.hashAlgorithm)) {
+    if (needsHashes(policy, !!nonce) && !hashes.has(policy.hashAlgorithm)) {
       hashes.set(policy.hashAlgorithm, [[], styleContent ? [await computeContentHash(styleContent, policy.hashAlgorithm)] : []])
     }
   }
