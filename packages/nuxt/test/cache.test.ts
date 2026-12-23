@@ -1244,6 +1244,7 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       }
       await buildWith(change, 1)
       await expect(buildWith(change, 2)).rejects.toThrow('cannot compile')
+      expect((await buildWith(change, 2)).built).toContain('client')
     })
 
     it('should keep an entry that another build wrote', async () => {

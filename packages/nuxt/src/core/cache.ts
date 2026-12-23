@@ -136,9 +136,22 @@ export async function getVueHash (nuxt: Nuxt) {
   }
 
   async function rejectCachedBuild () {
-    replacedBuildId = await replaceRestoredBuildId(nuxt)
+    try {
+      replacedBuildId = await replaceRestoredBuildId(nuxt)
+    } catch (error) {
+      // the next build would restore the same id and fail again
+      await removeRejectedEntry()
+      throw error
+    }
     if (replacedBuildId) {
       templates = hashTemplates(nuxt, csp)
+    }
+  }
+
+  async function removeRejectedEntry () {
+    // another build may have written an entry since
+    if ((await readJson<VueCacheManifest>(manifestFile))?.archive === manifest?.archive) {
+      await unlink(manifestFile).catch(() => {})
     }
   }
 
@@ -170,10 +183,7 @@ export async function getVueHash (nuxt: Nuxt) {
     isClientRebuilt: () => clientRebuilt,
     async collectCache () {
       if (hasStaleBuildId()) {
-        // another build may have written an entry since
-        if ((await readJson<VueCacheManifest>(manifestFile))?.archive === manifest?.archive) {
-          await unlink(manifestFile).catch(() => {})
-        }
+        await removeRejectedEntry()
         return
       }
       const start = Date.now()
