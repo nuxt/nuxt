@@ -9,7 +9,6 @@ import { $fetch, fetch, startServer, url, useTestContext } from '@nuxt/test-util
 import type { NuxtIslandResponse } from 'nuxt/app'
 import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/island-hash'
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
-import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES } from '../packages/nitro-server/src/runtime/utils/island-props'
 import { hashChunkRef } from '../packages/nuxt/src/islands-v2/plugins/compiler/paths'
 
 import { isDev, isWebpack, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
@@ -814,52 +813,50 @@ describe.skipIf(!oncePerEnv)('hash binding', () => {
   })
 })
 
-describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
-  it('rejects an oversized island body before hashing', async () => {
-    const props = JSON.stringify(Object.fromEntries(Array.from({ length: 150_000 }, (_, i) => [`k${i}`, i])))
-    expect(props.length).toBeGreaterThan(MAX_ISLAND_BODY_BYTES)
-    const res = await fetch('/__nuxt_island/PureComponent_deadbeef.json', {
-      method: 'POST',
+describe.skipIf(!oncePerEnv)('island request methods', () => {
+  it.each(['POST', 'PUT', 'PATCH', 'DELETE'])('refuses a %s request', async (method) => {
+    const props = serializeIslandProps(pureProps)
+    const res = await fetch(islandURL('PureComponent', { props: pureProps }), {
+      method,
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ props }),
     })
-    expect(res.status).toBe(413)
+    expect(res.status).toBe(405)
+    expect(res.headers.get('allow')).toBe('GET, HEAD')
+  })
+
+  it('accepts a HEAD request', async () => {
+    const res = await fetch(islandURL('PureComponent', { props: pureProps }), { method: 'HEAD' })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toBe('')
+  })
+
+  it('renders the islands of a page requested with POST', async () => {
+    const res = await fetch('/islands', { method: 'POST', body: 'a=1', headers: { 'content-type': 'application/x-www-form-urlencoded' } })
+    expect(res.status).toBe(200)
+    expect(await res.text()).toContain('Was router enabled')
   })
 
   // The dev servers read the body before the island handler does.
-  it.skipIf(isDev)('stops reading a chunked body without an end', async () => {
+  it.skipIf(isDev)('responds without waiting for the end of the request body', async () => {
     const { hostname, port } = new URL(url('/'))
-    const chunk = `10000\r\n${'x'.repeat(0x10000)}\r\n`
-    const limit = 16 * MAX_ISLAND_DRAIN_BYTES
-    let received = ''
-    const sent = await new Promise<number>((resolve) => {
+    const received = await new Promise<string>((resolve, reject) => {
       const socket = connect(Number(port), hostname)
-      let sent = 0
-      const write = () => {
-        while (!socket.destroyed && sent < limit) {
-          sent += chunk.length
-          if (!socket.write(chunk)) { return }
-        }
-        if (sent >= limit) { socket.destroy() }
-      }
-      socket.on('data', (data) => { received += data.toString() })
-      socket.on('drain', write)
-      socket.on('error', () => {})
-      socket.on('close', () => resolve(sent))
+      socket.on('error', reject)
+      socket.on('data', (data) => {
+        socket.destroy()
+        resolve(data.toString())
+      })
       socket.on('connect', () => {
-        socket.write(`POST /__nuxt_island/PureComponent_deadbeef.json HTTP/1.1\r\nHost: ${hostname}:${port}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n`)
-        write()
+        socket.write(`POST /__nuxt_island/PureComponent_deadbeef.json HTTP/1.1\r\nHost: ${hostname}:${port}\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n`)
       })
     })
-    expect(received).toContain('HTTP/1.1 413')
-    expect(sent).toBeLessThan(limit)
-    expect((await fetch('/')).status).toBe(200)
+    expect(received).toContain('HTTP/1.1 405')
   })
 
-  it('keeps the connection usable after rejecting an oversized body', async () => {
+  it('keeps the connection usable after refusing a request with a large body', async () => {
     const { hostname, port } = new URL(url('/'))
-    const oversized = 'x'.repeat(MAX_ISLAND_DRAIN_BYTES)
-    const nested = `{"props":${'['.repeat(500)}${']'.repeat(500)}}`
+    const large = 'x'.repeat(4 * 1024 * 1024)
     const request = (body: string) => [
       'POST /__nuxt_island/PureComponent_deadbeef.json HTTP/1.1',
       `Host: ${hostname}:${port}`,
@@ -883,52 +880,12 @@ describe.skipIf(!oncePerEnv)('denial-of-service protections', () => {
       socket.on('error', reject)
       socket.on('close', () => reject(new Error(`connection closed after: ${received.split('\r\n')[0]}`)))
       socket.on('connect', () => {
-        socket.write(request(oversized))
-        socket.write(request(nested))
+        socket.write(request(large))
+        socket.write(request('{}'))
       })
     })
 
-    expect(statuses).toEqual(['413', '400'])
-  })
-
-  it('rejects an oversized chunked island body without content-length', async () => {
-    const chunk = JSON.stringify(Object.fromEntries(Array.from({ length: 10_000 }, (_, i) => [`k${i}`, i])))
-    const body = new ReadableStream<Uint8Array>({
-      start (controller) {
-        for (let i = 0; i < 20; i++) {
-          controller.enqueue(new TextEncoder().encode(chunk))
-        }
-        controller.close()
-      },
-    })
-    const res = await fetch('/__nuxt_island/PureComponent_deadbeef.json', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body,
-      // @ts-expect-error `duplex` is required for a streamed request body but missing from the types
-      duplex: 'half',
-    })
-    expect(res.status).toBe(413)
-  })
-
-  it('rejects a deeply nested island body before hashing', async () => {
-    const res = await fetch('/__nuxt_island/PureComponent_deadbeef.json', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: `{"props":${'['.repeat(500)}${']'.repeat(500)}}`,
-    })
-    expect(res.status).toBe(400)
-  })
-
-  it('still accepts a well-formed small island body', async () => {
-    const name = 'PureComponent'
-    const hashId = getIslandHash({ name, props: serializeIslandProps(pureProps) })
-    const res = await fetch(`/__nuxt_island/${name}_${hashId}.json`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ props: serializeIslandProps(pureProps) }),
-    })
-    expect(res.status).toBe(200)
+    expect(statuses).toEqual(['405', '405'])
   })
 })
 
