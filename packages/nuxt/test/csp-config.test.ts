@@ -31,6 +31,13 @@ describe('resolveCsp', () => {
     expect(resolveCsp(true)).toMatchObject({ directives: { 'img-src': ['\'self\'', 'data:'] } })
   })
 
+  it('reports unknown options, and stays off with `enabled: false`', () => {
+    const report = vi.spyOn(optionsDiagnostics, 'NUXT_B5041').mockImplementation(() => undefined as never)
+    expect(resolveCsp({ enabled: false })).toBe(false)
+    expect(resolveCsp({ enabled: true, preset: 'none', sri: undefined })).toEqual(resolveCsp(true))
+    expect(report.mock.calls.map(([params]) => (params as { path: string }).path)).toEqual(['csp.enabled', 'csp.enabled', 'csp.preset'])
+  })
+
   it('reports invalid values and keeps the defaults', () => {
     const report = vi.spyOn(optionsDiagnostics, 'NUXT_B5041').mockImplementation(() => undefined as never)
     expect(resolveCsp('strict')).toBe(false)

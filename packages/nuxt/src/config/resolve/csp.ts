@@ -25,6 +25,14 @@ export function resolveCsp (value: unknown): false | ResolvedCSPOptions {
     return false
   }
   const options = objectOrEmpty(value)
+  for (const name in options) {
+    if (options[name] !== undefined && !['directives', 'nonce', 'reportOnly'].includes(name)) {
+      warnInvalid(`csp.${name}`, options[name], 'removed, as `csp` only has the options `directives`, `nonce` and `reportOnly`')
+    }
+  }
+  if (options.enabled === false) {
+    return false
+  }
   const directives = getDefaultDirectives()
   for (const [name, sources] of Object.entries(objectOrEmpty(options.directives))) {
     if (sources === undefined) { continue }
