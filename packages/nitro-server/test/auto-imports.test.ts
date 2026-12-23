@@ -402,7 +402,7 @@ describe('createServerAutoImports', () => {
     expect(report).toHaveBeenCalledWith({
       count: 2,
       files: '`server/mcp/tools/search.ts` (`useEvent`)\n  - `server/routes/render.ts` (`defineRenderHandler`, `useEvent`)',
-      hints: 'For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly. For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
+      hints: 'For `defineRenderHandler`, use `defineHandler` from `nuxt/server` and return a `Response`, or set `event.res.status` and `event.res.headers` and return the body directly. For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `features.asyncContext`).',
     })
   })
 
@@ -512,7 +512,7 @@ describe('createServerAutoImports', () => {
     expect(legacyReport).toHaveBeenCalledWith({
       count: 1,
       files: '`server/api/check.ts` (`useEvent`)',
-      hints: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `experimental.asyncContext`).',
+      hints: 'For `useEvent`, pass the `event` your handler receives down to where you need it, or call `useRequest()` from `nitro/context` if the request is enough (requires `features.asyncContext`).',
     })
   })
 
