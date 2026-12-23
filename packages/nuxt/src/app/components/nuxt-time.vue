@@ -49,7 +49,7 @@ const nuxtApp = useNuxtApp()
 const date = computed(() => {
   const date = props.datetime
   if (renderedDate && nuxtApp.isHydrating) { return new Date(renderedDate) }
-  if (!props.datetime) { return new Date() }
+  if (date === undefined || date === null || date === '') { return new Date() }
   return new Date(date)
 })
 
