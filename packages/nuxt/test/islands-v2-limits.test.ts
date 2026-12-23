@@ -385,7 +385,7 @@ function flatten (vnode: VNode): VNode[] {
 
 // Whether each slot placeholder in `vnodes` takes a page slot.
 function filledOf (vnodes: VNode[]): boolean[] {
-  return vnodes.filter(vnode => vnode.type === slotPlaceholder).map(vnode => !!vnode.props!.islandSlots)
+  return vnodes.filter(vnode => vnode.type === slotPlaceholder).map(vnode => !!vnode.props!.pageSlots())
 }
 
 function seededRandom (seed: number): () => number {

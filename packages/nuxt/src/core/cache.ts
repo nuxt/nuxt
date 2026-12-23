@@ -525,7 +525,8 @@ async function listPublicFiles (dir: string): Promise<string[]> {
 }
 
 /**
- * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`.
+ * Hash the URL paths of files in non-layer `nitro.publicAssets` directories outside `buildDir`, and
+ * the contents of the scripts and styles among them that `csp:sriHashes` hooks may add the digest of.
  * Snapshotted after a build and checked before restoring so directories populated during the
  * build (such as `node_modules/.cache/nuxt/fonts`) match on the next build.
  */
@@ -540,6 +541,7 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
       .filter((_, index) => !isInsideNodeModules(nuxt.options._layers[index]!.cwd))
       .map(dirs => resolve(dirs.public)),
   )
+  const { hasSri } = resolveCspRendererConfig(nuxt)
   const urls = new Set<string>()
   await Promise.all(nitro.options.publicAssets.map(async (asset) => {
     if (!asset?.dir) { return }
@@ -549,11 +551,15 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
       return
     }
     for (const file of await listPublicFiles(dir)) {
-      urls.add(joinURL(baseURL, file))
+      const url = joinURL(baseURL, file)
+      const data = hasSri && SRI_FILE_RE.test(file) && await readFile(join(dir, file)).catch(() => undefined)
+      urls.add(data ? `${url}\0${hashContents(data)}` : url)
     }
   }))
   return urls.size ? hashValue([...urls].sort()) : ''
 }
+
+const SRI_FILE_RE = /\.(?:[cm]?js|css)$/
 
 /**
  * The CSP config with what modules add to it, and hashes of the public scripts and styles that

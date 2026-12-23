@@ -1,6 +1,6 @@
 import { defineComponent } from 'vue'
 import type { PropType, Slots, VNode } from 'vue'
-import { ownSlots, renderScopedSlot } from './utils/render-slots'
+import { NO_SLOTS, ownSlots, renderScopedSlot } from './utils/render-slots'
 import { cloneVNodes } from './vnode/dom-walker'
 
 // Renders a page slot at an island's slot placeholder.
@@ -8,19 +8,22 @@ import { cloneVNodes } from './vnode/dom-walker'
 export default /* @__PURE__ */ defineComponent({
   name: 'NuxtIslandSlotPlaceholder',
   props: {
-    islandSlots: Object as PropType<Slots>,
+    pageSlots: Function as PropType<() => Slots | undefined>,
     name: {
       type: String,
       required: true,
     },
     slotProps: Object as PropType<Record<string, any> | null>,
-    fallback: Array as PropType<VNode[]>,
+    fallback: {
+      type: Function as PropType<(filled: boolean) => VNode[]>,
+      required: true,
+    },
     slotScopeId: String,
   },
   setup (props) {
     return () => {
-      const fallback = props.fallback
-      return renderScopedSlot(ownSlots(props.islandSlots, props.name), props.name, props.slotProps ?? {}, fallback && (() => cloneVNodes(fallback)), props.slotScopeId)
+      const slots = ownSlots(props.pageSlots?.(), props.name)
+      return renderScopedSlot(slots, props.name, props.slotProps ?? {}, () => cloneVNodes(props.fallback(slots !== NO_SLOTS)), props.slotScopeId)
     }
   },
 })
