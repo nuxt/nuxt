@@ -118,7 +118,7 @@ const defaults = { theme: 'light' }
 useCookie('settings', { serializer: 'json', default: () => defaults })
 
 // A new object on each call
-useCookie('settings', { serializer: 'json', default: () => ({ theme: 'light' }) })
+useCookie('preferences', { serializer: 'json', default: () => ({ theme: 'light' }) })
 ```
 ::
 
