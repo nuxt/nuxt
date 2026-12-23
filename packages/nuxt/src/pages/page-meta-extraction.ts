@@ -2,6 +2,7 @@ import { extname, normalize } from 'pathe'
 import { tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
+import { joinURL } from 'ufo'
 import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 
@@ -75,6 +76,18 @@ export function dynamicPageMetaCache (nuxt: Nuxt | null | undefined = tryUseNuxt
  */
 export function getDynamicPageMeta (page: NuxtPage, cache = dynamicPageMetaCache()): ReadonlySet<string> {
   return (page.file ? cache.get(normalize(page.file)) : undefined) ?? EMPTY_DYNAMIC_META
+}
+
+/** The routes of the pages in `pages` whose `path` or `alias` is only known at runtime, as named by their files. */
+export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), prefix = '/'): string[] {
+  return pages.flatMap((page) => {
+    const route = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
+    const dynamicMeta = getDynamicPageMeta(page, cache)
+    return [
+      ...dynamicMeta.has('path') || dynamicMeta.has('alias') ? [route] : [],
+      ...collectRuntimeRoutes(page.children || [], cache, route),
+    ]
+  })
 }
 
 function isPlainProperty (property: ESTree.ObjectPropertyKind): property is ESTree.ObjectProperty {

@@ -10,7 +10,7 @@ import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { collectRuntimeRoutes, dynamicPageMetaCache, resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
 import { findRoutesModifyingRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
 import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.ts'
@@ -473,10 +473,13 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     // paths that cannot match any page, before loading the app.
     nuxt.hook('nitro:build:before', async (nitro) => {
       if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
+      // the `path` and `alias` that pages set are not known unless their metadata is read
+      if (!nuxt.options.experimental.scanPageMeta && !nuxt.options.experimental.typedPages) { return }
 
-      const blockedRoutes = new Set<string>()
-      const patterns = collectRou3PagePatterns(nuxt.apps.default?.pages || [], ['/'], route => blockedRoutes.add(route))
-      if (!patterns) {
+      const pages = nuxt.apps.default?.pages || []
+      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
+      const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
+      if (!patterns || blockedRoutes.size) {
         pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })
         return
       }
