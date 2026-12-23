@@ -263,13 +263,13 @@ function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptio
 }
 
 let nextCookieInstanceId = 1
-const cookieInstanceIds = /* @__PURE__ */ new WeakMap<$Cookie<any>, number>()
+const cookieInstanceIds = /* @__PURE__ */ new WeakMap<CookieInstance, number>()
 function getCookieInstanceId (instance: CookieInstance | undefined) {
   if (!instance || instance === $cookie) { return 0 }
-  let id = cookieInstanceIds.get(instance as $Cookie<any>)
+  let id = cookieInstanceIds.get(instance)
   if (!id) {
     id = nextCookieInstanceId++
-    cookieInstanceIds.set(instance as $Cookie<any>, id)
+    cookieInstanceIds.set(instance, id)
   }
   return id
 }
@@ -318,7 +318,7 @@ interface CreatedCookie<T> {
 }
 
 function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
-  const instance: $Cookie<any> = (_opts?.$cookie as $Cookie<any>) ?? $cookie
+  const instance: CookieInstance = _opts?.$cookie ?? $cookie
   const codec = resolveCodec(instance.options, _opts)
   const opts = { watch: true, refresh: false, ...baseCookieOptions, ...instance.options, ..._opts, ...codec }
   opts.filter ??= key => key === name
@@ -389,7 +389,7 @@ function isSnapshotEqual (snapshot: EncodedSnapshot, current: unknown, encode: C
 
 function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
   let opts = resolveCookieOptions(name, _opts)
-  let instance: $Cookie<any> = (opts.$cookie as $Cookie<any>) ?? $cookie
+  let instance: CookieInstance = opts.$cookie ?? $cookie
 
   const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
@@ -403,7 +403,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   const readInitialValue = () => {
     const hasCookie = opts.filter!(name) && instance.has(name)
     const raw = hasCookie ? readCookieJar()[name] : undefined
-    const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined } as any) : undefined
+    const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined }) : undefined
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
     const value = hasExpired ? undefined : decoded ?? unref(opts.default?.())
@@ -491,7 +491,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const previousSource = activeBroadcastSource
       activeBroadcastSource = broadcastSource
       try {
-        instance.set(name, cookie.value, opts as any)
+        instance.set(name, cookie.value, opts)
       } finally {
         activeBroadcastSource = previousSource
       }
@@ -571,7 +571,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const prevDecode = opts.decode
       const prevEncode = opts.encode
       opts = resolveCookieOptions(name, nextOpts)
-      instance = (opts.$cookie as $Cookie<any>) ?? $cookie
+      instance = opts.$cookie ?? $cookie
       if (lastSnapshot && opts.encode !== prevEncode) {
         resolveSnapshotEncoded(lastSnapshot, prevEncode)
       }
@@ -625,7 +625,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       activeServerNuxtApp = nuxtApp
       internalServerWrite = true
       try {
-        instance.set(name, cookie.value, opts as any)
+        instance.set(name, cookie.value, opts)
       } finally {
         internalServerWrite = false
         activeServerNuxtApp = previousNuxtApp
