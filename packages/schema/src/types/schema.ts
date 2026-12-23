@@ -1901,18 +1901,6 @@ export interface ConfigSchema {
     nitroViteEnvironment: boolean
 
     /**
-     * Whether `callHook` always returns a `Promise`, wrapping synchronous hook results.
-     *
-     * Hookable v6 may return `void` instead of `Promise<void>` when there are no registered
-     * hooks or all hooks are synchronous. When this option is enabled, Nuxt wraps `callHook`
-     * with `Promise.resolve()` so that `.then()` and `.catch()` chaining always works.
-     *
-     * Set to `false` for better performance if your code and modules use `await` with `callHook`.
-     * @default false
-     */
-    asyncCallHook: boolean
-
-    /**
      * Whether to use comment nodes instead of `<div>` elements as placeholders for client-only
      * components during server-side rendering.
      *

@@ -62,7 +62,6 @@ describe('future.compatibilityVersion', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
     expect(result.router.options.sensitive).toBe(true)
     expect(result.experimental.typedPages).toBe(true)
-    expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })
 })

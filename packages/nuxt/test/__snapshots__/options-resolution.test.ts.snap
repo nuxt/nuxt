@@ -424,7 +424,6 @@ exports[`options resolution > resolves defaults 1`] = `
     },
     "experimental": {
       "appManifest": true,
-      "asyncCallHook": false,
       "asyncContext": false,
       "asyncEntry": false,
       "browserDevtoolsTiming": false,

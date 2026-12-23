@@ -18,7 +18,6 @@ export {
   anyValue as appPageTransition,
   anyValue as appSpaLoaderAttrs,
   anyValue as appViewTransition,
-  anyValue as asyncCallHook,
   anyValue as asyncDataDefaults,
   anyValue as chunkErrorEvent,
   anyValue as clientNodePlaceholder,

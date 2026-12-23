@@ -64,7 +64,6 @@ vi.mock('#build/nuxt.config.mjs', () => {
     spaLoadingTemplateOutside: false,
     purgeCachedData: false,
     granularCachedData: false,
-    asyncCallHook: false,
     clientNodePlaceholder: true,
     hasPluginDependencies: true,
     hasParallelPlugins: true,

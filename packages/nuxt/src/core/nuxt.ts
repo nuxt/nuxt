@@ -55,13 +55,8 @@ export function createNuxt (options: NuxtOptions): Nuxt {
   const hooks = createHooks<NuxtHooks>()
 
   const { callHook, callHookParallel, callHookWith } = hooks
-  if (options.experimental.asyncCallHook) {
-    hooks.callHook = (...args) => Promise.resolve().then(() => runWithNuxtContext(nuxt, () => callHook(...args)))
-    hooks.callHookParallel = (...args) => Promise.resolve().then(() => runWithNuxtContext(nuxt, () => callHookParallel(...args)) ?? [])
-  } else {
-    hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => callHook(...args))
-    hooks.callHookParallel = (...args) => runWithNuxtContext(nuxt, () => callHookParallel(...args))
-  }
+  hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => callHook(...args))
+  hooks.callHookParallel = (...args) => runWithNuxtContext(nuxt, () => callHookParallel(...args))
   hooks.callHookWith = (...args) => runWithNuxtContext(nuxt, () => callHookWith(...args))
 
   const nuxt: Nuxt = {
@@ -113,7 +108,7 @@ const framework: NuxtFramework = vueFramework
 const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
-const REMOVED_EXPERIMENTAL_OPTIONS = ['alwaysRunFetchOnKeyChange', 'clientFallback', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'pendingWhenIdle', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
+const REMOVED_EXPERIMENTAL_OPTIONS = ['alwaysRunFetchOnKeyChange', 'asyncCallHook', 'clientFallback', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'pendingWhenIdle', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
 const REMOVED_OPTIONS = ['generate']
 const REMOVED_APP_OPTIONS = ['rootId', 'teleportId']
 
