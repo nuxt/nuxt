@@ -81,6 +81,11 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. If \`typescript.tsConfig\` sets \`moduleResolution\` to \`"node"\` or \`"node10"\`, remove that too. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
       docs: false,
     },
+    NUXT_B5051: {
+      why: '`experimental.asyncContext` is deprecated, as native async context is now stable under `features.asyncContext`.',
+      fix: 'Move the option to `features.asyncContext` in your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#experimentalasynccontext-moved-to-featuresasynccontext`.',
+      docs: false,
+    },
     NUXT_B5052: {
       why: (p: { value: string }) => `\`experimental.componentIslands\` was set to \`${p.value}\`, but legacy (v1) component islands were removed in Nuxt 5.`,
       fix: 'Set `experimental.componentIslands` to `\'auto\'` (the default), `true` or `{ remoteIsland: true }` instead, and migrate your server components and islands as described in `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',

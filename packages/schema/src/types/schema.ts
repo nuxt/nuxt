@@ -1117,6 +1117,18 @@ export interface ConfigSchema {
      * If set to 'production' or `true`, JS will be disabled in production mode only.
      */
     noScripts: 'production' | 'all' | boolean
+
+    /**
+     * Enable native async context to be accessible for nested composables.
+     *
+     * On the server, the Nuxt app is kept in `AsyncLocalStorage`, so composables can be called
+     * after an `await`. When Nuxt runs on Nitro, it also enables Nitro's async context so server
+     * code can call `useRequest()` from `nitro/context`.
+     *
+     * @default false
+     * @see [Nuxt PR #20918](https://github.com/nuxt/nuxt/pull/20918)
+     */
+    asyncContext: boolean
   }
 
   experimental: {
@@ -1423,14 +1435,6 @@ export interface ConfigSchema {
      * @default 'builder'
      */
     watcher: 'chokidar' | 'parcel' | 'chokidar-granular' | 'builder'
-
-    /**
-     * Enable native async context to be accessible for nested composables
-     *
-     * @default false
-     * @see [Nuxt PR #20918](https://github.com/nuxt/nuxt/pull/20918)
-     */
-    asyncContext: boolean
 
     /**
      * Use new experimental head optimisations:
