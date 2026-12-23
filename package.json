@@ -133,7 +133,7 @@
     "webpack": "catalog:webpack",
     "zod": "catalog:dev"
   },
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.30.1",
   "simple-git-hooks": {
     "pre-commit": "pnpm nano-staged"
   },
