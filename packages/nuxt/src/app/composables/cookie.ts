@@ -264,9 +264,9 @@ function useAppCookie<T> (nuxtApp: NuxtApp, name: string, _opts?: UseCookieOptio
 let nextCookieInstanceId = 1
 const cookieInstanceIds = /* @__PURE__ */ new WeakMap<CookieInstance, number>()
 function getCookieInstanceId (instance: CookieInstance | undefined) {
-  if (!instance || instance === $cookie) { return 0 }
+  if (!instance) { return 0 }
   let id = cookieInstanceIds.get(instance)
-  if (!id) {
+  if (id === undefined) {
     id = nextCookieInstanceId++
     cookieInstanceIds.set(instance, id)
   }
@@ -274,11 +274,35 @@ function getCookieInstanceId (instance: CookieInstance | undefined) {
 }
 
 const serverImperativeWrites = /* @__PURE__ */ new WeakMap<NuxtApp, Record<string, number>>()
-let internalServerWrite = false
-let activeServerNuxtApp: NuxtApp | undefined
 const broadcastTabId = import.meta.client ? /* @__PURE__ */ Math.random().toString(36).slice(2) : ''
 let nextBroadcastSourceId = 0
-let activeBroadcastSource: string | undefined
+
+interface CookieRefContext {
+  source?: string
+  nuxtApp?: NuxtApp
+}
+
+/** Set while a `useCookie` ref calls its `$cookie` instance, which may call another instance in turn. */
+let activeRef: CookieRefContext | undefined
+
+function callForRef<T> (ref: CookieRefContext, fn: () => T): T {
+  const previous = activeRef
+  activeRef = ref
+  try {
+    return fn()
+  } finally {
+    activeRef = previous
+  }
+}
+
+function writeRefValue (name: string, value: unknown, opts: UseCookieOptions<any> & CookieCodec, ref: CookieRefContext) {
+  const { $cookie: instance } = opts
+  if (instance) {
+    callForRef(ref, () => instance.set(name, value, opts))
+  } else {
+    writeCookie(name, value, opts, ref)
+  }
+}
 
 function recordImperativeServerWrite (nuxtApp: NuxtApp, key: string) {
   let seqs = serverImperativeWrites.get(nuxtApp)
@@ -317,8 +341,7 @@ interface CreatedCookie<T> {
 }
 
 function resolveCookieOptions<T> (name: string, _opts?: UseCookieOptions<T>) {
-  const instance: CookieInstance = _opts?.$cookie ?? $cookie
-  const merged = mergeCookieOptions<UseCookieOptions<any>>(instance.options, _opts)
+  const merged = mergeCookieOptions<UseCookieOptions<any>>(_opts?.$cookie?.options ?? baseCookieOptions, _opts)
   const opts = { watch: true, refresh: false, ...baseCookieOptions, ...merged, ...resolveCodec(merged) }
   opts.filter ??= key => key === name
   return opts
@@ -388,7 +411,6 @@ function isSnapshotEqual (snapshot: EncodedSnapshot, current: unknown, encode: C
 
 function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCookie<T> {
   let opts = resolveCookieOptions(name, _opts)
-  let instance: CookieInstance = opts.$cookie ?? $cookie
 
   const nuxtApp = import.meta.server ? useNuxtApp() : undefined!
 
@@ -400,9 +422,12 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
   }
 
   const readInitialValue = () => {
-    const hasCookie = opts.filter!(name) && instance.has(name)
+    const { $cookie: instance } = opts
+    const hasCookie = opts.filter!(name) && (instance ? instance.has(name) : readCookieJar()[name] !== undefined)
     const raw = hasCookie ? readCookieJar()[name] : undefined
-    const decoded = hasCookie ? instance.get(name, { ...opts, default: undefined }) : undefined
+    const decoded = hasCookie
+      ? instance ? instance.get(name, { ...opts, default: undefined }) : opts.decode(raw)
+      : undefined
     const delay = getDelay()
     const hasExpired = delay !== undefined && delay <= 0
     const value = hasExpired ? undefined : decoded ?? unref(opts.default?.())
@@ -469,7 +494,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
     let lastSnapshot = initialSnapshot
     let lastRaw = raw
     let lastRawValue: unknown = cookie.value
-    const broadcastSource = `${broadcastTabId}:${++nextBroadcastSourceId}`
+    const refContext: CookieRefContext = { source: `${broadcastTabId}:${++nextBroadcastSourceId}` }
     const isDecodeOnly = () => opts.readonly || (opts.encode === stringCodec.encode && opts.decode !== stringCodec.decode)
 
     const isValueUnchanged = (nextValue: unknown, nextRaw: string | undefined, sameDecode = true) => {
@@ -487,13 +512,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       if (!force) {
         if (opts.readonly || isSnapshotEqual(lastSnapshot!, cookie.value, opts.encode)) { return }
       }
-      const previousSource = activeBroadcastSource
-      activeBroadcastSource = broadcastSource
-      try {
-        instance.set(name, cookie.value, opts)
-      } finally {
-        activeBroadcastSource = previousSource
-      }
+      writeRefValue(name, cookie.value, opts, refContext)
       lastSnapshot = createSnapshot(cookie.value, opts.encode)
       if (isDecodeOnly()) {
         lastRaw = isExpiredWrite(opts) ? undefined : encodeValue(opts.encode, cookie.value)
@@ -521,18 +540,17 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       }
     }
 
-    const previousListenerSource = activeBroadcastSource
-    activeBroadcastSource = broadcastSource
-    try {
-      instance.onChange(name, handleChange, {
-        decode: (raw) => {
-          const decoded = opts.decode(raw)
-          incomingRaw = raw ?? undefined
-          return decoded
-        },
-      })
-    } finally {
-      activeBroadcastSource = previousListenerSource
+    const decode: CookieDecoder<any> = (raw) => {
+      const decoded = opts.decode(raw)
+      incomingRaw = raw ?? undefined
+      return decoded
+    }
+    const { $cookie: instance } = opts
+    let unlisten: (() => void) | undefined
+    if (instance) {
+      callForRef(refContext, () => instance.onChange(name, handleChange, { decode }))
+    } else {
+      unlisten = listen(name, handleChange, decode, refContext.source)
     }
     const hasScope = !!getCurrentScope()
 
@@ -542,6 +560,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const write = () => callback()
       writers?.add(write)
       onScopeDispose(() => {
+        unlisten?.()
         writers?.delete(write)
         cookieWatcher?.pause()
         callback()
@@ -570,7 +589,6 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
       const prevDecode = opts.decode
       const prevEncode = opts.encode
       opts = resolveCookieOptions(name, nextOpts)
-      instance = opts.$cookie ?? $cookie
       if (lastSnapshot && opts.encode !== prevEncode) {
         resolveSnapshotEncoded(lastSnapshot, prevEncode)
       }
@@ -620,15 +638,7 @@ function createCookie<T> (name: string, _opts?: UseCookieOptions<T>): CreatedCoo
           stateDiagnostics.NUXT_E7006({ name, previous: String(previous), next: String(encoded) })
         }
       }
-      const previousNuxtApp = activeServerNuxtApp
-      activeServerNuxtApp = nuxtApp
-      internalServerWrite = true
-      try {
-        instance.set(name, cookie.value, opts)
-      } finally {
-        internalServerWrite = false
-        activeServerNuxtApp = previousNuxtApp
-      }
+      writeRefValue(name, cookie.value, opts, { nuxtApp })
       nuxtApp._cookies[serverKey] = encoded
     }
 
@@ -1030,7 +1040,40 @@ export interface $Cookie<D = CookieString> {
 }
 
 function readCookieJar (): Record<string, string | undefined> {
-  return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeServerNuxtApp ?? useNuxtApp())
+  return import.meta.client ? readClientCookieJar() : readServerCookieJar(activeRef?.nuxtApp ?? useNuxtApp())
+}
+
+function writeCookie (name: string, value: unknown, opts: CookieMethodOptions & CookieCodec, ref?: CookieRefContext) {
+  const encoded = encodeValue(opts.encode, value)
+  const writeOpts = { ...opts, expires: resolveExpires(opts.expires) }
+  const expired = isExpiredWrite(writeOpts)
+
+  if (import.meta.dev && encoded !== undefined && expired) {
+    reportExpiredCookie(name)
+  }
+
+  if (import.meta.client) {
+    writeClientCookie(name, encoded, writeOpts)
+    broadcastCookie(name, { value: expired ? undefined : encoded, source: ref?.source })
+  } else {
+    const nuxtApp = ref?.nuxtApp ?? useNuxtApp()
+    if (nuxtApp.ssrContext?.['~headersSent']) {
+      if (import.meta.dev) {
+        stateDiagnostics.NUXT_E7012({ name })
+      }
+      return
+    }
+    readServerCookieJar(nuxtApp)
+    writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
+    if (!ref) {
+      const key = cookieKey(name, writeOpts)
+      recordImperativeServerWrite(nuxtApp, key)
+      if (nuxtApp._cookies) {
+        delete nuxtApp._cookies[key]
+      }
+    }
+    updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)
+  }
 }
 
 function listen (name: string, callback: (value: any) => void, decode: CookieDecoder<any>, source?: string) {
@@ -1083,42 +1126,10 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
 
   const write = (name: string, value: unknown, opts?: CookieMethodOptions) => {
     const merged = mergeCookieOptions(defaults, opts)
-    const { encode } = resolveCodec(merged)
-    const { serializer: _serializer, encode: _encode, decode: _decode, default: _default, ...options } = merged
-    const encoded = encodeValue(encode, value)
-    const expires = resolveExpires(options.expires)
-    const writeOpts = { path: baseCookieOptions.path, ...options, expires }
-    const expired = isExpiredWrite(writeOpts)
-
-    if (import.meta.dev && encoded !== undefined && expired) {
-      reportExpiredCookie(name)
-    }
-
-    if (import.meta.client) {
-      writeClientCookie(name, encoded, writeOpts)
-      broadcastCookie(name, { value: expired ? undefined : encoded, source: activeBroadcastSource })
-    } else {
-      const nuxtApp = activeServerNuxtApp ?? useNuxtApp()
-      if (nuxtApp.ssrContext?.['~headersSent']) {
-        if (import.meta.dev) {
-          stateDiagnostics.NUXT_E7012({ name })
-        }
-        return
-      }
-      readServerCookieJar(nuxtApp)
-      writeServerCookie(useRequestEvent(nuxtApp)!, name, encoded, writeOpts)
-      if (!internalServerWrite) {
-        const key = cookieKey(name, writeOpts)
-        recordImperativeServerWrite(nuxtApp, key)
-        if (nuxtApp._cookies) {
-          delete nuxtApp._cookies[key]
-        }
-      }
-      updateServerCookieJar(nuxtApp, name, expired ? undefined : encoded)
-    }
+    writeCookie(name, value, { ...merged, ...resolveCodec(merged) }, activeRef)
   }
 
-  return {
+  const instance: $Cookie<any> = {
     options: defaults,
     get: (name: string, opts?: CookieMethodOptions) => read(readCookieJar()[name], opts),
     getAll (opts?: CookieMethodOptions) {
@@ -1136,7 +1147,7 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
       if (!import.meta.client || opts?.signal?.aborted) { return () => {} }
       const { signal, ...options } = opts ?? {}
       const { decode } = resolveCodec(mergeCookieOptions(defaults, options))
-      const unlisten = listen(name, callback, decode, activeBroadcastSource)
+      const unlisten = listen(name, callback, decode, activeRef?.source)
       const stop = () => {
         unlisten()
         signal?.removeEventListener('abort', stop)
@@ -1147,6 +1158,9 @@ function createCookieUtil (defaults: CookieMethodOptions): $Cookie<any> {
     },
     create: (opts?: CookieMethodOptions) => createCookieUtil(mergeCookieOptions(defaults, opts)),
   }
+  // a ref created with the global `$cookie` is shared with one created without an instance
+  if (defaults === baseCookieOptions) { cookieInstanceIds.set(instance, 0) }
+  return instance
 }
 
 /**

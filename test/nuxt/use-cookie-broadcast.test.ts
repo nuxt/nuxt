@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, nextTick } from 'vue'
 import type { EffectScope } from 'vue'
+import type { CookieOptions } from '#app/composables/cookie'
 
 vi.mock('#build/nuxt.config.mjs', async original => ({
   ...await original<Record<string, unknown>>(),
@@ -115,6 +116,35 @@ describe('useCookie without cookieStore', () => {
     await nextTick()
 
     expect(cookie.value).toEqual({ score: 1 })
+  })
+
+  it.each([
+    ['without a $cookie instance', () => undefined],
+    ['with an instance from $cookie.create()', () => $cookie.create({ sameSite: 'lax' })],
+    ['with a hand-written instance', () => ({
+      options: {},
+      has: (name: string) => $cookie.has(name),
+      get: (name: string) => $cookie.get(name),
+      set: (name: string, value: string | null | undefined) => $cookie.set(name, value),
+      onChange: (name: string, callback: (value: any) => void, opts?: CookieOptions) => $cookie.onChange(name, callback, opts),
+    })],
+  ])('does not receive its own writes %s', async (title, createInstance) => {
+    const name = `broadcast-echo-${title.replace(/[^a-z]+/gi, '-')}`
+    const decode = vi.fn((value: string | null | undefined) => value)
+    scope = effectScope()
+    const cookie = scope.run(() => useCookie(name, { $cookie: createInstance(), decode }))!
+
+    const own = nextBroadcast(name)
+    cookie.value = 'own'
+    await nextTick()
+    await own
+    expect(decode).not.toHaveBeenCalled()
+
+    const other = nextBroadcast(name)
+    $cookie.set(name, 'other')
+    await other
+    expect(decode).toHaveBeenCalledExactlyOnceWith('other')
+    expect(cookie.value).toBe('other')
   })
 
   it('updates a readonly cookie with decode-only object values via BroadcastChannel', async () => {

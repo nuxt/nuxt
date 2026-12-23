@@ -1,16 +1,20 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
-import type { $cookie as DollarCookie, useCookie as UseCookie } from '../src/app/composables/cookie.ts'
+import type { $cookie as DollarCookie, useCookie as UseCookie, UseCookieOptions } from '../src/app/composables/cookie.ts'
 
 const nuxtApp = vi.hoisted(() => ({} as Record<string, any>))
+const context = vi.hoisted(() => ({ nuxtApp: undefined as Record<string, any> | undefined }))
 
 vi.mock('#app/nuxt', () => ({
-  useNuxtApp: () => nuxtApp,
-  tryUseNuxtApp: () => nuxtApp,
+  useNuxtApp: () => {
+    if (!context.nuxtApp) { throw new Error('outside of the Nuxt context') }
+    return context.nuxtApp
+  },
+  tryUseNuxtApp: () => context.nuxtApp,
 }))
 
 vi.mock('../src/app/composables/ssr', () => ({
-  useRequestEvent: () => nuxtApp.ssrContext.event,
+  useRequestEvent: (app: Record<string, any>) => app.ssrContext.event,
 }))
 
 let useCookie: typeof UseCookie
@@ -41,6 +45,7 @@ describe('useCookie in a streamed render', () => {
 
   beforeEach(() => {
     warn.mockClear()
+    context.nuxtApp = nuxtApp
     for (const key in nuxtApp) { delete nuxtApp[key] }
     nuxtApp.hooks = createHooks()
     nuxtApp.runWithContext = (fn: () => any) => fn()
@@ -249,6 +254,52 @@ describe('useCookie in a streamed render', () => {
     scoped.remove('shared')
 
     expect(setCookies()).toEqual(['shared=; Max-Age=0; Path=/'])
+  })
+
+  it.each([
+    ['without a $cookie instance', () => undefined],
+    ['with an instance from $cookie.create()', () => $cookie.create({ maxAge: 60 })],
+    ['with a hand-written instance', () => ({
+      options: { maxAge: 60 },
+      has: (name: string) => $cookie.has(name),
+      get: (name: string) => $cookie.get(name),
+      set: (name: string, value: string | null | undefined) => $cookie.set(name, value, { maxAge: 60 }),
+      onChange: () => () => {},
+    })],
+  ])('writes cookies of overlapping requests outside the Nuxt context %s', async (_, createInstance) => {
+    const options: UseCookieOptions = { $cookie: createInstance() }
+    const render = (id: string) => {
+      const app: Record<string, any> = {
+        hooks: createHooks(),
+        ssrContext: {
+          event: {
+            req: new Request('http://localhost/', { headers: { cookie: `request=${id}` } }),
+            res: { headers: new Headers() },
+          },
+        },
+      }
+      context.nuxtApp = app
+      const refs = [useCookie('request', options), useCookie('request', options)] as const
+      context.nuxtApp = undefined
+      return { app, refs }
+    }
+
+    const first = render('a')
+    const second = render('b')
+    expect(first.refs.map(ref => ref.value)).toEqual(['a', 'a'])
+    expect(second.refs.map(ref => ref.value)).toEqual(['b', 'b'])
+
+    second.refs[0].value = 'b-first'
+    second.refs[1].value = 'b-updated'
+    first.refs[0].value = 'a-first'
+    first.refs[1].value = 'a-updated'
+    await Promise.all([first.app.hooks.callHook('app:rendered'), second.app.hooks.callHook('app:rendered')])
+
+    const attributes = options.$cookie ? '; Max-Age=60; Path=/' : '; Path=/'
+    expect(first.app.ssrContext.event.res.headers.getSetCookie()).toEqual([`request=a-updated${attributes}`])
+    expect(second.app.ssrContext.event.res.headers.getSetCookie()).toEqual([`request=b-updated${attributes}`])
+    expect(Object.values(first.app._cookies)).toEqual(['a-updated'])
+    expect(Object.values(second.app._cookies)).toEqual(['b-updated'])
   })
 
   it('supports custom class instances with custom encode and decode on the server', async () => {

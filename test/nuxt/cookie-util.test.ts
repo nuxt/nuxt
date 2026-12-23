@@ -256,6 +256,49 @@ describe('$cookie', () => {
     expect(useCookie('util-ref', { $cookie: prefixed, decode: v => v }).value).toBe('x-hi')
   })
 
+  it('should call the methods of a hand-written $cookie instance passed to useCookie', async () => {
+    const jar: Record<string, string | null | undefined> = { 'util-custom-instance': 'stored' }
+    let notify: ((value: string | undefined) => void) | undefined
+    const instance = {
+      options: { maxAge: 60 },
+      has: vi.fn((name: string) => name in jar),
+      get: vi.fn((name: string) => jar[name]),
+      set: vi.fn((name: string, value: string | null | undefined) => { jar[name] = value }),
+      onChange: vi.fn((_name: string, callback: (value: string | undefined) => void) => {
+        notify = callback
+        return () => {}
+      }),
+    }
+
+    const scope = effectScope()
+    const cookie = scope.run(() => useCookie<string>('util-custom-instance', { $cookie: instance }))!
+    expect(cookie.value).toBe('stored')
+    expect(instance.has).toHaveBeenCalledWith('util-custom-instance')
+    expect(instance.get).toHaveBeenCalledWith('util-custom-instance', expect.objectContaining({ maxAge: 60 }))
+    expect(instance.onChange).toHaveBeenCalledExactlyOnceWith('util-custom-instance', expect.any(Function), expect.anything())
+
+    cookie.value = 'updated'
+    await nextTick()
+    expect(instance.set).toHaveBeenCalledExactlyOnceWith('util-custom-instance', 'updated', expect.objectContaining({ maxAge: 60 }))
+    expect(jar['util-custom-instance']).toBe('updated')
+    expect(document.cookie).not.toContain('util-custom-instance')
+
+    notify!('external')
+    expect(cookie.value).toBe('external')
+    scope.stop()
+  })
+
+  it('should share refs between the global $cookie and no instance', () => {
+    const nuxtApp = useNuxtApp()
+    const [implicit, explicit, wrapped] = nuxtApp._scope.run(() => [
+      useCookie('util-global-instance'),
+      useCookie('util-global-instance', { $cookie }),
+      useCookie('util-global-instance', { $cookie: { ...$cookie } }),
+    ])!
+    expect(explicit).toBe(implicit)
+    expect(wrapped).not.toBe(implicit)
+  })
+
   it('should support dynamic expires getters on $cookie and omit expires on remove', () => {
     const writes = captureCookieWrites()
     const expires = vi.fn(() => new Date('2099-01-01T00:00:00.000Z'))
