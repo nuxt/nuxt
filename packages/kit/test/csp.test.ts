@@ -157,6 +157,21 @@ describe('insertStaticCsp', () => {
     expect(parse(policy)['style-src']).toContain(sha256('.a{}'))
   })
 
+  it('hashes each element, whatever is around it', () => {
+    const html = insertStaticCsp('<head><style></style><style title="a>b">.a{}</style><!-- <style>.commented{}</style> --><script data-a=">">start()</script><script src="/a.js"></script></head>', createNuxt(true))
+    const policy = parse(/content="([^"]*)"/.exec(html)![1])
+    expect(policy['style-src']!.split(' ').slice(2)).toEqual([sha256('.a{}')])
+    expect(policy['script-src']).toBe(`'self' ${sha256('start()')}`)
+  })
+
+  it.each([
+    ['<!-- <head><meta charset="utf-8"> --><html>', '<head>', '<title>a</title></head></html>'],
+    ['<!-- <meta charset="utf-8"> --><head><title><meta charset="utf-8"></title>', '<META CharSet=utf-8>', '</head>'],
+  ])('ignores tags in comments and text when it places the policy after %s', (before, target, after) => {
+    const html = insertStaticCsp(before + target + after, createNuxt(true))
+    expect(html.startsWith(`${before}${target}<meta http-equiv="Content-Security-Policy"`)).toBe(true)
+  })
+
   it('adds it at the start of a `<head>` without a charset', () => {
     expect(insertStaticCsp('<head><title>a</title></head>', createNuxt(true))).toMatch(/^<head><meta http-equiv/)
   })

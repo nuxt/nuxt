@@ -14,14 +14,13 @@ const KEYWORD_RE = /^'[a-z-]+'$/i
 const BROAD_SOURCE_RE = /^(?:'unsafe-inline'|[a-z][a-z\d+.-]*:|(?:[a-z][a-z\d+.-]*:\/\/)?\*(?:[:/].*)?)$/i
 /** The hash of an empty string: unhead empties a `<style>` before it removes it. */
 const EMPTY_HASH = '\'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU=\''
-const INLINE_TAG_RE = {
-  script: /<script(?![^>]*\ssrc\s*=)[^>]*>([\s\S]+?)<\/script>/gi,
-  style: /<style[^>]*>([\s\S]+?)<\/style>/gi,
-}
+/** A comment, an element that only contains text, or the opening tag of a `<head>` or `<meta>`. */
+const HTML_RE = /<!--[\s\S]*?-->|<(script|style|title|textarea)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>([\s\S]*?)<\/\1\s*>|<(head|meta)((?:\s(?:"[^"]*"|'[^']*'|[^'">])*)?)>/gi
 
 function hashInlineTags (html: string, tag: 'script' | 'style'): string[] {
-  return Array.from(html.matchAll(INLINE_TAG_RE[tag]), ([, content]) =>
-    `'sha256-${createHash('sha256').update(content!.replace(/\r\n?/g, '\n')).digest('base64')}'`)
+  return Array.from(html.matchAll(HTML_RE))
+    .filter(([, name, attrs, content]) => name?.toLowerCase() === tag && content && !/\ssrc\s*=/i.test(attrs!))
+    .map(([, , , content]) => `'sha256-${createHash('sha256').update(content!.replace(/\r\n?/g, '\n')).digest('base64')}'`)
 }
 
 function httpOrigin (url: string | undefined): string | undefined {
@@ -111,7 +110,8 @@ export function insertStaticCsp (html: string, nuxt: Nuxt): string {
   for (const tag of ['script', 'style'] as const) {
     policy = policy.replace(PLACEHOLDERS[tag], hashInlineTags(html, tag).join(' '))
   }
-  const target = /<meta\s[^>]*charset[^>]*>/i.exec(html) ?? /<head[^>]*>/i.exec(html)
+  const tags = Array.from(html.matchAll(HTML_RE))
+  const target = tags.find(([, , , , name, attrs]) => name?.toLowerCase() === 'meta' && /charset/i.test(attrs!)) ?? tags.find(([, , , , name]) => name?.toLowerCase() === 'head')
   const index = target ? target.index + target[0].length : 0
   return `${html.slice(0, index)}<meta http-equiv="Content-Security-Policy" content="${policy}">${html.slice(index)}`
 }
