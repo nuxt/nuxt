@@ -78,7 +78,6 @@ export function createNuxt (options: NuxtOptions): Nuxt {
       clientPrecomputed: () => 'export default undefined',
       entryChunkName: () => 'export const entryFileName = undefined',
       entryIds: () => 'export default []',
-      sriHashes: () => 'export default {}',
     },
     serverBuild: createServerBuild(options),
     runWithContext: fn => runWithNuxtContext(nuxt, fn),

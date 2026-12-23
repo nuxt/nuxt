@@ -139,7 +139,7 @@ describe.skipIf(process.env.SKIP_BUNDLE_SIZE === 'true' || process.env.ECOSYSTEM
     )).join('\n')
     const client = await readClientBundle(join(rootDir, '.output/public'))
 
-    for (const marker of ['Content-Security-Policy', 'csp-nonce', 'nuxt:csp', 'generateCspNonce']) {
+    for (const marker of ['Content-Security-Policy', 'csp-nonce', 'nuxt:csp', 'nuxt-script']) {
       expect(server).not.toContain(marker)
       expect(client).not.toContain(marker)
     }

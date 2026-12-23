@@ -86,12 +86,11 @@ export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 
+export { compileCsp, getStaticCsp, insertStaticCsp } from './csp.ts'
 export { addClientBuildState, buildClientAndServer, restoreClientBuildState, saveClientBuildState, waitForClientBuild } from './client-build-state.ts'
 export type { ClientBuildState } from './client-build-state.ts'
 
 export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
-export { assignCspRouteRuleIds, extractStaticHtmlHashes, isExecutableScriptType, parseHtmlAttributes, resolveCspRendererConfig, resolveSriHashKey, scanHtmlElements } from './csp.ts'
-export type { CspRendererConfig } from './csp.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 

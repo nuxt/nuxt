@@ -128,30 +128,17 @@ describe('getRendererConfig', () => {
     expect(getRendererConfig({ unheadOptions: '#custom', headConfig: '#custom-config' }, nuxt())).toContain(`from "#custom-config"`)
   })
 
-  it('bakes spaLoadingTemplate hashes into NUXT_CSP_INPUT for SPA renders', async () => {
-    const { createHash } = await import('node:crypto')
+  it('compiles a policy that allows the inline tags of the SPA loading template', async () => {
     const { resolveCsp } = await import('../../nuxt/src/config/resolve/csp.ts')
-    const { createCspPolicyResolver } = await import('../../nuxt/src/runtime/server/renderer/csp-compiler.ts')
-    const css = '.loader{color:green}'
-    const js = 'window.__loader=1'
-    const template = `<style>${css}</style><script>${js}</script>`
-    const scriptHash = `'sha256-${createHash('sha256').update(js).digest('base64')}'`
-    const styleHash = `'sha256-${createHash('sha256').update(css).digest('base64')}'`
-    for (const rendering of [
-      { ssr: false },
-      { ssr: true, routeRules: { '/spa': { ssr: false } } },
-      { ssr: true },
-    ]) {
-      const code = getRendererConfig({ overrides: { spaTemplate: JSON.stringify(template) } }, nuxt({
-        ...rendering,
-        csp: resolveCsp(true),
-      }))
-      const match = code.match(/^export const NUXT_CSP_INPUT = (.+)$/m)
-      expect(match).not.toBeNull()
-      const header = createCspPolicyResolver(JSON.parse(match![1]!))()!.nonceParts!.join('N')
-      expect(header.split('; ').find((entry: string) => entry.startsWith('script-src '))).toContain(scriptHash)
-      expect(header.split('; ').find((entry: string) => entry.startsWith('style-src '))).toContain(styleHash)
-    }
+    const code = (csp: unknown) => getRendererConfig({ overrides: { spaTemplate: JSON.stringify('<script>start()</script>') } }, nuxt({ csp: resolveCsp(csp) }))
+
+    expect(code(false)).toContain('export const NUXT_CSP = false\nexport const NUXT_CSP_POLICY = undefined\n')
+    expect(code(true)).toContain('export const NUXT_CSP = true\n')
+    expect(code(true)).toMatch(/NUXT_CSP_POLICY = \{.*"nonce":"[^"]*'strict-dynamic' 'sha256-/)
+  })
+
+  it('accepts an SPA loading template that is an expression', () => {
+    expect(getRendererConfig({ overrides: { spaTemplate: 'loadTemplate()' } }, nuxt())).toContain('export const spaTemplate = loadTemplate()\n')
   })
 })
 
@@ -166,7 +153,6 @@ describe('getServerRuntime', () => {
       clientPrecomputed: () => 'export default undefined',
       entryChunkName: () => 'export const entryFileName = undefined',
       entryIds: () => 'export default []',
-      sriHashes: () => 'export default {}',
     }
   }
 

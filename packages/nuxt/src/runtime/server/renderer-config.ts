@@ -1,5 +1,5 @@
 import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
-import type { CspRendererInput } from '@nuxt/schema'
+import type { CompiledCSP } from '@nuxt/schema'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -58,10 +58,8 @@ export const NUXT_SSR_STREAMING_BOT_RE: RegExp = /^$/
 export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
 /** Whether built-in Content Security Policy support is enabled. */
 export const NUXT_CSP: boolean = false
-/** Whether build-time Subresource Integrity hashes are attached to rendered client assets. */
-export const NUXT_CSP_SRI: boolean = false
-/** The global and route-rule CSP configuration the renderer compiles its policies from. */
-export const NUXT_CSP_INPUT: CspRendererInput | undefined = undefined
+/** The compiled CSP policies, when CSP is enabled. */
+export const NUXT_CSP_POLICY: CompiledCSP | undefined = undefined
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}

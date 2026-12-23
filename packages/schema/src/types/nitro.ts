@@ -1,4 +1,3 @@
-import type { CSPRouteRule } from './csp.ts'
 import type { NuxtImport } from './imports.ts'
 import type { RequestEvent } from './server.ts'
 
@@ -187,10 +186,8 @@ export type ResolveRouteRuleConfig<T> = T extends { routeRuleConfig: infer R } ?
  * A server builder that resolves rules with its own types bridges these into them, so that a
  * rule is configurable whichever type describes the configuration.
  */
-export interface RouteRuleConfigExtensions {
-  /** Per-route Content Security Policy override, or `false` to disable CSP on this route. */
-  csp?: CSPRouteRule
-}
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type
+export interface RouteRuleConfigExtensions {}
 
 /**
  * The rules that may be configured for a route pattern. `AppRouteRules` describes the same

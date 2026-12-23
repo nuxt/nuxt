@@ -284,6 +284,21 @@ describe('HTML error page', () => {
     expect(fallback.headers.has('content-security-policy')).toBe(false)
   })
 
+  it('sends the CSP of the rendered error page, which allows its scripts', async () => {
+    const policy = (nonce: string) => ({ 'content-security-policy': `script-src 'nonce-${nonce}'` })
+    serverFetch.mockImplementation(() => Promise.resolve(new Response('<html></html>', { headers: policy('PAGE') })))
+    const res = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('FAILED'))
+    expect(res.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\'')
+
+    const app = { 'content-security-policy': 'default-src \'self\'; script-src \'nonce-FAILED\'; frame-ancestors https://app.example; sandbox' }
+    const restricted = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', app)
+    expect(restricted.headers.get('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example; sandbox')
+
+    serverFetch.mockResolvedValue(new Response('<html></html>'))
+    const withoutPolicy = await handle(new HTTPError({ status: 500 }), 'text/html', {}, '/page', policy('APP'))
+    expect(withoutPolicy.headers.get('content-security-policy')).toBe('script-src \'nonce-APP\'')
+  })
+
   it('lets the rendered error page set its own security headers', async () => {
     flags.legacyResponseHeaders = true
     serverFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'x-frame-options': 'SAMEORIGIN' } }))

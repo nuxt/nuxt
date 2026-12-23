@@ -317,7 +317,7 @@ function StaticAssetsURLPlugin (nuxt: Nuxt): Plugin {
  *
  * In development, a module registered with `addServerTemplate()` is reloaded when the app
  * templates are regenerated and its contents have changed. So is the renderer config, which
- * contains the CSP of route rules.
+ * contains the SPA loading template and the CSP.
  */
 export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime): Plugin {
   const prefix = '\0nuxt-server-runtime:'

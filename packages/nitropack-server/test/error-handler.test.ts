@@ -23,7 +23,6 @@ vi.mock('nuxt/internal/renderer-config', () => ({
   get NUXT_INLINE_ERROR_RENDERING () {
     return flags.inlineErrors
   },
-  NUXT_CSP: true,
 }))
 vi.mock('../src/runtime/utils/route-rules', () => ({
   getRouteRules: () => ({ headers: rule.headers }),
@@ -204,27 +203,16 @@ describe('error handler cache-control', () => {
     expect(await page('no-cache')).toBe('no-store')
   })
 
-  it('keeps a CSP header the app set, and replaces one Nuxt wrote for the failed render', async () => {
-    const page = async (sent: string, writtenByNuxt: boolean) => {
-      localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
-      const req = new IncomingMessage(new Socket())
-      req.method = 'GET'
-      req.url = '/page'
-      req.headers = { host: 'localhost', accept: 'text/html' }
-      const res = new ServerResponse(req)
-      res.setHeader('content-security-policy', sent)
-      const event = createEvent(req, res)
-      if (writtenByNuxt) {
-        Object.assign(event.context, { nuxt: { '~cspHeaderWritten': { 'content-security-policy': sent } } })
-      }
-      await errorHandler(new Error('boom') as any, event, {
-        defaultHandler: () => Promise.resolve({ status: 500, statusText: 'Server Error', body: { url: 'http://localhost/page' }, headers: {} }),
-      } as any)
-      return res.getHeader('content-security-policy')
-    }
-
-    expect(await page('frame-ancestors \'none\'', false)).toBe('frame-ancestors \'none\'')
-    expect(await page('script-src \'nonce-FAILED\'', true)).toBe('script-src \'nonce-PAGE\'')
+  it('sends the CSP of the rendered page, which allows its scripts, and keeps `frame-ancestors`', async () => {
+    localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
+    const req = new IncomingMessage(new Socket())
+    Object.assign(req, { method: 'GET', url: '/page', headers: { host: 'localhost', accept: 'text/html' } })
+    const res = new ServerResponse(req)
+    res.setHeader('content-security-policy', 'script-src \'nonce-FAILED\'; frame-ancestors https://app.example')
+    await errorHandler(new Error('boom') as any, createEvent(req, res), {
+      defaultHandler: () => Promise.resolve({ status: 500, statusText: 'Server Error', body: { url: 'http://localhost/page' }, headers: {} }),
+    } as any)
+    expect(res.getHeader('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example')
   })
 
   it('replaces a cacheable route rule sent with surrounding whitespace', async () => {

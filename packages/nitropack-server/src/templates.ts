@@ -18,7 +18,7 @@ export const nitroSchemaTemplate: NuxtTemplate = {
     return /* typescript */`
 ${lines.join('\n')}
 
-import type { CSPRouteRule, RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp } from 'nuxt/schema'
+import type { RouteRuleConfigExtensions, RuntimeConfig, RuntimeConfigApp } from 'nuxt/schema'
 import type { DevServerLog } from '#app/types'
 
 declare module 'nitropack' {
@@ -34,7 +34,6 @@ declare module 'nitropack' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }
@@ -55,7 +54,6 @@ declare module 'nitropack/types' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
-    csp?: CSPRouteRule
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }

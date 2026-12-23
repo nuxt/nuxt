@@ -1,24 +1,14 @@
-import { NUXT_CSP } from 'nuxt/internal/renderer-config'
-
-const CSP_HEADER_NAMES = ['content-security-policy', 'content-security-policy-report-only']
-
 /**
- * The CSP headers of a response, read with `read`, that the app or a middleware set rather than
- * Nuxt's renderer. A page rendered on another event, such as an error page, must not replace them.
+ * `policy` with the directives of `previous` that do not restrict what a page loads, such as
+ * `frame-ancestors`, as further policies: browsers enforce every policy in a list.
  *
  * @internal
  */
-export function appCspHeaders (read: (name: string) => string | null | undefined, context: object | undefined): Array<[name: string, value: string]> {
-  if (!NUXT_CSP) { return [] }
-  const written = (context as { nuxt?: { '~cspHeaderWritten'?: Record<string, string> } } | undefined)?.nuxt?.['~cspHeaderWritten']
-  const headers: Array<[string, string]> = []
-  for (const name of CSP_HEADER_NAMES) {
-    const value = read(name)
-    if (value && written?.[name] !== value) {
-      headers.push([name, value])
-    }
-  }
-  return headers
+export function keepDocumentDirectives (policy: string, previous: string | null | undefined): string {
+  const own = policy.split(/[;,]\s*/)
+  const kept = (previous ?? '').split(',').map(value => value.split(';').map(directive => directive.trim())
+    .filter(directive => directive && !/^[a-z-]+-src(?:-elem|-attr)?(?:\s|$)/i.test(directive) && !own.includes(directive)).join('; '))
+  return [policy, ...kept.filter(Boolean)].join(', ')
 }
 
 /**

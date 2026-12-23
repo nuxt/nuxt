@@ -5,7 +5,7 @@ import { streamingIifeCode } from 'unhead/stream/iife'
 import type { Link } from 'unhead/types'
 
 import type { NuxtPayload, NuxtRenderHTMLContext, NuxtSSRContext } from '#app/types'
-import { NUXT_CSP, NUXT_CSP_SRI, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS_PROD, componentIslandsActive, iifeChunkFileName, renderSSRHeadOptions } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 import { callAppErrorHook } from '../../../app/internal/error-hook'
@@ -25,7 +25,7 @@ import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { rendererDiagnostics, streamingDevDiagnostics } from './diagnostics'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { extractCspNonce } from './csp-nonce'
-import { applyCspHeader, attachSriToLinkHeader, getSriAttributes } from './csp'
+import { applyCsp } from './csp'
 import type { CspRenderState } from './csp'
 import { appEvent } from './runtime'
 import type { RendererEvent } from './runtime'
@@ -54,11 +54,8 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   pushNoScriptsHints(ssrContext, NO_SCRIPTS)
 
   // 1. Set HTTP Link headers with entry-point preload hints (fastest resource hinting)
-  const { link: rawLinkHeader } = renderResourceHeaders({}, rendererContext, { scripts: !NO_SCRIPTS, prefetch: !DEFER_PREFETCH })
-  if (rawLinkHeader) {
-    const linkHeader = NUXT_CSP_SRI && cspState
-      ? attachSriToLinkHeader(rawLinkHeader, runtime.buildAssetsURL(''))
-      : rawLinkHeader
+  const { link: linkHeader } = renderResourceHeaders({}, rendererContext, { scripts: !NO_SCRIPTS, prefetch: !DEFER_PREFETCH })
+  if (linkHeader) {
     event.res.headers.append('link', linkHeader)
   }
 
@@ -220,7 +217,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   // a strict `script-src 'nonce-…'` policy would block them. Reuse whatever
   // nonce a security module stamped onto the rendered head scripts; if none is
   // present the attribute is omitted and behaviour is unchanged.
-  const cspNonce = (NUXT_CSP ? cspState?.nonce : undefined) ?? extractCspNonce(headTags)
+  const cspNonce = cspState?.nonce ?? extractCspNonce(headTags)
   const nonceAttr = cspNonce ? ` nonce="${cspNonce}"` : ''
   const headChunkScript = (chunk: string) => `<script${nonceAttr}>${chunk};document.currentScript.remove()</script>`
 
@@ -229,9 +226,8 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
   // `bodyAppend` are dropped, as the body is about to stream.
   let iifeScript = ''
   if (!NO_SCRIPTS) {
-    const iifeSri = NUXT_CSP_SRI && cspState && iifeChunkFileName ? getSriAttributes(iifeChunkFileName) : ''
     iifeScript = !import.meta.dev && iifeChunkFileName
-      ? `<script async${nonceAttr}${iifeSri} src="${runtime.buildAssetsURL(iifeChunkFileName)}"></script>`
+      ? `<script async${nonceAttr} src="${runtime.buildAssetsURL(iifeChunkFileName)}"></script>`
       : `<script${nonceAttr}>${streamingIifeCode}</script>`
   }
   const devBadge = import.meta.dev ? await renderDevBadge(runtime, event, NO_SCRIPTS, cspNonce) : undefined
@@ -244,7 +240,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     bodyAppend: [],
   }
   if (NUXT_CSP && cspState) {
-    applyCspHeader(cspState, event)
+    await applyCsp(cspState, event, headTags)
   }
   const hooks = instance.hooks
   const renderHtmlResult = hooks.callHook('render:html', shellContext, { event: hookEvent, streaming: true })
@@ -344,8 +340,7 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
     for (const resource of Object.values(getRequestDependencies(ssrContext, rendererContext).styles)) {
       if (emittedStyles.has(resource.file) || isDevInlineStyle(resource.file)) { continue }
       emittedStyles.add(resource.file)
-      const sriAttr = NUXT_CSP_SRI && cspState ? getSriAttributes(resource.file) : ''
-      tags += `<link rel="stylesheet"${nonceAttr}${sriAttr || ' crossorigin'} href="${rendererContext.buildAssetsURL(resource.file)}">`
+      tags += `<link rel="stylesheet"${nonceAttr} crossorigin href="${rendererContext.buildAssetsURL(resource.file)}">`
     }
     return tags
   }

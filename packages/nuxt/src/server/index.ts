@@ -27,8 +27,6 @@ export type { NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, Se
 export type { ServerFetchInit, ServerFetchResponse } from './fetch'
 export { handleCors } from './cors'
 export type { CorsOptions } from './cors'
-export { getCspNonce, getPrerenderCspHeaders } from './csp'
-export type { PrerenderCspHeaders } from './csp'
 export { getValidatedQuery, readValidatedBody } from './validate'
 export type { ValidateResult } from './validate'
 export type { Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate } from './session'
