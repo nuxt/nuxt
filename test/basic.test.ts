@@ -2707,6 +2707,17 @@ describe.skipIf(isWindows)('payload rendering', () => {
     expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
   })
 
+  it.skipIf(!oncePerBuild)('should resolve the app manifest on the server with the prerendered routes', async () => {
+    const { script } = parseData(await $fetch<string>('/server-app-manifest'))
+    const manifest = script.data['server-app-manifest']
+    if (isDev) {
+      expect(manifest).toEqual({ id: 'dev', prerendered: [] })
+      return
+    }
+    expect(manifest.prerendered).toContain('/random/a')
+    expect(await $fetch(`/_nuxt/builds/meta/${manifest.id}.json`)).toMatchObject(manifest)
+  })
+
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {
     for (const path of ['/payload-rules/redirect', '/payload-rules/redirect/_payload.json']) {
       const res = await fetch(path, { redirect: 'manual' })
