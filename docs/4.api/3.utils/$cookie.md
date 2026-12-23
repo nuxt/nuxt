@@ -48,7 +48,7 @@ const stop = $cookie.onChange('session', (newValue) => {
 `$cookie.options` contains the default options of the instance. Do not change it: use [`$cookie.create()`](#cookie-factory) to create an instance with other options.
 
 ::note
-`onChange` uses the [CookieStore API](/docs/guide/going-further/experimental-features#cookiestore). In browsers without it, or with `experimental.cookieStore` disabled, only changes made with `$cookie` or `useCookie`, or reported with [`refreshCookie`](/docs/api/utils/refresh-cookie), call the callback.
+`onChange` uses the [CookieStore API](/docs/guide/going-further/experimental-features#cookiestore). In browsers without it, or with `experimental.cookieStore` disabled, notifications fall back to `BroadcastChannel`: only changes made with `$cookie` or `useCookie`, or reported with [`refreshCookie`](/docs/api/utils/refresh-cookie), call the callback. If `BroadcastChannel` is unavailable or the channel cannot be created (for example in an iframe), no listener is registered and those writes cannot notify the callback.
 ::
 
 ## `$cookie` Factory
