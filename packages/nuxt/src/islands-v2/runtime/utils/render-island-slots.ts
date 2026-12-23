@@ -99,12 +99,24 @@ function renderPlaceholder (
 // The page may leave a slot of the outer island empty.
 // If that slot is all the content of a nested island's slot, it gets the fallback of the nested one.
 function passFallback (content: VNode, renderFallback: () => VNode[]): void {
-  let vnode: unknown = content
-  while (isVNode(vnode) && vnode.type === Fragment && Array.isArray(vnode.children)) {
-    const children: unknown[] = vnode.children.filter(child => !isVNode(child) || child.type !== Comment)
-    vnode = children.length === 1 ? children[0] : undefined
+  let slot: VNode | undefined
+  let children: unknown[] = [content]
+  while (children.length === 1) {
+    const [child] = children
+    if (!isVNode(child)) { return }
+    if (child.type === IslandSlot) {
+      slot = child
+      children = child.props!.fallback ?? []
+    } else if (child.type === Fragment && Array.isArray(child.children)) {
+      children = child.children
+    } else {
+      return
+    }
+    children = children.filter(child => !isEmpty(child))
   }
-  if (isVNode(vnode) && vnode.type === IslandSlot && !vnode.props!.fallback) {
-    vnode.props!.fallback = renderFallback()
-  }
+  if (slot && children.length === 0) { slot.props!.fallback = renderFallback() }
+}
+
+function isEmpty (child: unknown): boolean {
+  return isVNode(child) && (child.type === Comment || (child.type === Fragment && Array.isArray(child.children) && child.children.every(isEmpty)))
 }
