@@ -267,7 +267,7 @@ The `unjs/unctx` transformation to automatically restore context seems buggy wit
 With `features.asyncContext: true`, Nuxt enables native async context support using [Node.js `AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) and unctx to make async context available **natively** on the server to **any nested async composable** without needing a transform or manual passing/calling with context.
 
 ::tip
-Native async context support needs a server runtime that provides `AsyncLocalStorage`, such as Node.js, Bun or Deno. On Cloudflare Workers, it relies on the `nodejs_compat` compatibility flag, which the Cloudflare presets enable by default.
+Native async context support needs a server runtime that provides `AsyncLocalStorage`, such as Node.js, Bun or Deno. On Cloudflare Workers, it relies on the `nodejs_compat` compatibility flag. The Cloudflare presets enable it in the Wrangler config that Nitro generates. If you deploy with your own Wrangler config, add the flag there.
 ::
 
 :read-more{to="/docs/guide/going-further/features#asynccontext"}
