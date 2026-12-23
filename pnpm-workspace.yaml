@@ -272,7 +272,7 @@ catalogs:
     '@playwright/test': 1.66.1
     '@rollup/plugin-babel': 7.2.1
     '@rsbuild/plugin-pug': 2.0.0
-    '@rsbuild/plugin-type-check': 1.6.1
+    '@rsbuild/plugin-type-check': 2.0.0
     '@rsdoctor/types': 1.6.5
     '@rspack/core': 2.3.7
     '@testing-library/vue': 8.1.0
