@@ -10,10 +10,14 @@ links:
 
 Nuxt provides composables and utilities for first-class server-side-rendering support.
 
-`setResponseStatus` sets the status (and optionally the statusText) of the response.
+`setResponseStatus` sets the status (and optionally the statusText) of the response for the page being rendered.
 
 ::important
 `setResponseStatus` can only be called in the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context).
+::
+
+::tip
+In server code, such as a server route, import [`setResponseStatus`](/docs/api/server/response#setresponsestatus) from `nuxt/server` instead.
 ::
 
 ```ts

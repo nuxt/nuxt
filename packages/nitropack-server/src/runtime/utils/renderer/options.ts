@@ -1,17 +1,16 @@
 import { createError, getRequestURL, writeEarlyHints } from 'h3'
-import type { H3Event } from 'h3'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
+import { lazyCachedFunction } from 'nuxt/internal/renderer/cache'
 import { createRendererInstance } from 'nuxt/internal/renderer/instance'
 import type { NuxtRendererInstance } from 'nuxt/internal/renderer/instance'
 import { appEvent } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRendererOptions, RendererHooks, RendererRouteRules } from 'nuxt/internal/renderer/runtime'
 import { describeError, isExpectedError } from 'nuxt/internal/renderer/error'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
-import type { NuxtSSRContext } from '#app/types'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
-import { getRouteRules } from '../route-rules'
+import { getRouteRules, matchRouteRules } from '../route-rules'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { NodeRenderResponse } from '../response'
 import { withPortableStatus } from '../error'
@@ -23,13 +22,17 @@ globalThis.__buildAssetsURL = buildAssetsURL
 // @ts-expect-error private property consumed by vite-generated url helpers
 globalThis.__publicAssetsURL = publicAssetsURL
 
+// Pages call it once per island, and each `import()` of a loaded module still has a cost.
+const loadIslandRenderer = lazyCachedFunction(() => import('#internal/nuxt/island-renderer.mjs'))
+
 /** The capabilities a nitropack v2 host provides to the Nuxt renderer. */
 export const rendererOptions: NuxtRendererOptions = {
-  runtimeConfig: event => useRuntimeConfig(appEvent(event)) as NuxtSSRContext['runtimeConfig'],
+  runtimeConfig: event => useRuntimeConfig(appEvent(event)),
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => getRouteRules(appEvent(event)) satisfies RendererRouteRules,
-  hooks: () => useNitroApp().hooks as unknown as RendererHooks,
+  matchRouteRules: path => matchRouteRules(path) satisfies RendererRouteRules,
+  hooks: () => useNitroApp().hooks as RendererHooks,
   // the response never leaves this bundle, so the fields the renderer sets are enough
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,
   createDocumentResponse: (chunks, init) => Object.assign(new NodeRenderResponse(null, init), { chunks }) as unknown as Response,
@@ -43,6 +46,7 @@ export const rendererOptions: NuxtRendererOptions = {
     data: init.data,
   })), { name: 'HTTPError' }, 'data' in init && { data: init.data }, init.headers && { headers: init.headers }),
   writeEarlyHints: (event, hints) => writeEarlyHints(appEvent(event), hints.link),
+  renderIslandInProcess: (event, input) => loadIslandRenderer().then(r => r.renderIslandInProcess?.(appEvent(event), input)),
   onRenderSuccess: import.meta.dev
     ? (event) => {
         import('#internal/nuxt/error-channel').then(({ clearErrorReport }) => clearErrorReport(event.url)).catch(() => {})
@@ -50,7 +54,7 @@ export const rendererOptions: NuxtRendererOptions = {
     : undefined,
   prerender: import.meta.prerender
     ? {
-        payloadCache: payloadCache as unknown as NonNullable<NuxtRendererOptions['prerender']>['payloadCache'],
+        payloadCache: payloadCache as NonNullable<NuxtRendererOptions['prerender']>['payloadCache'],
         sharedDataCache: NUXT_SHARED_DATA ? sharedPrerenderCache! : undefined,
         wrapRender: (event, render) => {
           const renderingURL = appEvent(event).path
@@ -70,7 +74,7 @@ export const rendererOptions: NuxtRendererOptions = {
 
 if (NUXT_INLINE_ERROR_RENDERING) {
   rendererOptions.captureError = (error, { event, tags }) => {
-    const h3Event = appEvent(event) as H3Event
+    const h3Event = appEvent(event)
     // the renderer captures the error it renders its error page for without a tag, and one `error.vue` throws with `error-page`
     if (!tags?.length || tags.includes('error-page')) {
       markRenderedErrorPage(event.context)
@@ -84,8 +88,8 @@ if (NUXT_INLINE_ERROR_RENDERING) {
 }
 
 if (import.meta.dev) {
-  rendererOptions.onDevError = (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event) as H3Event, options))
-  rendererOptions.renderDevBadge = (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event) as H3Event, nonce))
+  rendererOptions.onDevError = (error, event, options) => import('#internal/nuxt/error-channel').then(({ observeDevError }) => observeDevError(error, appEvent(event), options))
+  rendererOptions.renderDevBadge = (event, nonce) => import('#internal/nuxt/error-channel').then(({ renderDevBadge }) => renderDevBadge(appEvent(event), nonce))
 }
 
 /**

@@ -59,6 +59,8 @@ export { matchRouteRules } from './utils/route-rules'
 
 export {
   deriveSecret,
+  getCspNonce,
+  getPrerenderCspHeaders,
   useAppConfig,
 } from 'nuxt/internal/server-default'
 
@@ -81,7 +83,7 @@ function requirePortableEvent<F extends (event: any, ...args: any[]) => any> (he
 }
 
 export type { AppRouteRules, ServerRoutes } from 'nuxt/schema'
-export type { CorsOptions, EventHandler, ForwardedOptions, NuxtErrorJSON, NuxtErrorLike, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
+export type { CorsOptions, EventHandler, ForwardedOptions, NuxtErrorJSON, NuxtErrorLike, PrerenderCspHeaders, RequestEvent, RequestEventContext, NuxtRequestEvent, NuxtServerHooks, NuxtServerRendererHooks, RendererPlugin, RendererPluginContext, ServerFetchInit, ServerHookable, ServerHookResult, Session, SessionConfig, SessionData, SessionEvent, SessionManager, SessionPassword, SessionUpdate, ValidateResult } from 'nuxt/server'
 
 /**
  * @see {@link import('nuxt/server').defineHandler}
@@ -145,7 +147,7 @@ export function getRequestURL (event: H3Event, options: ForwardedOptions = {}): 
 
 /** @see {@link import('nuxt/server').getRequestHost} */
 export function getRequestHost (event: H3Event, options: Pick<ForwardedOptions, 'xForwardedHost'> = {}): string {
-  return getPortableRequestHost({ req: { headers: event.headers } as Request }, options)
+  return getPortableRequestHost(toForwardedEvent(event), options)
 }
 
 /** @see {@link import('nuxt/server').getRequestProtocol} */
@@ -153,9 +155,17 @@ export function getRequestProtocol (event: H3Event, options: Pick<ForwardedOptio
   return getPortableRequestProtocol(toForwardedEvent(event), options)
 }
 
-/** The URL h3 resolves for the request, ignoring forwarded headers, with the headers to read them from. */
+/**
+ * The headers of a request, with the URL h3 resolves for it, built only when it is read: h3 v1
+ * parses the raw `Host` header into a URL, which throws on a value that is not a valid host.
+ */
 function toForwardedEvent (event: H3Event): { req: Request, url: URL } {
-  return { req: { headers: event.headers } as Request, url: getH3RequestURL(event, { xForwardedProto: false }) }
+  return {
+    req: { headers: event.headers } as Request,
+    get url () {
+      return getH3RequestURL(event, { xForwardedProto: false })
+    },
+  }
 }
 
 /** @see {@link import('nuxt/server').getRequestHeader} */
@@ -206,7 +216,7 @@ export function getRouterParam (event: H3Event, name: string, options?: { decode
 
 function getEncodedParams (event: H3Event): Record<string, string | undefined> {
   const params = event.context.params || {}
-  const route = (event.context.matchedRoute as { path?: string } | undefined)?.path
+  const route = event.context.matchedRoute?.path
   const url = event.node.req.originalUrl || event.node.req.url || ''
   const query = url.includes('?') ? url.slice(url.indexOf('?')) : ''
   if (!route || !event.path.endsWith(query)) {
@@ -258,8 +268,16 @@ function decodeH3Path (path: string): string {
 }
 
 /** @see {@link import('nuxt/server').readBody} */
-export function readBody<T = unknown> (event: H3Event): Promise<T> {
-  return readH3Body(event) as Promise<T>
+export async function readBody<T = unknown> (event: H3Event): Promise<T> {
+  const mediaType = (getH3RequestHeader(event, 'content-type') || '').split(';', 1)[0]!.trim().toLowerCase()
+  if (mediaType === 'multipart/form-data') {
+    throw createError({
+      status: 415,
+      statusText: 'Unsupported Media Type',
+      message: 'Multipart bodies are not supported',
+    })
+  }
+  return await readH3Body(event) as T
 }
 
 /** @see {@link import('nuxt/server').parseCookies} */
@@ -284,7 +302,7 @@ export function deleteCookie (event: H3Event, name: string, options?: Parameters
 
 /** @see {@link import('nuxt/server').getQuery} */
 export function getQuery<T extends Record<string, unknown> = Record<string, string | string[]>> (event: H3Event): T {
-  return getH3Query(event) as T
+  return getH3Query(event)
 }
 
 /**
@@ -318,10 +336,10 @@ export function serverFetch (event: H3Event, path: string, init?: ServerFetchIni
 
 /** @see {@link import('nuxt/server').useServerHooks} */
 export function useServerHooks (): ServerHookable<NuxtServerHooks & NuxtServerRendererHooks> {
-  return useNitroApp().hooks as unknown as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
+  return useNitroApp().hooks as ServerHookable<NuxtServerHooks & NuxtServerRendererHooks>
 }
 
 /** @see {@link import('nuxt/server').useRuntimeConfig} */
 export function useRuntimeConfig (event?: H3Event): RuntimeConfig {
-  return useNitroRuntimeConfig(event) as RuntimeConfig
+  return useNitroRuntimeConfig(event)
 }

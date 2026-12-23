@@ -1,11 +1,10 @@
 import type { NitroInstance, Nuxt, NuxtPage, RouteRuleConfig } from 'nuxt/schema'
 import { relative } from 'pathe'
 import { defu } from 'defu'
-import { joinURL } from 'ufo'
 import { vueRouterToRou3 } from 'unrouting'
 import { getRouteRulesMatching, pageDiagnostics } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
-import { toArray } from '../utils.ts'
+import { resolvePageRoutes } from './route-patterns.ts'
 
 /**
  * Find the pages that `noScripts` or `ssr: false` route rules restrict to a single environment,
@@ -212,23 +211,21 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInst
     return patterns.length > 0 && patterns.every(pattern => patternIsCovered(matching.encodeRoutePattern(pattern)))
   }
 
-  function markPages (pages: NuxtPage[], prefix: string): boolean {
+  function markPages (pages: NuxtPage[], prefixes: string[]): boolean {
     let allCovered = true
     for (const page of pages) {
-      // child paths are relative to their parent unless declared absolute
-      const path = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
-      const aliases = toArray(page.alias || []).map(alias => alias.startsWith('/') ? alias : joinURL(prefix, alias))
+      const allPaths = [...resolvePageRoutes(page, prefixes)]
       let covered = options.filter?.(page) === false
         ? false
-        : [path, ...aliases].every(pathIsCovered)
+        : allPaths.every(pathIsCovered)
       if (page.children?.length) {
-        covered = markPages(page.children, path) && covered
+        covered = markPages(page.children, allPaths) && covered
       }
-      options.mark(page, covered, path)
+      options.mark(page, covered, allPaths[0]!)
       allCovered &&= covered
     }
     return allCovered
   }
 
-  return markPages(pages, '/')
+  return markPages(pages, ['/'])
 }

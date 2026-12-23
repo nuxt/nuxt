@@ -27,23 +27,26 @@ describe('server $fetch plugin', () => {
     const requests = install()
     await globalThis.$fetch('/api/hello')
     await globalThis.$fetch('/app/api/hello')
+    await globalThis.$fetch('/application/hello')
 
-    expect(requests.map(r => r.input)).toEqual(['/app/api/hello', '/app/api/hello'])
+    expect(requests.map(r => r.input)).toEqual(['/app/api/hello', '/app/api/hello', '/app/application/hello'])
   })
 
   it('leaves absolute URLs unprefixed', async () => {
     const requests = install()
     await globalThis.$fetch('https://example.com/api')
+    await globalThis.$fetch('//example.com/api')
 
-    expect(requests.map(r => r.input)).toEqual(['https://example.com/api'])
+    expect(requests.map(r => r.input)).toEqual(['https://example.com/api', '//example.com/api'])
   })
 
   it('uses a base URL passed with the request instead of the served one', async () => {
     const requests = install()
     await globalThis.$fetch('/api', { baseURL: '/other/' })
     await globalThis.$fetch('/api', { baseURL: 'https://example.com' })
+    await globalThis.$fetch('/api', { baseURL: '' })
 
-    expect(requests.map(r => r.input)).toEqual(['/other/api', 'https://example.com/api'])
+    expect(requests.map(r => r.input)).toEqual(['/other/api', 'https://example.com/api', '/api'])
   })
 
   it('keeps the served base URL and forwards the context through `create`', async () => {

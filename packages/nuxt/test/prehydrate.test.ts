@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { Nuxt } from 'nuxt/schema'
 
 import { PrehydrateTransformPlugin } from '../src/core/plugins/prehydrate.ts'
 
@@ -36,5 +37,14 @@ onPrehydrate((attr) => {
 
     const { code } = await transformPlugin.transform.handler(snippet, 'test.ts') ?? {}
     expect(code?.trim()).toMatchInlineSnapshot(`"onPrehydrate("(e=>{console.log(\`hello world\`)})", "LPWqofgLVF")"`)
+  })
+
+  it('should transform with the oxc options of the nuxt instance it was created for', async () => {
+    const nuxt = { options: { oxc: { transform: { options: { target: 'es2019' } } } } } as Pick<Nuxt, 'options'>
+    const plugin = PrehydrateTransformPlugin(nuxt).raw({}, {} as any) as typeof transformPlugin
+    const snippet = `onPrehydrate(() => { console.log(a ?? b) })`
+
+    expect((await transformPlugin.transform.handler(snippet, 'test.ts'))?.code).toContain('a??b')
+    expect((await plugin.transform.handler(snippet, 'test.ts'))?.code).not.toContain('??')
   })
 })

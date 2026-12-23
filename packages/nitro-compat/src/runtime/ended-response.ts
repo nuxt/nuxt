@@ -2,6 +2,7 @@ import type { H3Event } from 'nitro/h3'
 
 const kEndedResponse = Symbol.for('nuxt.compat.endedResponse')
 const kEnded = Symbol.for('nuxt.compat.ended')
+const kUpstreamResponse = Symbol.for('nuxt.compat.upstreamResponse')
 
 /**
  * Make `response` the response of the request, as an h3 v1 helper that ended the response
@@ -25,6 +26,19 @@ export function getEndedResponse (event: H3Event): unknown {
 /** Whether the request has been ended, which holds after its response is taken. */
 export function isResponseEnded (event: H3Event): boolean {
   return (event as unknown as Record<symbol, unknown>)[kEnded] === true
+}
+
+/**
+ * Record that the request is answered with a body relayed from another server as it arrives.
+ * Reading that body back would hold the response until the upstream has finished sending it.
+ */
+export function markUpstreamResponse (event: H3Event): void {
+  Reflect.defineProperty(event, kUpstreamResponse, { configurable: true, writable: true, value: true })
+}
+
+/** Whether the body of the request's response is being relayed from upstream. */
+export function hasUpstreamResponse (event: unknown): boolean {
+  return typeof event === 'object' && event !== null && (event as Record<symbol, unknown>)[kUpstreamResponse] === true
 }
 
 /** The response an h3 v1 helper ended the request with, removed so that it is sent once. */

@@ -9,6 +9,7 @@ import type { SerializedErrorCause } from '#app/types'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
+import { appCspHeaders } from 'nuxt/internal/renderer/headers'
 import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
@@ -33,11 +34,11 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
     // branded rather than `instanceof`, so an error raised against another copy of h3
     // still reads as an HTTP error
     const isHTTPError = isError(error)
-    const isExpected = !(error as { unhandled?: boolean }).unhandled && isHTTPError && (error.statusCode || 500) < 500 && !(THROWN_VALUE in error)
+    const isExpected = !error.unhandled && isHTTPError && (error.statusCode || 500) < 500 && !(THROWN_VALUE in error)
     devError = await errorChannel.observeDevError(error, event, {
       expected: isExpected,
       publish: !isRenderingError && !import.meta.test,
-      print: !isRenderingError && ((error as { unhandled?: boolean }).unhandled ?? !isHTTPError),
+      print: !isRenderingError && (error.unhandled ?? !isHTTPError),
     })
     errorCause = errorChannel.serializeErrorCause(error.cause)
   }
@@ -92,16 +93,16 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   errorObject.url = url.href
   errorObject.status = defaultRes.status
   // add default server message (keep sanitized for unhandled errors)
-  errorObject.message = (error as any).unhandled
+  errorObject.message = error.unhandled
     ? (errorObject.message || 'Server Error')
     : (error.message || errorObject.message || 'Server Error')
   // we will be rendering this error internally so we can pass along the error.data safely
-  if (!(error as any).unhandled) {
+  if (!error.unhandled) {
     errorObject.data ||= error.data
   }
   errorObject.statusText ||= (error as any).statusText || error.statusMessage
   // `fatal` is Nuxt-only, so Nitro's error body does not carry it
-  errorObject.fatal = (error as { fatal?: boolean }).fatal ?? false
+  errorObject.fatal = error.fatal ?? false
 
   delete defaultRes.headers['content-type'] // this would be set to application/json
   delete defaultRes.headers['content-security-policy'] // this would disable JS execution in the error page
@@ -158,8 +159,9 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   }
 
   let html = await res.text()
+  const appCsp = new Set(appCspHeaders(name => getResponseHeader(event, name)?.toString(), event.context).map(([name]) => name))
   for (const [header, value] of res.headers.entries()) {
-    if (header === ERROR_PAGE_HEADER) { continue }
+    if (header === ERROR_PAGE_HEADER || appCsp.has(header)) { continue }
     // the error page's `cache-control` applies when neither the response nor its route rule has one
     if (header === 'cache-control') {
       if (sentCacheControl === undefined) {

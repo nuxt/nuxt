@@ -51,4 +51,11 @@ describe('server externals', () => {
     await expect(external('vue')).resolves.toBe(join(rootDir, 'node_modules/@vue/compat/index.mjs'))
     await expect(external('#internal/nuxt/paths')).resolves.toBe(true)
   })
+
+  it('does not externalise internal Nitro paths', async () => {
+    const external = externalFor({})
+    await expect(external('nitropack/runtime')).resolves.toBe(true)
+    await expect(external('#internal/nitro')).resolves.toBe(false)
+    await expect(external('#internal/nitro/utils')).resolves.toBe(false)
+  })
 })

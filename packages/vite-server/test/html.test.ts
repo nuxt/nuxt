@@ -48,6 +48,15 @@ describe('renderIndexHtml', () => {
     expect(html).toContain('<script type="module" src="./entry.js"></script>')
   })
 
+  it('leaves out the root id and the teleport target when their ids are `false`', () => {
+    const nuxt = createNuxt()
+    nuxt.options.app.rootAttrs = { id: false }
+    nuxt.options.app.teleportAttrs = { id: false }
+    const html = renderIndexHtml(nuxt, './entry.js')
+
+    expect(html).toContain('<body><div></div><script')
+  })
+
   it('inlines public runtime config and marks the document as client-rendered', () => {
     const html = renderIndexHtml(createNuxt(), './entry.js')
 

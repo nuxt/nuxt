@@ -18,15 +18,15 @@ export type Entry = (ssrContext: NuxtSSRContext) => Promise<App>
 export const APP_ROOT_OPEN_TAG: string = `<${appRootTag}${propsToString(appRootAttrs)}>`
 export const APP_ROOT_CLOSE_TAG: string = `</${appRootTag}>`
 
-const getServerEntry: () => Promise<Entry> = () => import('nuxt/internal/entry').then(r => (r.default || r) as Entry)
+const getServerEntry: () => Promise<Entry> = () => import('nuxt/internal/entry').then(r => r.default || r)
 
 const getClientManifest: () => Promise<Manifest> = () => import('nuxt/internal/manifest')
   .then(r => r.default || r)
-  .then(r => typeof r === 'function' ? r() : r) as Promise<Manifest>
+  .then(r => typeof r === 'function' ? r() : r)
 
 const getPrecomputedDependencies: () => Promise<PrecomputedData | undefined> = () => import('nuxt/internal/precomputed')
   .then(r => 'default' in r ? r.default : r)
-  .then(r => typeof r === 'function' ? r() : r) as Promise<PrecomputedData | undefined>
+  .then(r => typeof r === 'function' ? r() : r)
 
 interface Renderer {
   rendererContext: RendererContext

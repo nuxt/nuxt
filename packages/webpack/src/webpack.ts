@@ -69,7 +69,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
   // In dev, write files in memory FS
   if (nuxt.options.dev) {
     for (const compiler of compilers) {
-      compiler.outputFileSystem = mfs! as unknown as Compiler['outputFileSystem']
+      compiler.outputFileSystem = mfs! as Compiler['outputFileSystem']
     }
   }
 

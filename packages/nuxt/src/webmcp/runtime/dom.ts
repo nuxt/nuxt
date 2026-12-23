@@ -282,7 +282,7 @@ export function mergeInput (base: unknown, input: unknown): unknown {
   if (!input || typeof input !== 'object' || Array.isArray(input) || !base || typeof base !== 'object' || Array.isArray(base)) {
     return input === undefined ? base : input
   }
-  const merged: Record<string, unknown> = { ...base as Record<string, unknown> }
+  const merged: Record<string, unknown> = { ...base }
   for (const [key, value] of Object.entries(input)) {
     merged[key] = mergeInput(merged[key], value)
   }

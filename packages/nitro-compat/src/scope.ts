@@ -297,7 +297,7 @@ const H3_ALIAS_RE = /^h3(?:\/|$)/
  * h3 v1 itself.
  */
 function dropH3V1Aliases (nuxt: Nuxt, nitroConfig: NitroConfig): string[] {
-  const aliases = { ...nitroConfig.alias } as Record<string, string>
+  const aliases = { ...nitroConfig.alias }
   const versions = new Map<string, string | undefined>()
   const dropped: string[] = []
   const reported: string[] = []
@@ -577,9 +577,9 @@ function toRealPath (path: string): string {
   return resolved
 }
 
-/** The file a specifier resolves to, or `undefined` where it leads to none. */
+/** The file a specifier resolves to, a directory to its index as the bundler does, or `undefined` where it leads to none. */
 function resolveFile (specifier: string, options: ResolverOptions): string | undefined {
-  const file = resolveModulePath(specifier, { ...options, try: true })
+  const file = resolveModulePath(specifier, { ...options, suffixes: ['', '/index'], try: true })
   return file ? normalize(file) : undefined
 }
 
@@ -596,8 +596,8 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
  * of copied nitro internals, `useStorage` cache key layout, render-hook body replacement.
  *
  * Removal checklist: this package; the `nitroLegacy` option (`schema/types/nitro.ts`,
- * `nuxt/config/resolve/nitro.ts`); in `@nuxt/nitro-server`, the `createNitroCompat` calls in
- * `index.ts`, the `#nuxt-compat/runtime` virtual, the stub it falls back to and the
+ * `nuxt/config/resolve/nitro.ts`); in `@nuxt/nitro-server`, the `createNitroCompat` call in
+ * `bundle.ts`, the `#nuxt-compat/runtime` virtual, the stub it falls back to and the
  * `legacyCompat` branches reading it, the `render:before` and `render:response` hooks with
  * their types in `augments.ts` and `templates.ts`, and the `keep` argument of
  * `setupScanSuffixes`; the `nitro-legacy` and `nitro-module-compat` fixtures.
@@ -605,7 +605,7 @@ function resolveFile (specifier: string, options: ResolverOptions): string | und
  * Returns a callback that absorbs registrations made after the build config was assembled,
  * to call once the nitro instance exists, and whether the layer is installed.
  */
-export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[], options: SetupNitroCompatOptions = {}): Promise<{ registerLateScope: (nitro: Pick<Nitro, 'options' | 'hooks'>) => void, isActive: () => boolean }> {
+export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, legacy: ResolvedNitroLegacyOptions, modulePresets: LegacyImportsPreset[] | (() => Promise<LegacyImportsPreset[]>), options: SetupNitroCompatOptions = {}): Promise<{ registerLateScope: (nitro: Pick<Nitro, 'options' | 'hooks'>) => void, isActive: () => boolean }> {
   const { installedModules = [], unusedVariants = [], migratedPlugins: v3Plugins = new Set() } = options
   previousParsedImports = parsedImports
   parsedImports = new Map()
@@ -621,7 +621,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   // resolved as the server build resolves them: a module may add an alias for the server
   // build only, or point an app alias at different code there
-  const aliases: Record<string, string> = { ...nuxt.options.alias, ...nitroConfig.alias as Record<string, string> }
+  const aliases: Record<string, string> = { ...nuxt.options.alias, ...nitroConfig.alias }
   for (const key of droppedAliases) {
     delete aliases[key]
   }
@@ -958,7 +958,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 
   if (legacy.config) {
     for (const handler of nitroConfig.handlers || []) {
-      normalizeLegacyHandlerRoute(handler as { route?: string, middleware?: boolean, handler: string }, unrouted)
+      normalizeLegacyHandlerRoute(handler, unrouted)
     }
   }
 
@@ -1138,9 +1138,9 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   }
 
   if (active) {
-    activate(nitroConfig.plugins as string[])
+    activate(nitroConfig.plugins)
   }
-  rescan(nitroConfig.plugins as string[], nitroConfig.handlers, nitroConfig.virtual)
+  rescan(nitroConfig.plugins, nitroConfig.handlers, nitroConfig.virtual)
 
   // every module in the server build passes through here, so the answer is cached per id
   // and dropped whenever the scope grows
@@ -1195,7 +1195,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       }
     }
     if (pending.length > 0) {
-      rescan(nitro.options.plugins as string[], nitro.options.handlers, nitro.options.virtual)
+      rescan(nitro.options.plugins, nitro.options.handlers, nitro.options.virtual)
       invalidateScopeCache()
     }
   }
@@ -1229,7 +1229,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
       invalidateScopeCache()
     }
 
-    rescan(nitro.options.plugins as string[], nitro.options.handlers, nitro.options.virtual)
+    rescan(nitro.options.plugins, nitro.options.handlers, nitro.options.virtual)
     invalidateScopeCache()
 
     for (const handler of [...nitro.options.handlers || [], ...nitro.options.devHandlers || []]) {
@@ -1249,7 +1249,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
   // the scoped code imports rather than by which modules are installed.
   const legacyResponseHeaders = legacy.config && !!options.nuxt4Host
   if (legacyResponseHeaders) {
-    (nitroConfig.plugins as string[]).push(compatRuntimePath('cache-control-plugin'))
+    nitroConfig.plugins.push(compatRuntimePath('cache-control-plugin'))
   }
   nitroConfig.virtual['#nuxt-compat/flags'] = () =>
     `export const legacyCompat = ${active}\nexport const legacyResponseHeaders = ${legacyResponseHeaders}\n`
@@ -1261,19 +1261,31 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     return `export const entryURL = ${entry ? JSON.stringify(entry) : 'import.meta.url'}\n`
   }
 
+  const resolveModulePresets = typeof modulePresets === 'function'
+    ? modulePresets
+    : () => Promise.resolve(modulePresets)
+
+  const renderBarrel = (presets: LegacyImportsPreset[]) => [
+    ...renderPresetReExports(presets),
+    ...nitroConfig.imports ? [`export * from '#imports'`] : [],
+  ].join('\n')
+
   // `#imports` in module code keeps resolving to the server auto-import registry, which no
   // longer carries the v2 names; those are exported first so they win over the portable ones
   const importsBarrel = '#nuxt-compat/imports'
-  nitroConfig.virtual[importsBarrel] = [
-    ...renderPresetReExports(modulePresets),
-    ...nitroConfig.imports ? [`export * from '#imports'`] : [],
-  ].join('\n')
+  nitroConfig.virtual[importsBarrel] = typeof modulePresets === 'function'
+    ? async () => renderBarrel(await resolveModulePresets())
+    : renderBarrel(modulePresets)
 
   // nitro's own auto-import pass skips `node_modules` and follows the `nitroLegacy`
   // toggles, while module code needs the v2 names either way; injecting from inside the
   // transform keeps late-registered scope working
-  const unimport = createUnimport({ presets: modulePresets })
-  await unimport.init()
+  let unimportPromise: Promise<Unimport> | undefined
+  const getUnimport = () => unimportPromise ??= resolveModulePresets().then(async (presets) => {
+    const instance = createUnimport({ presets })
+    await instance.init()
+    return instance
+  })
 
   const plugin = createLegacyResolvePlugin(
     id => active ? scopeFor(id) : undefined,
@@ -1283,17 +1295,45 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
     },
     invalidateScopeCache,
     importsBarrel,
-    unimport,
+    getUnimport,
     nuxt.options.rootDir,
     id => [...v3Plugins].some(plugin => registrationPaths(plugin).includes(normalize(id.replace(/\?.*$/, '')))),
     id => virtualSources.get(id),
   )
 
+  const syncPluginFilters = (nitroOptions?: Pick<NitroOptions, 'rollupConfig'>) => {
+    if (nuxt.options.dev) {
+      return
+    }
+    const targets = [plugin]
+    for (const candidate of toArray(nitroOptions?.rollupConfig?.plugins)) {
+      if (candidate && typeof candidate === 'object' && 'name' in candidate && candidate.name === plugin.name && candidate !== plugin) {
+        targets.push(candidate as typeof plugin)
+      }
+    }
+    for (const target of targets) {
+      if (active) {
+        delete target.resolveId.filter
+        delete target.transform.filter
+      } else {
+        target.resolveId.filter = { id: NITRO_V2_SPECIFIER_RE }
+        target.transform.filter = { id: /^$/ }
+      }
+    }
+  }
+  syncPluginFilters()
+
+  const wrappedRegisterLateScope = (nitro: Pick<Nitro, 'options' | 'hooks'>) => {
+    registerLateScope(nitro)
+    syncPluginFilters(nitro.options)
+    nitro.hooks.hookOnce('build:before', () => syncPluginFilters(nitro.options))
+  }
+
   nitroConfig.rollupConfig ||= {}
   nitroConfig.rollupConfig.plugins = toArray(nitroConfig.rollupConfig.plugins || [])
-  nitroConfig.rollupConfig.plugins.unshift(plugin as any)
+  nitroConfig.rollupConfig.plugins.unshift(plugin)
 
-  return { registerLateScope, isActive: () => active }
+  return { registerLateScope: wrappedRegisterLateScope, isActive: () => active }
 }
 
 /**
@@ -1303,7 +1343,7 @@ export async function setupNitroCompat (nuxt: Nuxt, nitroConfig: NitroConfig, le
 function normalizeLegacyHandlerRoute (handler: { route?: string, middleware?: boolean, handler: string }, unrouted: string[]) {
   if (!handler.route) {
     if (!handler.middleware) {
-      unrouted.push(typeof handler.handler === 'string' ? handler.handler : (handler.handler as unknown as () => unknown).name || 'an anonymous dev server handler')
+      unrouted.push(typeof handler.handler === 'string' ? handler.handler : (handler.handler as () => unknown).name || 'an anonymous dev server handler')
     }
     handler.route = '/**'
     handler.middleware = true
@@ -1348,7 +1388,7 @@ function createLegacyResolvePlugin (
   addFile: (id: string, scope: CompatScope) => void,
   invalidateScope: (id?: string) => void,
   importsBarrel: string,
-  unimport: Unimport,
+  getUnimport: () => Promise<Unimport>,
   rootDir: string,
   isV3PluginFile: (id: string) => boolean,
   virtualSource: (id: string) => string | undefined,
@@ -1404,7 +1444,7 @@ function createLegacyResolvePlugin (
       invalidateScope(id)
     },
     // `order` runs the legacy auto-imports ahead of nitro's own pass on every server build
-    resolveId: { order: 'pre' as const, async handler (this: ResolvePluginContext, source: string, importer?: string) {
+    resolveId: { order: 'pre' as const, filter: undefined as { id: RegExp } | undefined, async handler (this: ResolvePluginContext, source: string, importer?: string) {
       // a virtual importer has no location to resolve nitro from, so it is left to the next resolver
       if (importer && !isAbsolute(importer) && NITRO_SPECIFIER_RE.test(source)) {
         return
@@ -1465,7 +1505,7 @@ function createLegacyResolvePlugin (
     // the bundler resolves nitro v2 specifiers itself (`nitropack` is often installed, and
     // `resolveId` order is not guaranteed once Nitro hands the plugin to Vite), so they are
     // rewritten in the source too
-    transform: { order: 'pre' as const, async handler (code: string, id: string) {
+    transform: { order: 'pre' as const, filter: undefined as { id: RegExp } | undefined, async handler (code: string, id: string) {
       // cheapest checks first, so that files outside the v2 scope are never scanned
       const scope = scopeFor(id)
       if (!scope) {
@@ -1481,7 +1521,7 @@ function createLegacyResolvePlugin (
       const wantsImports = scope.imports && !migrated
 
       // Unimport edits the same original offsets, so both passes share one `MagicString`
-      const injected = wantsImports && TRANSFORMABLE_RE.test(id) ? await unimport.injectImports(code, id) : undefined
+      const injected = wantsImports && TRANSFORMABLE_RE.test(id) ? await (await getUnimport()).injectImports(code, id) : undefined
       const source = injected?.s ?? new MagicString(code)
       let changed = !!injected?.imports.length
       for (const specifier of specifiers) {

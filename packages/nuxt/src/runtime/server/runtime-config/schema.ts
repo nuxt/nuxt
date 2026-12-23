@@ -143,9 +143,9 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         }
         return { nested, nestedIssues, overridden: matched ? overriddenMembers.has(matched) : overriddenMembers.size > 0 }
       }
-      let resolved = resolve((value ?? {}) as Record<string, unknown>, fillDefaults && value !== undefined && !nonObjectMatch)
+      let resolved = resolve(value ?? {}, fillDefaults && value !== undefined && !nonObjectMatch)
       if (fillDefaults && (value === undefined ? Object.keys(resolved.nested).length && order.some(member => member.d) : nonObjectMatch && overriddenMembers.size > 0)) {
-        resolved = resolve((value ?? {}) as Record<string, unknown>, true)
+        resolved = resolve(value ?? {}, true)
       }
       const nestedOverridden = fillDefaults ? resolved.overridden : overriddenMembers.size > 0
       if (nonObjectMatch && !nestedOverridden) {

@@ -11,6 +11,7 @@ import type { Nuxt } from 'nuxt/schema'
 
 const COMPONENT_QUERY_RE = /[?&]nuxt_component=/
 const IDENTIFIER_RE = /^[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*$/u
+const WEBPACK_LIKE_FRAMEWORKS = new Set<string | undefined>(['webpack', 'rspack', 'rsbuild'])
 
 interface TransformPluginOptions {
   getComponents: getComponentsT
@@ -32,13 +33,24 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
 
   function getComponentsImports (): Import[] {
     const components = options.getComponents(options.mode)
+    let clientComponents: Set<string> | undefined
+    if (options.mode !== 'client') {
+      clientComponents = new Set<string>()
+      const allComponents = options.mode === 'server' ? options.getComponents('all') : components
+      for (const c of allComponents) {
+        if (c.mode === 'client') {
+          clientComponents.add(c.pascalName)
+        }
+      }
+    }
     const clientOrServerModes = new Set(['client', 'server'])
     return components.flatMap((c): Import[] => {
       const withMode = (mode: string | undefined) => mode
         ? `${c.filePath}${c.filePath.includes('?') ? '&' : '?'}nuxt_component=${mode}&nuxt_component_name=${c.pascalName}&nuxt_component_export=${c.export || 'default'}`
         : c.filePath
 
-      const mode = !c._raw && c.mode && clientOrServerModes.has(c.mode) ? c.mode : undefined
+      const isPairedServer = c.mode === 'server' && clientComponents?.has(c.pascalName)
+      const mode = !c._raw && c.mode && clientOrServerModes.has(c.mode) && !isPairedServer ? c.mode : undefined
 
       return [
         {
@@ -60,7 +72,7 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
     return id.startsWith('virtual:') || id.startsWith('\0virtual:') || isWithinDir(id, nuxt.options.buildDir) || !isIgnored(id, undefined, nuxt)
   }
 
-  return createUnplugin(() => [
+  return createUnplugin((_options, meta) => [
     {
       name: 'nuxt:components:imports-wrapper',
       enforce: 'post',
@@ -81,43 +93,38 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
             throw buildDiagnostics.NUXT_B1021({ export: componentExport }, { method: 'error' })
           }
           const exportWording = componentExport === 'default' ? 'export default' : `export const ${componentExport} =`
+          let code: string[]
           if (mode === 'async') {
-            return {
-              code: [
-                'import { defineAsyncComponent } from "vue"',
-                `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => r[${JSON.stringify(componentExport)}] || r.default || r))`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              'import { defineAsyncComponent } from "vue"',
+              `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => r[${JSON.stringify(componentExport)}] || r.default || r))`,
+            ]
           } else if (mode === 'client') {
-            return {
-              code: [
-                genImport(bare, [{ name: componentExport, as: '__component' }]),
-                'import { createClientOnly } from "#app/components/client-only"',
-                `${exportWording} createClientOnly(__component)`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              genImport(bare, [{ name: componentExport, as: '__component' }]),
+              'import { createClientOnly } from "#app/components/client-only"',
+              `${exportWording} createClientOnly(__component)`,
+            ]
           } else if (mode === 'client,async') {
-            return {
-              code: [
-                'import { defineAsyncComponent } from "vue"',
-                'import { createClientOnly } from "#app/components/client-only"',
-                `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => createClientOnly(r[${JSON.stringify(componentExport)}] || r.default || r)))`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              'import { defineAsyncComponent } from "vue"',
+              'import { createClientOnly } from "#app/components/client-only"',
+              `${exportWording} defineAsyncComponent(() => import(${JSON.stringify(bare)}).then(r => createClientOnly(r[${JSON.stringify(componentExport)}] || r.default || r)))`,
+            ]
           } else if (mode === 'server' || mode === 'server,async') {
             const name = params.get('nuxt_component_name')
-            return {
-              code: [
-                `import { createServerComponent } from ${JSON.stringify(options.serverComponentRuntime)}`,
-                `${exportWording} createServerComponent(${JSON.stringify(name)})`,
-              ].join('\n'),
-              map: null,
-            }
+            code = [
+              `import { createServerComponent } from ${JSON.stringify(options.serverComponentRuntime)}`,
+              `${exportWording} createServerComponent(${JSON.stringify(name)})`,
+            ]
           } else {
             throw buildDiagnostics.NUXT_B1019({ mode: String(mode) }, { method: 'error' })
+          }
+          // A `null` map would keep the original file in `sourcesContent`, unlike empty `mappings` in Vite.
+          // Unplugin's webpack and rspack loaders still keep the input map then.
+          return {
+            code: code.join('\n'),
+            map: { version: 3, sources: [], names: [], mappings: WEBPACK_LIKE_FRAMEWORKS.has(meta.framework) ? ';' : '' },
           }
         },
       },
@@ -137,7 +144,7 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
             return
           }
 
-          componentUnimport.modifyDynamicImports((imports) => {
+          await componentUnimport.modifyDynamicImports((imports) => {
             imports.length = 0
             imports.push(...getComponentsImports())
             return imports
@@ -146,9 +153,14 @@ export function TransformPlugin (nuxt: Nuxt, options: TransformPluginOptions) {
           const result = await componentUnimport.injectImports(code, id, { autoImport: false, transformVirtualImports: true })
           if (!result) { return }
 
+          const env = (this as { environment?: { config?: { build?: { sourcemap?: unknown } } } } | undefined)?.environment
+          const needsSourcemap = env
+            ? Boolean(env.config?.build?.sourcemap)
+            : Boolean(nuxt.options.sourcemap.server || nuxt.options.sourcemap.client)
+
           return {
             code: result.code,
-            map: nuxt.options.sourcemap.server || nuxt.options.sourcemap.client
+            map: needsSourcemap
               ? result.s.generateMap({ hires: true })
               : undefined,
           }

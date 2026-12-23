@@ -1,4 +1,3 @@
-import process from 'node:process'
 import { klona } from 'klona'
 import type { H3Event } from 'h3'
 import type { NitroRuntimeConfig } from 'nitropack/types'
@@ -8,6 +7,7 @@ import schema, { buildTimeValues, skipEnvPaths } from '#internal/nuxt/runtime-co
 import { createRuntimeConfig } from 'nuxt/internal/runtime-config'
 
 // replaced with the serialised runtime config when nitro bundles the server
+// eslint-disable-next-line no-restricted-globals
 const _inlineRuntimeConfig = process.env.RUNTIME_CONFIG as unknown as NitroRuntimeConfig
 
 const resolveRuntimeConfig = createRuntimeConfig(_inlineRuntimeConfig, schema, undefined, skipEnvPaths, buildTimeValues)
@@ -39,7 +39,7 @@ export function useAppConfig (event?: H3Event): Record<string, unknown> {
 export default new Proxy(Object.create(null), {
   get: (_, prop: string) => {
     console.warn('Please use `useRuntimeConfig()` instead of accessing config directly.')
-    const runtimeConfig = useRuntimeConfig() as Record<string, unknown>
+    const runtimeConfig = useRuntimeConfig()
     return prop in runtimeConfig ? runtimeConfig[prop] : undefined
   },
 })

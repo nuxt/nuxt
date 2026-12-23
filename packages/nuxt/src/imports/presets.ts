@@ -68,11 +68,11 @@ const granularAppPresets: InlinePreset[] = [
     from: '#build/fetch',
   },
   {
-    imports: ['useCookie', 'refreshCookie'],
+    imports: ['useCookie', 'createUseCookie', 'refreshCookie', '$cookie'],
     from: '#app/composables/cookie',
   },
   {
-    imports: ['onPrehydrate', 'prerenderRoutes', 'useRequestHeader', 'useRequestHeaders', 'useResponseHeader', 'useRequestEvent', 'useRequestFetch', 'setResponseStatus'],
+    imports: ['onPrehydrate', 'prerenderRoutes', 'useCspNonce', 'useRequestHeader', 'useRequestHeaders', 'useResponseHeader', 'useRequestEvent', 'useRequestFetch', 'setResponseStatus'],
     from: '#app/composables/ssr',
   },
   {
@@ -134,7 +134,7 @@ const granularAppPresets: InlinePreset[] = [
 ]
 
 // TODO: remove in Nuxt 6, with `RemovedImportsPlugin` and `NUXT_B6006`
-/** Former auto-imports, reported when code still uses them without an import. */
+/** Removed composables, reported when code still uses them without an import. */
 export const removedImports: Import[] = ['useServerHead', 'useServerHeadSafe', 'useServerSeoMeta'].map(name => ({ name, from: '#app' }))
 
 export const scriptsStubsPreset = {

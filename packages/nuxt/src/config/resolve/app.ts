@@ -77,8 +77,6 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
   })
 
   const buildAssetsDir = typeof app.buildAssetsDir === 'string' ? app.buildAssetsDir : (process.env.NUXT_APP_BUILD_ASSETS_DIR || '/_nuxt/')
-  const rootId = app.rootId === false ? false : string('app.rootId', app.rootId, '__nuxt')
-  const teleportId = app.teleportId === false ? false : string('app.teleportId', app.teleportId, 'teleports')
 
   return {
     ...app,
@@ -88,20 +86,10 @@ function resolveAppNamespace (value: unknown, experimentalViewTransition: unknow
     cdnURL: dev ? '' : (process.env.NUXT_APP_CDN_URL || (typeof app.cdnURL === 'string' ? app.cdnURL : '')),
     head: resolveHead(app.head),
     viewTransition: resolveViewTransition(app.viewTransition, experimentalViewTransition),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    rootId,
     rootTag: string('app.rootTag', app.rootTag, 'div'),
-    rootAttrs: {
-      id: rootId === false ? undefined : rootId,
-      ...objectOrEmpty(app.rootAttrs),
-    },
+    rootAttrs: defu(app.rootAttrs, { id: '__nuxt' }),
     teleportTag: string('app.teleportTag', app.teleportTag, 'div'),
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    teleportId,
-    teleportAttrs: {
-      id: teleportId === false ? undefined : teleportId,
-      ...objectOrEmpty(app.teleportAttrs),
-    },
+    teleportAttrs: defu(app.teleportAttrs, { id: 'teleports' }),
     spaLoaderTag: string('app.spaLoaderTag', app.spaLoaderTag, 'div'),
   } as NuxtOptions['app']
 }
@@ -152,7 +140,7 @@ function resolveViewTransition (value: unknown, experimentalValue: unknown): Vie
 }
 
 function resolveRuntimeConfig (value: unknown, app: NuxtOptions['app'], buildId: string): NuxtOptions['runtimeConfig'] {
-  return defu(isObject(value) ? withFallbackValues(value) : {}, {
+  return mergeRuntimeConfig(isObject(value) ? value : {}, {
     appSecret: '',
     public: {},
     app: {
@@ -161,14 +149,48 @@ function resolveRuntimeConfig (value: unknown, app: NuxtOptions['app'], buildId:
       buildAssetsDir: app.buildAssetsDir,
       cdnURL: app.cdnURL,
     },
-  }) as NuxtOptions['runtimeConfig']
+  } as NuxtOptions['runtimeConfig'])
 }
 
-export function withFallbackValues (value: Record<string, any>): Record<string, any> {
+/**
+ * Merge a configured `runtimeConfig` value into its defaults. `undefined` values become empty strings,
+ * explicit `null` values are kept, and `public` and the `app` values fall back to their defaults.
+ */
+export function mergeRuntimeConfig (value: Record<string, any>, defaults: NuxtOptions['runtimeConfig']): NuxtOptions['runtimeConfig'] {
+  const merged = defu(withFallbackValues(value), defaults) as Record<string, any>
+  restoreNullValues(merged, value)
+  if (!isObject(merged.public)) {
+    merged.public = defaults.public
+  }
+  if (!isObject(merged.app)) {
+    merged.app = defaults.app
+  } else {
+    merged.app.buildId ??= defaults.app.buildId
+    merged.app.baseURL ??= defaults.app.baseURL
+    merged.app.buildAssetsDir ??= defaults.app.buildAssetsDir
+    merged.app.cdnURL ??= defaults.app.cdnURL
+  }
+  return merged as NuxtOptions['runtimeConfig']
+}
+
+function restoreNullValues (target: Record<string, any>, source: Record<string, any>) {
+  for (const key in source) {
+    if (key === '__proto__' || (key === 'constructor' && source[key] !== null)) {
+      continue
+    }
+    if (source[key] === null) {
+      target[key] = null
+    } else if (isObject(source[key]) && isObject(target[key])) {
+      restoreNullValues(target[key], source[key])
+    }
+  }
+}
+
+function withFallbackValues (value: Record<string, any>): Record<string, any> {
   const copy: Record<string, any> = Array.isArray(value) ? [] : {}
   for (const key in value) {
     const entry = value[key]
-    copy[key] = entry == null
+    copy[key] = entry === undefined
       ? ''
       : Array.isArray(entry) || isPlainObject(entry) ? withFallbackValues(entry) : entry
   }

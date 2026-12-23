@@ -5,6 +5,7 @@ import { useNuxtApp, useRuntimeConfig } from '#app/nuxt'
 import { _loadPayload, loadPayload } from '#app/composables/payload'
 import { useRouter } from '#app/composables/router'
 import payloadPlugin from '#app/plugins/payload.client'
+import { withDiagnosticsAsync } from '../capture-console.ts'
 
 vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
@@ -102,7 +103,7 @@ describe('payloads from another build', () => {
     const fetchSpy = mockPayload('another-build')
     fetchSpy.mockImplementationOnce(() => Promise.resolve(new Response(payloadBody('another-build'))))
     fetchSpy.mockImplementationOnce(() => Promise.reject(new TypeError('offline')))
-    await useRouter().push('/isr/offline')
+    await withDiagnosticsAsync(() => useRouter().push('/isr/offline'), 'NUXT_E7002')
     expect(fetchSpy.mock.calls.map(([, init]) => init?.cache)).toEqual(['default', 'no-cache'])
     expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/isr/offline', persistState: true })
   })

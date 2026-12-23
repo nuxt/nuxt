@@ -1,14 +1,15 @@
 import type { Link } from '@unhead/vue/types'
 import { destr } from 'destr'
 import type { EventHandler, H3Event } from 'h3'
-import { createError, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
+import { createError, createEvent, defineEventHandler, getQuery, getRequestHeader, getRequestWebStream, setResponseHeaders, setResponseStatus } from 'h3'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { getRequestDependencies } from 'vue-bundle-renderer/runtime'
-import { getQuery as getURLQuery } from 'ufo'
+import { getQuery as getURLQuery, withQuery } from 'ufo'
 import { filterIslandProps, getIslandHash } from '#app/island-hash'
 import { findUnsafeIslandPropKey } from '#app/island-props'
 import { MAX_ISLAND_BODY_BYTES, MAX_ISLAND_DRAIN_BYTES, exceedsMaxBytes, exceedsMaxDepth } from '../utils/island-props'
 import { mergeIslandHead } from '../utils/island-head'
-import type { NuxtIslandContext, NuxtIslandResponse } from '#app/types'
+import type { NuxtIslandContext, NuxtIslandRequestInput, NuxtIslandResponse } from '#app/types'
 import { traceAsync } from '#app/internal/tracing'
 import { runtimeCompiler, tracingChannelNuxt } from '#internal/nuxt.config.mjs'
 import { serverDiagnostics } from '../diagnostics'
@@ -16,6 +17,8 @@ import { islandCache, islandPropCache, prerenderRenderingURLs } from '../utils/c
 import { createSSRContext } from 'nuxt/internal/renderer/app'
 import { renderInlineStyles } from 'nuxt/internal/renderer/inline-styles'
 import { getClientIslandResponse, getServerComponentHTML, getSlotIslandResponse } from 'nuxt/internal/renderer/islands'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
+import { islandInProcess } from 'nuxt/internal/renderer-config'
 import { isStyleOfModule } from 'nuxt/internal/renderer/dev-css'
 import { toRequestEvent } from '../utils/event'
 import { toH3Error } from '../utils/error'
@@ -28,6 +31,29 @@ import { rendererInstance } from '../utils/renderer/options'
 const ISLAND_SUFFIX_RE = /\.json(?:\?.*)?$/
 const URL_DOT_SEGMENT_RE = /(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i
 const URL_SEARCH_RE = /[?#][\s\S]*$/
+const MAX_ISLAND_NESTING_DEPTH = 32
+const UNFORWARDED_HEADERS = new Set([
+  'accept',
+  'accept-encoding',
+  'connection',
+  'content-length',
+  'content-md5',
+  'content-type',
+  'expect',
+  'if-match',
+  'if-modified-since',
+  'if-none-match',
+  'if-range',
+  'if-unmodified-since',
+  'keep-alive',
+  'proxy-authenticate',
+  'proxy-authorization',
+  'range',
+  'te',
+  'trailer',
+  'transfer-encoding',
+  'upgrade',
+])
 
 /** A response produced by the render itself (redirect, abort, ...), bound to the request that made it. */
 interface RawIslandResponse { raw: Response }
@@ -108,7 +134,7 @@ function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRen
 
     const result = await renderIsland(event)
     if (!('raw' in result)) {
-      await islandCache!.setItem(islandPath, result as any)
+      await islandCache!.setItem(islandPath, result)
       // without the props entry, a later request for the bare path hashes empty props and is rejected
       await islandPropCache!.setItem(islandPath, event.path)
     }
@@ -127,8 +153,114 @@ function prerenderIsland (event: H3Event, islandPath: string): Promise<IslandRen
 }
 
 async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
-  const islandContext = await getIslandContext(event)
+  return renderIslandContext(event, await getIslandContext(event))
+}
 
+/**
+ * Render an island for a page request without an HTTP round trip.
+ */
+export function renderIslandInProcess (event: H3Event, input: NuxtIslandRequestInput, stack: readonly string[] = []): Promise<IslandRenderResult> {
+  const [islandContext, clientContext] = getInProcessIslandContext(input)
+  const islandKey = `${islandContext.name}_${islandContext.id}`
+  if (stack.includes(islandKey) || stack.length >= MAX_ISLAND_NESTING_DEPTH) {
+    throw createError({ statusCode: 508, statusMessage: 'Loop Detected' })
+  }
+  const isolated = createInProcessIslandEvent(event, islandContext, clientContext, input.serializedProps ?? '{}')
+  return renderIslandContext(isolated, islandContext, [...stack, islandKey]).then((result) => {
+    const { statusCode, statusMessage } = isolated.node.res
+    if ('raw' in result) { return result }
+    if (statusCode < 200 || statusCode > 299) {
+      throw createError({ statusCode, statusMessage })
+    }
+    if (statusCode === 204 || statusCode === 205) {
+      throw createError({ statusCode: 500, statusMessage: 'Island response has no content' })
+    }
+    return result
+  })
+}
+
+// The query of the request a client sends for the island, so the island reads the same request either way.
+function createInProcessIslandEvent (parent: H3Event, islandContext: NuxtIslandContext, clientContext: Record<string, any>, serializedProps: string): H3Event {
+  const path = withQuery(`${ISLAND_PATH_PREFIX}${islandContext.name}_${islandContext.id}.json`, {
+    ...clientContext,
+    props: serializedProps && serializedProps !== '{}' ? serializedProps : undefined,
+  })
+  const headers: Record<string, string | string[] | undefined> = { accept: 'application/json' }
+  for (const [name, value] of Object.entries(parent.node.req.headers)) {
+    if (!UNFORWARDED_HEADERS.has(name.toLowerCase())) {
+      headers[name] = value
+    }
+  }
+  const resHeaders = new Map<string, string | string[]>()
+  const mockReq = {
+    method: 'GET',
+    url: path,
+    headers,
+    socket: parent.node.req.socket,
+  } as unknown as IncomingMessage
+  const mockRes = {
+    statusCode: 200,
+    statusMessage: '',
+    getHeader: (name: string) => resHeaders.get(name.toLowerCase()),
+    hasHeader: (name: string) => resHeaders.has(name.toLowerCase()),
+    setHeader: (name: string, value: string | string[]) => { resHeaders.set(name.toLowerCase(), value) },
+    removeHeader: (name: string) => { resHeaders.delete(name.toLowerCase()) },
+    getHeaders: () => Object.fromEntries(resHeaders),
+  } as unknown as ServerResponse
+  const isolated = createEvent(mockReq, mockRes)
+  const { nuxt: _, ...parentContext } = parent.context
+  Object.assign(isolated.context, parentContext)
+  return isolated
+}
+
+function getInProcessIslandContext (input: NuxtIslandRequestInput): [NuxtIslandContext, Record<string, any>] {
+  if (!VALID_COMPONENT_NAME_RE.test(input.name)) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid island component name' })
+  }
+
+  const serializedProps = input.serializedProps ?? '{}'
+  if (exceedsMaxBytes(serializedProps)) {
+    throw createError({ statusCode: 413, statusMessage: 'Island request props too large' })
+  }
+  if (exceedsMaxDepth(serializedProps)) {
+    throw createError({ statusCode: 400, statusMessage: 'Island request props too deeply nested' })
+  }
+
+  const parsed = destr(serializedProps)
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid island request props' })
+  }
+  const props = filterIslandProps(parsed)
+  if (runtimeCompiler && findUnsafeIslandPropKey(props)) {
+    if (import.meta.dev) {
+      serverDiagnostics.NUXT_E8005()
+    }
+    throw createError({ statusCode: 400, statusMessage: 'Invalid island request props' })
+  }
+
+  const clientContext: Record<string, any> = {}
+  if (input.context && typeof input.context === 'object') {
+    for (const key in input.context) {
+      if (key !== 'props') { clientContext[key] = input.context[key] }
+    }
+  }
+
+  const renderURL = typeof clientContext.url === 'string' ? clientContext.url : '/'
+  if (URL_DOT_SEGMENT_RE.test(renderURL.replace(URL_SEARCH_RE, ''))) {
+    throw createError({ statusCode: 400, statusMessage: 'Invalid island request url' })
+  }
+
+  return [{
+    url: renderURL,
+    id: input.id ?? getIslandHash({ name: input.name, props, context: clientContext }),
+    name: input.name,
+    props,
+    slots: {},
+    components: {},
+  }, clientContext]
+}
+
+async function renderIslandContext (event: H3Event, islandContext: NuxtIslandContext, stack: readonly string[] = []): Promise<IslandRenderResult> {
   const ssrContext = {
     ...createSSRContext(rendererInstance.options, toRequestEvent(event, { nodeResponse: NUXT_LEGACY_H3 })),
     islandContext,
@@ -136,8 +268,15 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     url: islandContext.url,
   }
 
+  if (!import.meta.prerender && islandInProcess) {
+    ssrContext['~renderIsland'] = input => renderIslandInProcess(event, input, stack)
+  }
+
   // Render app
   const renderer = await rendererInstance.getSSRRenderer()
+
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
 
   const renderResult = await (tracingChannelNuxt
     ? traceAsync('nuxt.island', { event, ssrContext, islandContext }, () => renderer.renderToString(ssrContext))
@@ -203,6 +342,7 @@ async function renderIsland (event: H3Event): Promise<IslandRenderResult> {
     html: getServerComponentHTML(renderResult.html),
     components: getClientIslandResponse(ssrContext),
     slots: getSlotIslandResponse(ssrContext),
+    ...getIslandRenderStateResponse(islands),
   }
 
   await rendererInstance.hooks.callHook('render:island', islandResponse, { event: ssrContext.event, islandContext })
@@ -254,6 +394,18 @@ async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext
         const { done, value } = await reader.read()
         if (done) { break }
         received += value.byteLength
+        // A body without `content-length` is only drained up to the same cap as a declared one.
+        if (received > MAX_ISLAND_DRAIN_BYTES) {
+          if (event.web?.request?.body) {
+            await reader.cancel()
+          } else {
+            // Cancelling the stream h3 creates for a Node request makes its listeners throw.
+            event.node.req.removeAllListeners('data')
+            event.node.req.pause()
+            setResponseHeaders(event, { connection: 'close' })
+          }
+          throw createError({ statusCode: 413, statusMessage: 'Island request body too large' })
+        }
         if (received > MAX_ISLAND_BODY_BYTES) {
           // Stop buffering (memory stays bounded) but keep draining so the request is fully
           // consumed: bailing out mid-upload resets the socket and poisons connection reuse

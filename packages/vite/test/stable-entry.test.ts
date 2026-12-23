@@ -3,8 +3,10 @@ import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
-import type { NuxtConfig } from '@nuxt/schema'
+import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import { setBuildOutput } from '@nuxt/kit'
 
+import { StableEntryPlugin } from '../src/plugins/stable-entry.ts'
 import { buildFixture } from './utils.ts'
 
 const tmpDir = fileURLToPath(new URL('./.tmp/stable-entry', import.meta.url))
@@ -140,4 +142,49 @@ describe('stable entry', () => {
     const collisions = shared.filter(file => before.chunks[file] !== after.chunks[file])
     expect(collisions).toEqual([])
   }, 240 * 1000)
+
+  it('builds a synchronous entry chunk name body that is not an expression export', async () => {
+    await rm(tmpDir, { recursive: true, force: true })
+
+    await writeApp(0)
+    await buildFixture(tmpDir, { ssr: true }, (nuxt) => {
+      nuxt.hook('vite:configResolved', () => {
+        setBuildOutput('entryChunkName', () => 'const file = "custom-entry.js"\nexport { file as entryFileName }', nuxt)
+      })
+    })
+
+    const serverDir = join(tmpDir, '.output/server')
+    const files = await readdir(serverDir, { recursive: true })
+    const server = await Promise.all(files.filter(file => file.endsWith('.mjs')).map(file => readFile(join(serverDir, file), 'utf8')))
+    expect(server.join('\n')).toContain('custom-entry.js')
+  }, 240 * 1000)
+
+  it.each([false, true, 'hidden'] as const)('only generates chunk sourcemaps when outputOptions.sourcemap is enabled (%s)', (sourcemap) => {
+    const plugin = StableEntryPlugin({
+      buildOutputs: {},
+      options: {
+        dev: false,
+        experimental: { entryImportMap: true },
+        app: { buildAssetsDir: '/_nuxt/' },
+      },
+    } as unknown as Nuxt)
+    const renderChunk = typeof plugin.renderChunk === 'function' ? plugin.renderChunk : plugin.renderChunk!.handler
+    const entryFileName = '_nuxt/entry.abc123.js'
+    const chunk = { fileName: '_nuxt/lazy.js', imports: [entryFileName] }
+    const meta = { chunks: { [entryFileName]: { isEntry: true, name: 'entry', fileName: entryFileName } } }
+    const code = 'import { a } from "./entry.abc123.js"; export { a }'
+
+    const result = (renderChunk as any).call({}, code, chunk, { sourcemap }, meta)
+    expect(result.code.toString()).toBe('import { a } from "#entry"; export { a }')
+    if (!sourcemap) {
+      expect(result.map).toBeNull()
+    } else {
+      const map = typeof result.map === 'string' ? JSON.parse(result.map) : result.map
+      expect(map).not.toBeNull()
+      expect(map.mappings.length).toBeGreaterThan(0)
+      expect(map.sources).toContain(chunk.fileName)
+    }
+
+    expect((renderChunk as any).call({}, 'export const unchanged = 1', chunk, { sourcemap }, meta)).toBeUndefined()
+  })
 })

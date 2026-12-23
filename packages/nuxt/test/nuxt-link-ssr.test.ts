@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createApp, defineComponent, h } from 'vue'
+import * as vue from 'vue'
+import { createApp, defineComponent, h, withCtx } from 'vue'
 import type { ComponentInternalInstance, VNode } from 'vue'
-import { renderToString } from 'vue/server-renderer'
+import { renderToString, ssrRenderComponent, ssrRenderSlot } from 'vue/server-renderer'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import type { Router } from 'vue-router'
 
@@ -159,6 +160,148 @@ const customCases: Case[] = [
 ]
 
 describe('nuxt-link ssr', () => {
+  it('uses the parent scope when rendering outside the current instance', () => {
+    const parent = { type: { __scopeId: 'data-v-parent' } } as unknown as ComponentInternalInstance
+    const link = { __ssrLink: () => ({ attrs: () => ({ href: '/about' }), link: {} }) }
+    const slots = { default: (_props: unknown, push: (html: string) => void) => push('About') }
+
+    expect(ssrRenderNuxtLink(link as any, { to: '/about' }, slots as any, parent)).toBe('<a href="/about" data-v-parent>About</a>')
+  })
+
+  it.each([
+    { name: 'unscoped outlet', ownerScopeId: 'data-v-owner', outletScopeId: undefined, slotted: false },
+    { name: 'scoped outlet without :slotted', ownerScopeId: 'data-v-owner', outletScopeId: 'data-v-outlet', slotted: false },
+    { name: 'scoped outlet with :slotted', ownerScopeId: 'data-v-owner', outletScopeId: 'data-v-outlet', slotted: true },
+    { name: 'unscoped owner in scoped outlet without :slotted', ownerScopeId: undefined, outletScopeId: 'data-v-outlet', slotted: false },
+  ])('preserves owner scope on the fast path through $name', async ({ ownerScopeId, outletScopeId, slotted }) => {
+    const setup = vi.fn((_props: unknown, { slots }: { slots: any }) => () => h('a', { href: '/about' }, slots.default?.()))
+    const Link = Object.assign(defineComponent({ props: ['to'], setup }), {
+      __ssrLink: () => ({ attrs: () => ({ href: '/about' }), link: {} }),
+    })
+
+    const Outlet = defineComponent({
+      ...(outletScopeId ? { __scopeId: outletScopeId } : {}),
+      ssrRender (ctx: any, push: any, parent: ComponentInternalInstance) {
+        push('<div>')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, push, parent, slotted ? `${outletScopeId}-s` : undefined)
+        push('</div>')
+      },
+    })
+
+    function render (optimized: boolean) {
+      const Owner = defineComponent({
+        ...(ownerScopeId ? { __scopeId: ownerScopeId } : {}),
+        ssrRender (_ctx: unknown, push: any, parent: ComponentInternalInstance) {
+          push(ssrRenderComponent(Outlet, null, {
+            default: withCtx((_props: unknown, slotPush: any, slotParent: ComponentInternalInstance, slotScopeId: string) => {
+              const renderLink = optimized ? ssrRenderNuxtLink : ssrRenderComponent
+              slotPush(renderLink(Link as any, { to: '/about' }, {
+                default: withCtx((_: unknown, linkPush: any, _linkParent: ComponentInternalInstance, innerScopeId: string) => {
+                  if (linkPush) {
+                    linkPush(`<span${ownerScopeId ? ' ' + ownerScopeId : ''}${innerScopeId}>About</span>`)
+                  } else {
+                    return [h('span', 'About')]
+                  }
+                }),
+                _: 1,
+              } as any, slotParent, slotScopeId))
+            }),
+            _: 1,
+          } as any, parent))
+        },
+      })
+      return renderToString(createApp(Owner))
+    }
+
+    const reference = await render(false)
+    const anchor = reference.match(/<a\b[^>]*>/)?.[0]
+    expect(anchor).toBeDefined()
+    if (ownerScopeId) { expect(anchor).toContain(` ${ownerScopeId}`) }
+    if (outletScopeId) { expect(anchor).not.toMatch(new RegExp(` ${outletScopeId}(?:\\s|>)`)) }
+    if (slotted) { expect(anchor).toContain(` ${outletScopeId}-s`) }
+    setup.mockClear()
+    const optimized = await render(true)
+    expect(optimized).toBe(reference)
+    expect(setup).not.toHaveBeenCalled()
+  })
+
+  it('preserves scope when an async sibling restores currentInstance during SSR', async () => {
+    const { withAsyncContext } = vue as unknown as { withAsyncContext: (fn: () => Promise<unknown>) => [Promise<unknown>, () => void] }
+    const Link = Object.assign(defineComponent({
+      props: ['to'],
+      setup: () => () => h('a', { href: '/about' }, 'About'),
+    }), {
+      __ssrLink: () => ({ attrs: () => ({ href: '/about' }), link: {} }),
+    })
+
+    const AsyncSibling = defineComponent({
+      __scopeId: 'data-v-sibling',
+      async setup () {
+        let __temp: any, __restore: () => void
+        for (let i = 0; i < 3; i++) {
+          ;[__temp, __restore] = withAsyncContext(() => Promise.resolve())
+          await __temp
+          __restore()
+        }
+        return {}
+      },
+      ssrRender (_ctx: unknown, push: (html: string) => void) {
+        push('<span></span>')
+      },
+    })
+
+    const Outlet = defineComponent({
+      __scopeId: 'data-v-outlet',
+      ssrRender (ctx: any, push: any, parent: ComponentInternalInstance) {
+        push('<div>')
+        ssrRenderSlot(ctx.$slots, 'default', {}, null, push, parent)
+        push('</div>')
+      },
+    })
+
+    function render (optimized: boolean) {
+      const renderLink = optimized ? ssrRenderNuxtLink : ssrRenderComponent
+      const ChildLinks = defineComponent({
+        __scopeId: 'data-v-child',
+        async setup () {
+          const [__temp, __restore] = withAsyncContext(() => Promise.resolve())
+          await __temp
+          __restore()
+          return {}
+        },
+        ssrRender (_ctx: unknown, push: any, parent: ComponentInternalInstance) {
+          push(renderLink(Link as any, { to: '/about' }, {
+            default: (_: unknown, linkPush: any) => linkPush ? linkPush('About') : ['About'],
+          } as any, parent))
+          push(ssrRenderComponent(Outlet, null, {
+            default: withCtx((_props: unknown, slotPush: any, slotParent: ComponentInternalInstance, slotScopeId: string) => {
+              slotPush(renderLink(Link as any, { to: '/about' }, {
+                default: (_: unknown, linkPush: any) => linkPush ? linkPush('About') : ['About'],
+              } as any, slotParent, slotScopeId))
+            }),
+            _: 1,
+          } as any, parent))
+        },
+      })
+
+      const App = defineComponent({
+        ssrRender (_ctx: unknown, push: any, parent: ComponentInternalInstance) {
+          push('<div>')
+          push(ssrRenderComponent(AsyncSibling, null, null, parent))
+          push(ssrRenderComponent(ChildLinks, null, null, parent))
+          push('</div>')
+        },
+      })
+
+      return renderToString(createApp(App))
+    }
+
+    const reference = await render(false)
+    expect(reference).toContain('<a href="/about" data-v-child>About</a>')
+    expect(reference).not.toContain('data-v-sibling')
+    expect(await render(true)).toBe(reference)
+  })
+
   for (const testCase of cases) {
     it(testCase.name, async () => {
       const viaRouterLink = (await renderLink(testCase, false)).replaceAll(' class=""', '')

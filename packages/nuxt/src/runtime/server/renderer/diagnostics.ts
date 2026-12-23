@@ -1,4 +1,4 @@
-import { createConsoleReporter, defineDiagnostics } from 'nostics'
+import { createConsoleReporter, defineDiagnostics, defineProdDiagnostics } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
 
 const ansi = (open: number, close: number) => (s: string) => `\x1B[${open}m${s}\x1B[${close}m`
@@ -31,7 +31,7 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_E8002: {
       why: (p: { mutations: string, path: string }) => `SSR streaming committed the response before render completed (\`${p.path}\`). The following mutations did not reach the client and were dropped:\n  - ${p.mutations}`,
-      fix: (p: { path: string }) => `Move the mutation into a plugin (which runs before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
+      fix: (p: { path: string }) => `Move the mutation into a plugin, route middleware, or the setup of a page or layout that no async component of your own wraps (which run before the shell is flushed), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\` or the \`render:route\` hook.`,
       docs: false,
     },
     NUXT_E8004: {
@@ -54,6 +54,22 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
   },
 })
+
+/** Streaming diagnostics reported only in development. */
+export const streamingDevDiagnostics = !import.meta.dev
+  ? /* #__PURE__ */ defineProdDiagnostics({ docsBase })
+  : /* #__PURE__ */ defineDiagnostics({
+      docsBase,
+      // eslint-disable-next-line
+      reporters: [/* #__PURE__ */ (createConsoleReporter(process.env.NODE_ENV !== 'test' ? { formatter: ansiFormatter(colors) } : undefined))] as const,
+      codes: {
+        NUXT_E8020: {
+          why: (p: { path: string, status: number, committed: number }) => `The render of \`${p.path}\` failed after the response started streaming, so the ${p.status} status the error would have carried did not reach the client. The response was already sent as ${p.committed}.`,
+          fix: (p: { path: string }) => `Set the status before rendering (in route middleware, a server route, or a \`render:route\` hook that awaits the data), or opt this route out of streaming with \`routeRules: { '${p.path}': { streaming: false } }\`.`,
+          docs: false,
+        },
+      },
+    })
 
 /** Diagnostics reported only while prerendering. */
 export const prerenderDiagnostics = /* #__PURE__ */ defineDiagnostics({

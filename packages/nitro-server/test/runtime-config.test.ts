@@ -3,6 +3,7 @@ import { resolveModulePath } from 'exsolve'
 import { rolldown } from 'rolldown'
 import { describe, expect, it, vi } from 'vitest'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { runtimeConfigPlugin } from '../src/runtime-config.ts'
 
 vi.mock('#nitro/virtual/runtime-config', () => ({ runtimeConfig: { apiSecret: '' } }))
@@ -47,19 +48,21 @@ describe('runtimeConfigPlugin', () => {
   })
 
   it('should throw when nitro does not provide its runtime config', async () => {
-    const build = rolldown({
-      input: `${RUNTIME_CONFIG}.mjs`,
-      plugins: [
-        runtimeConfigPlugin(RUNTIME_CONFIG),
-        {
-          name: 'virtual',
-          resolveId: id => id === `${RUNTIME_CONFIG}.mjs` ? id : undefined,
-          load: id => id === `${RUNTIME_CONFIG}.mjs` ? `export { runtimeConfig } from '#nitro/virtual/runtime-config'` : undefined,
-        },
-      ],
-    }).then(build => build.generate({ format: 'esm' }))
+    await withDiagnosticsAsync(async () => {
+      const build = rolldown({
+        input: `${RUNTIME_CONFIG}.mjs`,
+        plugins: [
+          runtimeConfigPlugin(RUNTIME_CONFIG),
+          {
+            name: 'virtual',
+            resolveId: id => id === `${RUNTIME_CONFIG}.mjs` ? id : undefined,
+            load: id => id === `${RUNTIME_CONFIG}.mjs` ? `export { runtimeConfig } from '#nitro/virtual/runtime-config'` : undefined,
+          },
+        ],
+      }).then(build => build.generate({ format: 'esm' }))
 
-    await expect(build).rejects.toThrow('NUXT_B9012')
+      await expect(build).rejects.toThrow('NUXT_B9012')
+    }, 'NUXT_B9012')
   })
 
   it('should not replace its own module when ids use windows separators', async () => {
@@ -93,7 +96,7 @@ describe('runtimeConfigPlugin', () => {
   })
 
   it('should throw in strict mode when no implementation was replaced', async () => {
-    await expect(bundle(`export const useRuntimeConfig = () => ({})`, true)).rejects.toThrow('NUXT_B9012')
+    await withDiagnosticsAsync(() => expect(bundle(`export const useRuntimeConfig = () => ({})`, true)).rejects.toThrow('NUXT_B9012'), 'NUXT_B9012')
   })
 })
 

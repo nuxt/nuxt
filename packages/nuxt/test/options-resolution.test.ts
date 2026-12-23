@@ -124,7 +124,9 @@ const cases: Record<string, NuxtConfig> = {
   'spaLoadingTemplate path': { spaLoadingTemplate: 'loading.html' },
   'spaLoadingTemplate enabled': { spaLoadingTemplate: true },
   'head with viewport': { app: { head: { meta: [{ name: 'viewport', content: 'width=500' }], charset: 'latin1' } } },
-  'root and teleport ids disabled': { app: { rootId: false as never, teleportId: false } },
+  'root and teleport ids disabled': { app: { rootAttrs: { id: false }, teleportAttrs: { id: false } } },
+  'root and teleport ids undefined': { app: { rootAttrs: { id: undefined }, teleportAttrs: { id: undefined } } },
+  'root and teleport ids customised': { app: { rootAttrs: { id: 'app', class: 'root' }, teleportAttrs: { id: 'modals' } } },
   'view transitions in app': { app: { viewTransition: true } },
   'view transitions in experimental': { experimental: { viewTransition: { enabled: 'always', types: ['slide'] } } },
   'base URL and assets dir': { app: { baseURL: '/base/', buildAssetsDir: 'assets', cdnURL: 'https://cdn.example.com' } },
@@ -134,6 +136,8 @@ const cases: Record<string, NuxtConfig> = {
   'route chunk error legacy reload': { experimental: { emitRouteChunkError: 'reload' as never } },
   'component islands local': { experimental: { componentIslands: 'local' } },
   'component islands local and remote': { experimental: { componentIslands: 'local+remote' } },
+  'component islands v2': { experimental: { componentIslands: 'v2' } },
+  'component islands deprecated keys': { experimental: { componentIslands: { version: 'v2', selectiveClient: 'deep', remoteIsland: true } } },
   'payload extraction enabled': { experimental: { payloadExtraction: true } },
   'ssr streaming enabled': { experimental: { ssrStreaming: true } },
   'nitro vite environment with webpack': { builder: 'webpack', experimental: { nitroViteEnvironment: true } },
@@ -179,5 +183,9 @@ describe('options resolution', async () => {
   it.each(Object.entries(cases))('resolves %s', async (_name, config) => {
     const { options, diagnostics } = await resolveOptions(config)
     expect({ changes: diff(baseline.options, options), diagnostics }).toMatchSnapshot()
+  })
+
+  it.each(['v1', { version: 'v1', selectiveClient: true }])('throws for legacy component islands (%o)', (componentIslands) => {
+    expect(() => resolveOptions({ experimental: { componentIslands: componentIslands as never } })).toThrow(expect.objectContaining({ code: 'NUXT_B5052' }))
   })
 })

@@ -12,11 +12,6 @@ export const isTestingAppManifest = process.env.TEST_MANIFEST !== 'manifest-off'
 
 export const asyncContext = process.env.TEST_CONTEXT === 'async'
 
-/** Whether to opt out of the renderer rendering the error page itself, which v5 does by default. */
-export const legacyErrorRendering = process.env.TEST_ERROR_RENDERING === 'legacy-errors'
-
-export const typescriptBundlerResolution = process.env.MODULE_RESOLUTION !== 'node'
-
 /** Whether to resolve template components with the build transform rather than in the template compiler. */
 export const legacyComponentResolution = process.env.TEST_COMPONENT_RESOLUTION === 'legacy'
 
@@ -37,13 +32,12 @@ export const projectSuffix = [
   process.env.TEST_ENV,
   process.env.TEST_CONTEXT,
   process.env.TEST_MANIFEST,
-  process.env.TEST_ERROR_RENDERING,
   process.env.TEST_COMPONENT_RESOLUTION,
   process.env.TEST_NITRO_MAJOR && `nitro${process.env.TEST_NITRO_MAJOR}`,
 ].filter(Boolean).join('-') || 'default'
 
 const isMatrixRun = !!process.env.TEST_BUILDER
-const isDefaultCombo = !asyncContext && isTestingAppManifest && !legacyErrorRendering && !legacyComponentResolution
+const isDefaultCombo = !asyncContext && isTestingAppManifest && !legacyComponentResolution
 const isCanonicalCombo = builder === 'vite' && isDefaultCombo
 
 /**
@@ -52,7 +46,7 @@ const isCanonicalCombo = builder === 'vite' && isDefaultCombo
  * `describe.skipIf(!runsOnceInMatrix)` so they run a single time instead of once per project.
  *
  * None of the `runsOnce*` guards hold in the projects re-running suites with a legacy option, so a
- * suite asserting on one of those options opts in with `|| legacyErrorRendering`.
+ * suite asserting on one of those options opts in with `|| legacyComponentResolution`.
  */
 export const runsOnceInMatrix = !isMatrixRun || (isCanonicalCombo && isBuilt)
 
@@ -72,7 +66,7 @@ export const runsOncePerBuilderInMatrix = !isMatrixRun || (isBuilt && isDefaultC
  * True in one dev and one built project per builder, for behaviour that depends on the compiled
  * app. The webpack-based builders only have a dev project with async context.
  */
-export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyErrorRendering && !legacyComponentResolution && isTestingAppManifest && (!asyncContext || (isWebpack && isDev)))
+export const runsOncePerBuildInMatrix = !isMatrixRun || (!legacyComponentResolution && isTestingAppManifest && (!asyncContext || (isWebpack && isDev)))
 
 export const isNuxtPrepare = process.argv.slice(2).includes('prepare')
 
@@ -81,13 +75,9 @@ export function withMatrix (config: NuxtConfig) {
     ...serverBuilderConfig,
     builder,
     devtools: { enabled: false },
-    future: {
-      typescriptBundlerResolution,
-    },
     experimental: {
       asyncContext,
       appManifest: isTestingAppManifest,
-      ...legacyErrorRendering ? { inlineErrorRendering: false } : {},
       ...legacyComponentResolution ? { compilerComponentResolution: false } : {},
     },
     compatibilityDate: 'latest',

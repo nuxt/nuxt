@@ -1,13 +1,16 @@
-import { readFile, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm, symlink } from 'node:fs/promises'
 import { appendFileSync } from 'node:fs'
-import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import { performance } from 'node:perf_hooks'
+import { fileURLToPath } from 'node:url'
+import type { Nuxt, NuxtCompatibilityIssues, NuxtConfig, NuxtModule } from '@nuxt/schema'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { join } from 'pathe'
+import { dirname, join } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
 import { read as readRc, write as writeRc } from 'rc9'
 
-import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance } from '../src/index.ts'
-import { fakePackage, writeFiles } from './utils.ts'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
+import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
+import { createTempDir, fakePackage, writeFiles } from './utils.ts'
 
 // inside the workspace, so that `loadNuxt` can resolve `nuxt`
 const tempDir = join(await findWorkspaceDir(), 'node_modules/.temp/kit-module')
@@ -41,6 +44,16 @@ export default Object.assign(() => {}, {
   })
 })`)
 
+const kitEntry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
+
+// imported natively, so the module runs another copy of kit than the one installing it
+const kitModule = (name: string, compatibility: string) => fakePackage(name, `
+import { defineNuxtModule } from ${JSON.stringify(kitEntry)}
+export default defineNuxtModule({
+  meta: { name: '${name}', configKey: '${name}', compatibility: { nuxt: '${compatibility}' } },
+  setup () {}
+})`)
+
 function prefixed (prefix: string, files: Record<string, unknown>) {
   return Object.fromEntries(Object.entries(files).map(([path, contents]) => [join(prefix, path), contents])) as Parameters<typeof writeFiles>[1]
 }
@@ -54,6 +67,14 @@ beforeAll(async () => {
     ...fakePackage('named-module', NOOP),
     ...fakePackage('versioned-module', NOOP),
     'node_modules/versioned-module/module.json': { version: '2.0.0' },
+    ...kitModule('compatible-module', '>=3.0.0'),
+    ...kitModule('incompatible-module', '^2.0.0'),
+    ...fakePackage('function-module', `
+import { hasNuxtCompatibility } from ${JSON.stringify(kitEntry)}
+const compatibility = { nuxt: '^2.0.0' }
+export default Object.assign(async () => { await hasNuxtCompatibility(compatibility) }, {
+  getMeta: () => ({ name: 'function-module', compatibility })
+})`),
     ...fakePackage('some-module', `
 export default Object.assign((options) => {
   globalThis.someModuleLoaded ||= 0
@@ -125,6 +146,142 @@ describe('module lifecycle hooks', { concurrent: false }, () => {
     ['runs onUpgrade when a module is upgraded', '0.1.0', ['upgrade']],
   ])('%s', async (_, previousVersion, logs) => {
     await expect(install(previousVersion)).resolves.toEqual({ logs, setup: '1.0.0' })
+  })
+
+  describe('with compatibility constraints', () => {
+    let calls: string[]
+
+    beforeEach(async () => {
+      calls = []
+      await rm(join(cwd, '.nuxtrc'), { force: true })
+    })
+
+    const readSetup = () => readRc({ dir: cwd, name: '.nuxtrc' }).setups?.['test-module']
+
+    const lifecycleHooks = {
+      onInstall () { calls.push('install') },
+      onUpgrade (_nuxt: Nuxt, _options: unknown, previousVersion: string) { calls.push(`upgrade from ${previousVersion}`) },
+    }
+
+    const defineModule = (constraint?: string, version = '1.0.0') => defineNuxtModule({
+      meta: { name: 'test-module', configKey: 'testModule', version, ...constraint && { compatibility: { nuxt: constraint } } },
+      ...lifecycleHooks,
+      setup () { calls.push('setup') },
+    })
+
+    async function start (module: NuxtModule, overrides: NuxtConfig = {}) {
+      calls = []
+      await nuxt?.close()
+      nuxt = await loadNuxt({ cwd, overrides })
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await installModule(module, {}, nuxt)
+      return { calls, setup: readSetup() }
+    }
+
+    it('runs onInstall only once the module is compatible', async () => {
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('^3.0.0')), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: undefined })
+
+      await expect(start(defineModule('>=3.0.0'))).resolves.toEqual({ calls: ['install', 'setup'], setup: '1.0.0' })
+      await expect(start(defineModule('>=3.0.0'))).resolves.toEqual({ calls: ['setup'], setup: '1.0.0' })
+    })
+
+    it('runs onUpgrade only once the module is compatible', async () => {
+      await start(defineModule('>=3.0.0'))
+
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('^3.0.0', '2.0.0')), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: '1.0.0' })
+
+      await expect(start(defineModule('>=3.0.0', '2.0.0'))).resolves.toEqual({ calls: ['upgrade from 1.0.0', 'setup'], setup: '2.0.0' })
+    })
+
+    it('does not run onInstall for modules installed from `modules`', async () => {
+      await withDiagnosticsAsync(async () => {
+        nuxt = await loadNuxt({ cwd, ready: true, overrides: { modules: [defineModule('^3.0.0')] } })
+      }, 'NUXT_B8013')
+      expect({ calls, setup: readSetup() }).toEqual({ calls: [], setup: undefined })
+    })
+
+    it('does not run onInstall when an incompatible module is fatal', async () => {
+      await expect(start(defineModule('^3.0.0'), { experimental: { enforceModuleCompatibility: true } })).rejects.toThrow('incompatibility issues')
+      expect({ calls, setup: readSetup() }).toEqual({ calls: [], setup: undefined })
+    })
+
+    it.each([undefined, '>=3.0.0'])('does not run onInstall for a disabled module with constraint %s', async (constraint) => {
+      await expect(start(defineModule(constraint), { testModule: false } as NuxtConfig)).resolves.toEqual({ calls: [], setup: undefined })
+    })
+
+    it('checks the constraints once, including issues added by `kit:compatibility` listeners', async () => {
+      const listener = vi.fn((_constraints: unknown, issues: NuxtCompatibilityIssues) => {
+        issues.push({ name: 'custom', message: 'custom issue' })
+      })
+      const skipped = await withDiagnosticsAsync(() => start(defineModule('>=3.0.0'), { hooks: { 'kit:compatibility': listener } }), 'NUXT_B8013')
+      expect(skipped).toEqual({ calls: [], setup: undefined })
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it('follows the check of a module that uses another version of kit', async () => {
+      const compatibility = { nuxt: '>=3.0.0' }
+      const module: NuxtModule = Object.assign(async (_options: unknown, nuxt: Nuxt) => {
+        await nuxt.callHook('kit:compatibility', compatibility, Object.assign([{ name: 'nuxt', message: 'unsupported' }], { toString: () => '' }))
+      }, { getMeta: () => Promise.resolve({ name: 'test-module', version: '1.0.0', compatibility }), ...lifecycleHooks })
+      await expect(start(module)).resolves.toEqual({ calls: [], setup: undefined })
+    })
+
+    it('runs onInstall for a module that does not check its own constraints', async () => {
+      const module: NuxtModule = Object.assign(() => { calls.push('setup') }, {
+        getMeta: () => Promise.resolve({ name: 'test-module', version: '1.0.0', compatibility: { nuxt: '>=3.0.0' } }),
+        ...lifecycleHooks,
+      })
+      await expect(start(module)).resolves.toEqual({ calls: ['setup', 'install'], setup: '1.0.0' })
+    })
+
+    it('counts the compatibility check but not onInstall in the setup time of a module', async () => {
+      const now = performance.now.bind(performance)
+      let elapsed = 0
+      const spy = vi.spyOn(performance, 'now').mockImplementation(() => now() + elapsed)
+      try {
+        await start(defineNuxtModule({
+          meta: { name: 'test-module', version: '1.0.0', compatibility: { nuxt: '>=3.0.0' } },
+          onInstall () { elapsed += 600_000 },
+        }), { hooks: { 'kit:compatibility': () => { elapsed += 1_000 } } })
+      } finally {
+        spy.mockRestore()
+      }
+      expect(elapsed).toBe(601_000)
+      const { setup } = nuxt!.options._installedModules.find(m => m.meta.name === 'test-module')!.timings!
+      expect(setup).toBeGreaterThanOrEqual(1_000)
+      expect(setup).toBeLessThan(600_000)
+    })
+  })
+
+  it('runs setup with the nuxt instance it is installed on', async () => {
+    nuxt = await loadNuxt({ cwd })
+    let instance: Nuxt | null = null
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    await installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt)
+    expect(instance).toBe(nuxt)
+  })
+
+  it('runs setup with the nuxt instance it is installed on from the context of another instance', async () => {
+    nuxt = await loadNuxt({ cwd })
+    const other = await loadNuxt({ cwd })
+    let instance: Nuxt | null = null
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      await other.runWithContext(() => installModule(defineNuxtModule({ setup () { instance = tryUseNuxt() } }), {}, nuxt))
+    } finally {
+      await other.close()
+    }
+    expect(instance).toBe(nuxt)
+  })
+
+  it('rejects when installed outside a nuxt context without an instance', async () => {
+    await withDiagnosticsAsync(async () => {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      const result = installModule(defineNuxtModule({}))
+      await expect(result).rejects.toThrow('The active Nuxt instance is unavailable')
+    }, 'NUXT_B8001')
   })
 })
 
@@ -369,6 +526,49 @@ describe('module install hooks', { concurrent: false }, () => {
     expect(nuxt.options._installedModules.find(m => m.meta.name === 'reports-timings')?.timings).toEqual(timings)
   })
 
+  describe('installed state', () => {
+    async function install (name: string, codes: string[] = [], config: NuxtConfig = {}) {
+      const states: Array<Record<string, unknown>> = []
+      await withDiagnosticsAsync(() => loadWithHooks([name], (nuxt) => {
+        Object.assign(nuxt.options, config)
+        nuxt.hook('module:done', (module) => {
+          if (module.name !== name) { return }
+          const installed = nuxt.options._installedModules.find(m => m.meta.name === name)
+          states.push({
+            disabled: !!module.meta.disabled,
+            duration: module.timings.setup,
+            installed: !!installed,
+            timed: !!installed?.timings,
+            transpiled: nuxt.options.build.transpile.includes(name),
+            searched: nuxt.options.modulesDir.includes(join(tempDir, 'node_modules', name, 'node_modules')),
+            found: hasNuxtModule(name, nuxt),
+          })
+        })
+      }), codes)
+      return states
+    }
+
+    const duration = expect.any(Number)
+    const setUp = [{ disabled: false, duration, installed: true, timed: true, transpiled: true, searched: true, found: true }]
+    const notSetUp = [{ disabled: true, duration, installed: true, timed: false, transpiled: false, searched: false, found: true }]
+
+    it('records a module that sets up', async () => {
+      expect(await install('compatible-module')).toEqual(setUp)
+    })
+
+    it('records a function module that returns nothing', async () => {
+      expect(await install('function-module')).toEqual(setUp)
+    })
+
+    it('does not record an incompatible module as set up', async () => {
+      expect(await install('incompatible-module', ['NUXT_B8013'])).toEqual(notSetUp)
+    })
+
+    it('does not record a module the user disabled as set up', async () => {
+      expect(await install('compatible-module', [], { 'compatible-module': false } as NuxtConfig)).toEqual(notSetUp)
+    })
+  })
+
   it('fires for modules installed via `installModule`', async () => {
     const names: string[] = []
     nuxt = await loadNuxt({ cwd: tempDir })
@@ -377,6 +577,68 @@ describe('module install hooks', { concurrent: false }, () => {
     await installModule('named-module', {}, nuxt)
 
     expect(names).toEqual(['named-module'])
+  })
+})
+
+describe('module entry path', { concurrent: false }, () => {
+  const packages: Record<string, Record<string, unknown>> = {
+    'library': { exports: { '.': './index.js', './nuxt': './nuxt.js' } },
+    '@scope/library': { exports: { '.': './index.js', './nuxt': { import: './nuxt.js' } } },
+    'extension-library': { exports: { '.': './index.js', './nuxt.js': './nuxt.js' } },
+    'main-library': { main: './index.js' },
+    'root-module': { exports: { '.': './nuxt.js' } },
+    'root-and-subpath-module': { exports: { '.': './nuxt.js', './nuxt': './nuxt.js' } },
+    'main-module': { main: './nuxt.js' },
+  }
+  const installedDir = join(tempDir, 'entry-path/installed')
+  const linkedDir = join(tempDir, 'entry-path/linked')
+  let sourceDir: string
+
+  beforeAll(async () => {
+    sourceDir = await createTempDir()
+    for (const [name, pkg] of Object.entries(packages)) {
+      const files = {
+        'package.json': { name, version: '1.0.0', type: 'module', ...pkg },
+        'index.js': 'export const library = true\n',
+        'nuxt.js': NOOP,
+      }
+      await writeFiles(join(installedDir, 'node_modules', name), files)
+      await writeFiles(join(sourceDir, name), files)
+      const link = join(linkedDir, 'node_modules', name)
+      await mkdir(dirname(link), { recursive: true })
+      await symlink(join(sourceDir, name), link, 'junction')
+    }
+  })
+
+  afterAll(() => rm(sourceDir, { recursive: true, force: true }))
+
+  async function install (cwd: string, id: string) {
+    nuxt = await loadNuxt({ cwd, overrides: { modules: [id] } })
+    const installed = nuxt.options._installedModules.find(m => m.meta.rawPath === id || m.entryPath === id)
+    return { entryPath: installed?.entryPath, rawPath: installed?.meta.rawPath }
+  }
+
+  it.each([
+    ['library', { entryPath: 'library/nuxt', rawPath: 'library' }],
+    ['library/nuxt', { entryPath: 'library/nuxt', rawPath: undefined }],
+    ['@scope/library', { entryPath: '@scope/library/nuxt', rawPath: '@scope/library' }],
+    ['extension-library', { entryPath: 'extension-library/nuxt.js', rawPath: 'extension-library' }],
+    ['main-library', { entryPath: 'main-library/nuxt.js', rawPath: 'main-library' }],
+    ['root-module', { entryPath: 'root-module', rawPath: undefined }],
+    ['root-and-subpath-module', { entryPath: 'root-and-subpath-module', rawPath: undefined }],
+  ])('is the same for `%s` when installed and when linked', async (id, expected) => {
+    expect(await install(installedDir, id)).toEqual(expected)
+    await nuxt?.close()
+    expect(await install(linkedDir, id)).toEqual(expected)
+  })
+
+  it('is the package root for a linked package whose `main` is the module', async () => {
+    expect(await install(linkedDir, 'main-module')).toEqual({ entryPath: 'main-module', rawPath: undefined })
+  })
+
+  it('is the path for a module registered by path', async () => {
+    const path = join(sourceDir, 'library')
+    expect(await install(linkedDir, path)).toEqual({ entryPath: path, rawPath: undefined })
   })
 })
 
@@ -428,24 +690,24 @@ describe('loadNuxtModuleInstance', { concurrent: false }, () => {
 
   afterAll(() => shared.close())
 
-  function loadError (module: string) {
-    return loadNuxtModuleInstance(module, shared).then(
+  function loadError (module: string, code: string) {
+    return withDiagnosticsAsync(() => loadNuxtModuleInstance(module, shared).then(
       () => { throw new Error(`expected \`${module}\` to fail loading`) },
       (error: Error & { cause?: unknown, fix?: string }) => error,
-    )
+    ), code)
   }
 
   const evaluations = async (log: string) => (await readFile(join(tempDir, log), 'utf8')).trim().split('\n')
 
   it('surfaces the real error when an installed module throws during evaluation', async () => {
-    const error = await loadError('throwing-module')
+    const error = await loadError('throwing-module', 'NUXT_B8018')
     expect(error.message).toMatch(/An error occurred while importing the module/)
     expect(error.message).not.toMatch(/may not be installed/)
     expect((error.cause as Error)?.message).toMatch(/boom from inside the module/)
   })
 
   it('reports the first error from a module that throws at its top level', async () => {
-    const error = await loadError('side-effect-module')
+    const error = await loadError('side-effect-module', 'NUXT_B8018')
     expect(error.message).toMatch(/boom after a side effect/)
     expect(error.message).not.toMatch(/jiti/)
     // a module is a function Nuxt calls later, so the retry repeats no work of the module's own
@@ -453,43 +715,43 @@ describe('loadNuxtModuleInstance', { concurrent: false }, () => {
   })
 
   it('reports the first error from a module that raises a runtime SyntaxError', async () => {
-    const error = await loadError('runtime-syntax-module')
+    const error = await loadError('runtime-syntax-module', 'NUXT_B8018')
     expect(error.cause).toBeInstanceOf(SyntaxError)
     expect(await evaluations('syntax-evaluations')).toHaveLength(2)
   })
 
   it('retries a module whose top-level dynamic import fails to resolve', async () => {
-    const error = await loadError('dynamic-import-module')
+    const error = await loadError('dynamic-import-module', 'NUXT_B8020')
     expect(error.message).toMatch(/this-dependency-does-not-exist/)
     expect(error.message).not.toMatch(/may not be installed/)
     expect(await evaluations('dynamic-evaluations')).toHaveLength(2)
   })
 
   it.each([
-    ['a missing sub-dependency', 'broken-dep-module', /this-dependency-does-not-exist/],
-    ['a non-exported dependency subpath', 'subpath-module', /An error occurred while importing the module/],
-  ])('surfaces %s rather than reporting the module as missing', async (_, module, message) => {
-    const error = await loadError(module)
+    ['a missing sub-dependency', 'broken-dep-module', /this-dependency-does-not-exist/, 'NUXT_B8020'],
+    ['a non-exported dependency subpath', 'subpath-module', /An error occurred while importing the module/, 'NUXT_B8018'],
+  ])('surfaces %s rather than reporting the module as missing', async (_, module, message, code) => {
+    const error = await loadError(module, code)
     expect(error.message).toMatch(message)
     expect(error.message).not.toMatch(/may not be installed/)
     expect(error.cause).toBeInstanceOf(Error)
   })
 
   it('reports a module whose default export is not a function', async () => {
-    const error = await loadError('non-function-module')
+    const error = await loadError('non-function-module', 'NUXT_B8016')
     expect(error.message).toMatch(/is not a function/)
     expect(error.message).not.toMatch(/may not be installed/)
   })
 
   it('reports a genuinely missing module as not installed, using the project package manager', async () => {
-    const error = await loadError('this-module-is-not-installed')
+    const error = await loadError('this-module-is-not-installed', 'NUXT_B8017')
     expect(error.message).toMatch(/may not be installed/)
     expect(error.fix).toBe('Run `pnpm add --ignore-workspace-root-check this-module-is-not-installed` to install it.')
     expect(error.cause).toBeInstanceOf(Error)
   })
 
   it('does not suggest an install command for a missing local module path', async () => {
-    const error = await loadError('./modules/does-not-exist')
+    const error = await loadError('./modules/does-not-exist', 'NUXT_B8017')
     expect(error.message).toMatch(/may not be installed/)
     expect(error.fix).toBe('Check that the module path exists and points to a valid Nuxt module.')
   })

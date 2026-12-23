@@ -26,7 +26,7 @@ const legacyRouteHandler: ProxyHandler<Record<string, any>> = {
 export function useEvent (): H3EventType {
   const request = useRequest()
   const context = (request as { context?: Record<string | symbol, any> }).context
-  return context?.[kEvent] || new H3Event(request as any)
+  return context?.[kEvent] || new H3Event(request)
 }
 
 /**
