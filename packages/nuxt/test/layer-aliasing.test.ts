@@ -232,7 +232,13 @@ describe('LayerAliasingPlugin dependency scan', async () => {
         },
       },
     })
-    onTestFinished(() => server.close())
+    onTestFinished(async () => {
+      // Vite does not handle the rejection when it is closed while the optimizer is writing files
+      const optimizer = server.environments.client.depsOptimizer
+      await optimizer?.scanProcessing
+      await Promise.all(Object.values(optimizer?.metadata.discovered ?? {}).map(dep => dep.processing))
+      await server.close()
+    })
     return server
   }
 
