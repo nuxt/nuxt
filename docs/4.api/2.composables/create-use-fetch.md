@@ -150,7 +150,9 @@ not prefix them with the `baseURL`. A path built at runtime resolves to `unknown
 By default, `experimental.strictRouteTypes` is disabled. A path or method the declared routes do not
 serve still compiles and resolves to `unknown`, as it does for your own server routes. Enable
 [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes)
-to make them type errors.
+to reject declared-route paths and methods that the route set does not serve. Absolute URLs are
+exempt from this check and still compile as `unknown`, since they are not matched against the
+declared routes.
 
 ```ts [nuxt.config.ts]
 export default defineNuxtConfig({
