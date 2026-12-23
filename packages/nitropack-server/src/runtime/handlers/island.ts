@@ -263,6 +263,18 @@ async function readGuardedIslandBody (event: H3Event): Promise<NuxtIslandContext
         const { done, value } = await reader.read()
         if (done) { break }
         received += value.byteLength
+        // A body without `content-length` is only drained up to the same cap as a declared one.
+        if (received > MAX_ISLAND_DRAIN_BYTES) {
+          if (event.web?.request?.body) {
+            await reader.cancel()
+          } else {
+            // Cancelling the stream h3 creates for a Node request makes its listeners throw.
+            event.node.req.removeAllListeners('data')
+            event.node.req.pause()
+            setResponseHeaders(event, { connection: 'close' })
+          }
+          throw createError({ statusCode: 413, statusMessage: 'Island request body too large' })
+        }
         if (received > MAX_ISLAND_BODY_BYTES) {
           // Stop buffering (memory stays bounded) but keep draining so the request is fully
           // consumed: bailing out mid-upload resets the socket and poisons connection reuse
