@@ -5,7 +5,7 @@ const CLOSE_STYLE_RE = /<\/style/gi
 
 /**
  * Lets the policy of the page allow the scripts and styles that are added to its head in the browser.
- * `hashesStyles` is whether the policy of a page without a nonce lists the hashes of its styles.
+ * `hashesStyles` is whether an enforced policy lists the hashes of styles on a page without a nonce.
  */
 export function cspHeadPlugin (hashesStyles: boolean): HeadPlugin {
   const nonce = readCspNonceMeta()

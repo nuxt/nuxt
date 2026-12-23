@@ -197,7 +197,7 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
             ]
           : []
         const optionsExpr = nuxt.options.csp
-          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspHeadPlugin(${!!compileCsp(nuxt)?.hash.includes('\'nuxt-style\'')})] }`
+          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspHeadPlugin(${!nuxt.options.csp.reportOnly && !!compileCsp(nuxt)?.hash.includes('\'nuxt-style\'')})] }`
           : 'unheadOptions'
         if (!ssrStreamingEnabled) {
           return [
