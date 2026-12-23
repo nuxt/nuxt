@@ -59,6 +59,8 @@ interface VueCacheManifest extends CacheManifest {
   clientConfig?: string
   /** Archive of the client build output and file holding its in-memory state, when it is written outside `buildDir`. */
   client?: { archive: string, state: string }
+  /** Whether the build replaced an id it had restored, so what modules derived from that id may be stale. */
+  replacedBuildId?: boolean
 }
 
 export async function getVueHash (nuxt: Nuxt) {
@@ -147,10 +149,16 @@ export async function getVueHash (nuxt: Nuxt) {
     }
   }
 
-  /** Whether something compared by the next build holds an id that the next build will not restore. */
+  const isBuildIdReplaced = () => !!replacedBuildId && replacedBuildId !== resolveBuildId(nuxt)
+
+  /** Whether something compared by the next build may hold an id that the next build will not restore. */
   function hasStaleBuildId () {
-    if (!replacedBuildId || replacedBuildId === resolveBuildId(nuxt)) {
+    if (!isBuildIdReplaced()) {
       return false
+    }
+    // a value derived from the id is not found below, and would have every build reject the last one
+    if (manifest?.replacedBuildId) {
+      return true
     }
     return [getTemplateContents(nuxt, csp), getModuleOptions(nuxt), resolvedClientConfig && getClientConfig(nuxt, resolvedClientConfig)]
       .some(value => hashBuildValue(value) !== hashBuildValue(value, replacedBuildId))
@@ -201,6 +209,7 @@ export async function getVueHash (nuxt: Nuxt) {
         files,
         archive,
         client,
+        replacedBuildId: isBuildIdReplaced(),
       } satisfies VueCacheManifest))
       consola.success(`Cached Vue client and server builds in \`${Date.now() - start}ms\`.`)
     },
@@ -734,7 +743,7 @@ export async function restoreCachedBuildId (nuxt: Nuxt) {
 
 /**
  * Give a build that cannot use the cached one the id it was configured with and its own timestamp,
- * and compile the templates that contain the restored id again.
+ * and compile the templates again, as any of them can use the id.
  *
  * @returns the id that was restored, if there was one
  */
@@ -762,7 +771,8 @@ export async function replaceRestoredBuildId (nuxt: Nuxt): Promise<string | unde
   await rm(join(nuxt.options.buildDir, 'manifest/meta', `${restored}.json`), { force: true })
   await generateApp(nuxt, nuxt.apps.default!, {
     recompile: true,
-    filter: template => !!nuxt.vfs[`#build/${template.filename}`]?.includes(restored),
+    // a template that could not be compiled the first time has already been reported
+    filter: template => `#build/${template.filename}` in nuxt.vfs,
   })
   consola.debug(`Replaced restored buildId: ${restored}`)
   return restored

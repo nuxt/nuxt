@@ -1262,6 +1262,35 @@ describe('buildCache invalidation', { concurrent: false, timeout: 120_000 }, asy
       expect((await buildWith(change, 2)).built).toContain('client')
     })
 
+    it.each<[string, LateChange]>([
+      ['a template', changeTemplate],
+      ['the client config', changeClientConfig],
+    ])('should compile templates that derive a value from the id again after %s changes', async (_, changeEntry) => {
+      await writeFile(join(rootDir, 'app.vue'), '<template><div>{{ id }}</div></template><script setup>import id from "#build/short-id.mjs"</script>')
+      const change: LateChange = (value, nuxt) => {
+        changeEntry(value, nuxt)
+        addTemplate({ filename: 'short-id.mjs', getContents: ({ nuxt }) => `export default ${JSON.stringify(`short-${nuxt.options.buildId.slice(0, 8)}`)}` })
+      }
+      await buildWith(change, 1)
+      const { built, nuxt } = await buildWith(change, 2)
+      expect(built).toContain('client')
+      expect(await clientCode()).toContain(`short-${nuxt.options.buildId.slice(0, 8)}`)
+      expect((await buildWith(change, 2)).built).toStrictEqual([])
+    })
+
+    it('should use the cache again after a module derived a value from the restored id', async () => {
+      const change: LateChange = (value, nuxt) => {
+        changeTemplate(value, nuxt)
+        nuxt.options.vite.define = { ...nuxt.options.vite.define, __SHORT_ID__: JSON.stringify(nuxt.options.buildId.slice(0, 8)) }
+      }
+      await buildWith(change, 1)
+      const builds: boolean[] = []
+      for (let i = 0; i < 5; i++) {
+        builds.push((await buildWith(change, 2)).built.includes('client'))
+      }
+      expect(builds).toStrictEqual([true, true, true, false, false])
+    })
+
     it('should keep an entry that another build wrote', async () => {
       const change: LateChange = (value, nuxt) => {
         changeClientConfig(value, nuxt)

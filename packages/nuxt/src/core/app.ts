@@ -154,7 +154,7 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = fal
       }
     }
   } finally {
-    if (nuxt.options.dev || nuxt.options._prepare) {
+    if (nuxt.options.dev || nuxt.options._prepare || recompile) {
       pluginSourceCaches.delete(nuxt)
     }
   }
