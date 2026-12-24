@@ -74,7 +74,7 @@ export default defineNuxtPlugin(() => {
 })
 ```
 
-At build time, Nuxt stringifies and minifies the callback, then inlines it as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the example above, the rendered HTML includes something like:
+At build time, Nuxt stringifies and minifies the callback, then inlines it as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the component example above, the rendered HTML includes something like:
 
 ```html
 <div data-prehydrate-id=":b3qlvSiBeH:"> Hi there </div>
