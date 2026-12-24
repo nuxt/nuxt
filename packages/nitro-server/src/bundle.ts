@@ -1244,6 +1244,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     const { setupLegacyDevAndBuild } = await import('./legacy.ts')
     setupLegacyDevAndBuild(nuxt, nitro)
   }
+  nitro.routing.sync()
 }
 
 /** The `$env.<name>` and `$<name>` objects Nitro merges over the config it is given. */

@@ -515,6 +515,12 @@ describe('nitro config', () => {
     })
   })
 
+  it('syncs dev handlers added after Nitro is created into routing', async () => {
+    await withNitro({ dev: true, modules: [asNitroViteEnvironment] }, (nitro) => {
+      expect(nitro.routing.routedMiddleware.routes.some(route => route.data.handler === '#internal/nuxt/dev-assets-404')).toBe(true)
+    })
+  })
+
   it.for([4, 5])('resolves `#internal/nuxt/host` to the renderer host of a Nuxt %i app', async (major) => {
     await withNitro({ modules: [asNuxtMajor(major)] }, (_nitro, nitroConfig) => {
       expect(nitroConfig.alias!['#internal/nuxt/host']).toMatch(new RegExp(`runtime/host/nuxt${major}$`))
