@@ -1,15 +1,18 @@
 import type { H3Event } from 'nitro/h3'
 import type { ServerRequest } from 'srvx'
 
-// shared through the request context, as the renderer service is bundled apart from the server entry
+// shared through the request, as the renderer service is bundled apart from the server entry
 const ROUTED_EVENT = Symbol.for('nuxt:routed-event')
 
-/** Keep the event nitro routes a request with on its context, which the renderer service shares. */
+type RoutedRequest = ServerRequest & { [ROUTED_EVENT]?: H3Event }
+
+/** Keep the event nitro routes a request with on the request handed to the renderer service. */
 export function keepRoutedEvent (event: H3Event): void {
-  Object.defineProperty(event.context, ROUTED_EVENT, { value: event, configurable: true })
+  (event.req as RoutedRequest)[ROUTED_EVENT] = event
 }
 
 /** The event nitro routed a request with before handing it to the renderer service, if it was kept. */
 export function routedEvent (request: ServerRequest): H3Event | undefined {
-  return (request as { context?: Record<symbol, H3Event | undefined> }).context?.[ROUTED_EVENT]
+  const event = (request as RoutedRequest)[ROUTED_EVENT]
+  return event && event.context === (request as { context?: unknown }).context ? event : undefined
 }
