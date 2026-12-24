@@ -126,7 +126,7 @@ describe('renderIndexHtml', () => {
   it('renders the head tags that are left out of the client bundle', () => {
     const html = renderIndexHtml(createNuxt({ _serverHead: { script: [{ innerHTML: 'start()' }] } }), './entry.js')
 
-    expect(html).toContain('<script>start()</script></head>')
+    expect(html).toContain('<script vite-ignore>start()</script></head>')
   })
 
   it('leaves out the root id and the teleport target when their ids are `false`', () => {

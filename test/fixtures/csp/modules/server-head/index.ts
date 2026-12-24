@@ -6,7 +6,9 @@ export default defineNuxtModule({
       script: [
         { innerHTML: 'window.__serverHeadRuns = (window.__serverHeadRuns || 0) + 1' },
         { type: 'module', innerHTML: 'window.__serverHeadModuleRuns = (window.__serverHeadModuleRuns || 0) + 1' },
+        { type: 'module', src: '/server-head.js' },
       ],
+      link: [{ rel: 'stylesheet', href: '/server-head.css' }],
     }, { mode: 'server' })
   },
 })

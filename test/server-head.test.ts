@@ -21,12 +21,17 @@ function expectAllowedScripts (html: string, policy: string | null | undefined) 
   }
 }
 
+function expectLinkedFiles (html: string) {
+  expect(html).toMatch(/<script [^>]*src="\/server-head\.js"/)
+  expect(html).toMatch(/<link [^>]*href="\/server-head\.css"/)
+}
+
 function metaPolicy (html: string) {
   return html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1]
 }
 
-async function clientFilesWithScripts (publicDir: string) {
-  const files = await glob('**/*.{js,mjs,json}', { cwd: publicDir, absolute: true })
+async function clientFilesWithTags (publicDir: string) {
+  const files = await glob('_nuxt/**/*.{js,mjs,json,css}', { cwd: publicDir, absolute: true })
   expect(files.length).toBeGreaterThan(0)
   const sources = await Promise.all(files.map(async file => [file, await readFile(file, 'utf-8')] as const))
   return sources.filter(([, source]) => source.includes('__serverHead')).map(([file]) => file)
@@ -37,7 +42,9 @@ await setupFixture('csp', runsOncePerBuildInMatrix, { nuxtConfig: { ...serverBui
 describe.skipIf(!runsOncePerBuildInMatrix)('head tags added by a module with `mode: \'server\'`', () => {
   it.each(['/', '/spa'])('are rendered once into %s and allowed by its policy', async (path) => {
     const res = await fetch(path, { headers: { accept: 'text/html' } })
-    expectAllowedScripts(await res.text(), res.headers.get('content-security-policy'))
+    const html = await res.text()
+    expectAllowedScripts(html, res.headers.get('content-security-policy'))
+    expectLinkedFiles(html)
   })
 
   it.skipIf(isDev)('are allowed by the policy of a cached route', async () => {
@@ -53,7 +60,7 @@ describe.skipIf(!runsOncePerBuildInMatrix)('head tags added by a module with `mo
 
   it.skipIf(isDev)('are in no file of the client build', async () => {
     const outputDir = useTestContext().nuxt!.options.nitro.output!.dir!
-    expect(await clientFilesWithScripts(join(outputDir, 'public'))).toEqual([])
+    expect(await clientFilesWithTags(join(outputDir, 'public'))).toEqual([])
   })
 })
 
@@ -76,11 +83,13 @@ describe.skipIf(!runsOnceInMatrix || isNitropack)('head tags added with `mode: \
 
     it.each(['/', '/spa'])('are rendered once into %s and allowed by its policy', async (path) => {
       const res = await render(path)
-      expectAllowedScripts(await res.text(), res.headers.get('content-security-policy'))
+      const html = await res.text()
+      expectAllowedScripts(html, res.headers.get('content-security-policy'))
+      expectLinkedFiles(html)
     })
 
     it('are in no file of the client build', async () => {
-      expect(await clientFilesWithScripts(join(outputDir, 'public'))).toEqual([])
+      expect(await clientFilesWithTags(join(outputDir, 'public'))).toEqual([])
     })
   })
 
@@ -99,10 +108,11 @@ describe.skipIf(!runsOnceInMatrix || isNitropack)('head tags added with `mode: \
     it('are rendered once into the document and allowed by its policy', async () => {
       const html = await readFile(join(outputDir, 'public/index.html'), 'utf-8')
       expectAllowedScripts(html, metaPolicy(html))
+      expectLinkedFiles(html)
     })
 
     it('are in no file of the client build', async () => {
-      expect(await clientFilesWithScripts(join(outputDir, 'public'))).toEqual([])
+      expect(await clientFilesWithTags(join(outputDir, 'public'))).toEqual([])
     })
   })
 })
