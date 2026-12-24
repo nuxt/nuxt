@@ -345,6 +345,22 @@ describe('islandsV2ServerOnlyPlugin', () => {
     }
   })
 
+  it('keeps dotless `ı` distinct from `i` when matching server-only files by case', async () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const serverFile = join(dir, 'i.server.vue')
+      const dotlessFile = join(dir, '\u0131.server.vue')
+      writeFileSync(serverFile, SECRET_SOURCE)
+      writeFileSync(dotlessFile, '')
+      spyRealPathKeepingInputCase()
+      const { load } = setup({ serverOnly: [serverFile] })
+      await expect(load(join(dir, 'I.server.vue'))).rejects.toThrow(REFUSED)
+      await expect(load(dotlessFile)).resolves.toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('probes ASCII case before non-ASCII letters when checking directory case sensitivity', async () => {
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
     try {

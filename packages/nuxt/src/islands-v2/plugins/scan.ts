@@ -333,7 +333,10 @@ function swapCase (name: string): { value: string, ascii: boolean } | undefined 
 }
 
 function foldCase (name: string): string {
-  return name.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC')
+  const lower = name.normalize('NFC').toLowerCase()
+  return lower.includes('\u0131')
+    ? lower.split('\u0131').map(part => part.toUpperCase().toLowerCase()).join('\u0131').normalize('NFC')
+    : lower.toUpperCase().toLowerCase().normalize('NFC')
 }
 
 // The casings Vue tries for a template tag, in its order.
