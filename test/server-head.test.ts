@@ -24,6 +24,8 @@ function expectAllowedScripts (html: string, policy: string | null | undefined) 
 function expectLinkedFiles (html: string) {
   expect(html).toMatch(/<script [^>]*src="\/server-head\.js"/)
   expect(html).toMatch(/<link [^>]*href="\/server-head\.css"/)
+  expect(html).toMatch(/<meta [^>]*content="\/server-head\.png"/)
+  expect(html).not.toContain('vite-ignore')
 }
 
 function metaPolicy (html: string) {

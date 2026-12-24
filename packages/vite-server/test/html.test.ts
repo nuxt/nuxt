@@ -129,6 +129,16 @@ describe('renderIndexHtml', () => {
     expect(html).toContain('<script vite-ignore>start()</script></head>')
   })
 
+  it('leaves only server-only meta tags out of the client build', () => {
+    const html = renderIndexHtml(createNuxt(
+      { _serverHead: { meta: [{ property: 'og:image', content: '/server.png' }] } },
+      { meta: [{ name: 'twitter:image', content: '/app.png' }] },
+    ), './entry.js')
+
+    expect(html).toContain('<meta property="og:image" content="/server.png" vite-ignore>')
+    expect(html).toContain('<meta name="twitter:image" content="/app.png">')
+  })
+
   it('leaves out the root id and the teleport target when their ids are `false`', () => {
     const nuxt = createNuxt()
     nuxt.options.app.rootAttrs = { id: false }

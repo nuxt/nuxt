@@ -9,6 +9,7 @@ export default defineNuxtModule({
         { type: 'module', src: '/server-head.js' },
       ],
       link: [{ rel: 'stylesheet', href: '/server-head.css' }],
+      meta: [{ property: 'og:image', content: '/server-head.png' }],
     }, { mode: 'server' })
   },
 })

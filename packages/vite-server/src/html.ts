@@ -26,15 +26,15 @@ function renderAttrs (attrs: Record<string, unknown>): string {
 }
 
 /**
- * Vite adds module scripts and stylesheets of the document to the client bundle, unless they
- * have the `vite-ignore` attribute, which it removes.
+ * Vite adds module scripts, stylesheets and the images of `meta` tags in the document to the
+ * client build, unless they have the `vite-ignore` attribute, which it removes.
  */
 function getDocumentHead (nuxt: Nuxt): Nuxt['options']['app']['head'] {
   const head = getServerAppHead(nuxt)
-  const { link = [], script = [] } = nuxt.options._serverHead || {}
-  const serverTags = new Set<unknown>([...link, ...script])
+  const { meta = [], link = [], script = [] } = nuxt.options._serverHead || {}
+  const serverTags = new Set<unknown>([...meta, ...link, ...script])
   const ignore = <T extends object>(tag: T): T => serverTags.has(tag) ? Object.assign({}, tag, { 'vite-ignore': true }) : tag
-  return { ...head, link: head.link?.map(ignore), script: head.script?.map(ignore) }
+  return { ...head, meta: head.meta?.map(ignore), link: head.link?.map(ignore), script: head.script?.map(ignore) }
 }
 
 /**
