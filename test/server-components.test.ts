@@ -9,6 +9,7 @@ import { $fetch, fetch, startServer, url, useTestContext } from '@nuxt/test-util
 import type { NuxtIslandResponse } from 'nuxt/app'
 import { getIslandHash, serializeIslandProps } from '../packages/nuxt/src/app/island-hash'
 import { MAX_VFOR_LENGTH } from '../packages/nuxt/src/app/components/vfor'
+import { getPageIslandKey } from '../packages/nuxt/src/components/page-islands'
 import { hashChunkRef } from '../packages/nuxt/src/islands-v2/plugins/compiler/paths'
 
 import { isDev, isWebpack, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
@@ -27,6 +28,9 @@ function islandURL (name: string, opts: { props?: Record<string, any>, context?:
   if (opts.props) { query.props = serializedProps }
   return withQuery(`/__nuxt_island/${name}_${hashId}.json`, query)
 }
+
+/** The island name of a page, which does not depend on its route name. */
+const pageIslandName = (page: string) => `page_${getPageIslandKey('/', `/app/pages/${page}.server.vue`)}`
 
 await setupFixture('server-components', oncePerBuild || oncePerEnv, {
   browser: true,
@@ -218,7 +222,7 @@ describe.skipIf(!oncePerBuild)('server components/islands', () => {
     const { page, requests } = await renderPage('/')
     await page.waitForLoadState('networkidle')
 
-    const isServerPageIsland = (req: string) => /^\/__nuxt_island\/page_server-page_/.test(req)
+    const isServerPageIsland = (req: string) => req.startsWith(`/__nuxt_island/${pageIslandName('server-page')}_`)
 
     // in dev, links do not prefetch their pages, so the island is fetched on navigation
     expect(requests.some(isServerPageIsland)).toBe(!isDev)
@@ -822,7 +826,7 @@ describe('component islands', () => {
     const { page } = await renderPage('/')
 
     const islandPageRequest = page.waitForRequest((req) => {
-      return req.url().includes('/__nuxt_island/page_server-page')
+      return req.url().includes(`/__nuxt_island/${pageIslandName('server-page')}_`)
     })
     await page.getByText('to server page').click()
     await islandPageRequest
@@ -1083,7 +1087,7 @@ describe.skipIf(!oncePerEnv)('reserved island prop keys', () => {
 
 describe.skipIf(!oncePerEnv)('page-island middleware', () => {
   it('runs page middleware and honours redirects for `page_*` islands', async () => {
-    const res = await fetch(islandURL('page_gated-server-page', {
+    const res = await fetch(islandURL(pageIslandName('gated-server-page'), {
       context: { url: '/gated-server-page' },
     }), { redirect: 'manual' })
     // page middleware calls `navigateTo('/login', { redirectCode: 302 })`
@@ -1096,7 +1100,7 @@ describe.skipIf(!oncePerEnv)('page-island middleware', () => {
   })
 
   it('honours `redirect` route rules for `page_*` islands', async () => {
-    const res = await fetch(islandURL('page_redirected-server-page', {
+    const res = await fetch(islandURL(pageIslandName('redirected-server-page'), {
       context: { url: '/redirected-server-page' },
     }), { redirect: 'manual' })
     expect(res.status).toBe(302)
@@ -1106,7 +1110,7 @@ describe.skipIf(!oncePerEnv)('page-island middleware', () => {
   })
 
   it('still renders unguarded `page_*` islands', async () => {
-    const res = await fetch(islandURL('page_server-page', {
+    const res = await fetch(islandURL(pageIslandName('server-page'), {
       context: { url: '/server-page' },
     }))
     expect(res.status).toBe(200)
@@ -1115,9 +1119,9 @@ describe.skipIf(!oncePerEnv)('page-island middleware', () => {
   })
 
   it('rejects a `page_*` island whose url routes to a different page', async () => {
-    // Forging `page_gated-server-page` with `url=/server-page` would render the gated
+    // Forging the island of `gated-server-page` with `url=/server-page` would render the gated
     // page's HTML while running the (empty) middleware for the unguarded page.
-    const res = await fetch(islandURL('page_gated-server-page', {
+    const res = await fetch(islandURL(pageIslandName('gated-server-page'), {
       context: { url: '/server-page' },
     }), { redirect: 'manual' })
     expect(res.status).toBe(400)

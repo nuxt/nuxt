@@ -5,7 +5,7 @@ onMounted(() => {
   mountedHTML.value = page.value?.innerHTML
 })
 
-const lazy = useRoute().query.lazy === 'true'
+const lazy = useRoute().query.lazy?.[0] === 'true'
 </script>
 
 <template>

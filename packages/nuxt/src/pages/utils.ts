@@ -14,6 +14,7 @@ import type { RouteTree, TreeNode } from 'vue-router/unplugin'
 import { linkToAlias, toArray } from '../utils.ts'
 import { reportScanProblem } from '../core/scan-problems.ts'
 import { getAppStructureVersion } from '../core/app.ts'
+import { getPageIslandKey } from '../components/page-islands.ts'
 import type { ScanReporter } from '../core/scan-problems.ts'
 import { defaultExtractionKeys, dynamicPageMetaCache, getDefinePageInfo, getDynamicMetaKeys, getDynamicPageMeta, getRouteMeta, locatePageMetaKey, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -597,7 +598,7 @@ function normalizeComponent (page: NuxtPage, pageImport: string, routeName: stri
   }
   // Server components already receive the name via createIslandPage(name)
   if (page.mode === 'server') {
-    return `() => createIslandPage(${routeName}, import.meta.server ? ${islandKey} : undefined)`
+    return `() => createIslandPage(${routeName}, ${islandKey})`
   }
   // Dropping the loader on the server keeps the page chunk out of that bundle;
   // `createClientPage` falls back to a placeholder without it.
@@ -684,7 +685,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
 
     // we use this to validate that a server page is rendering the correct url
     const islandKey = page.mode === 'server'
-      ? JSON.stringify(hash(relativeFile))
+      ? JSON.stringify(getPageIslandKey(nuxt.options.rootDir, file))
       : undefined
 
     // A page whose name is known at build time already carries it in its own chunk, so the

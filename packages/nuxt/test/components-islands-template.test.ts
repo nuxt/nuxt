@@ -1,6 +1,7 @@
 import { Parser } from 'acorn'
 import { describe, expect, it } from 'vitest'
 
+import { ISLAND_NAME_RE } from '../src/app/island-hash.ts'
 import { componentsIslandsTemplate } from '../src/components/templates.ts'
 import type { Component } from '@nuxt/schema'
 import type { Nuxt, NuxtApp } from 'nuxt/schema'
@@ -84,7 +85,7 @@ describe('componentsIslandsTemplate', () => {
         file: '/root/pages/parent.vue',
         path: '/parent',
         children: [{
-          name: 'parent-child',
+          name: '/parent/child',
           mode: 'server',
           file: '/root/pages/parent/child.server.vue',
           path: 'child',
@@ -94,9 +95,29 @@ describe('componentsIslandsTemplate', () => {
 
     const contents = await componentsIslandsTemplate.getContents!({ app, nuxt: makeNuxt(), options: {} })
 
-    expect(contents).toContain('"page_parent-child": defineAsyncComponent(')
-    expect(contents).toContain('"page_parent-child": "')
+    const names = [...contents.matchAll(/^\s*"(page_[^"]*)": defineAsyncComponent\(/gm)].map(match => match[1]!)
+    expect(names).toHaveLength(1)
+    expect(names[0]).toMatch(ISLAND_NAME_RE)
+    expect(contents).toContain(`"${names[0]}": "`)
     expect(contents).toContain('import { viewDepthKey } from \'vue-router\'')
     expect(() => Parser.parse(contents, { ecmaVersion: 'latest', sourceType: 'module' })).not.toThrow()
+  })
+
+  it('registers server pages without a name', async () => {
+    const app = {
+      components: [],
+      pages: [{
+        mode: 'server',
+        file: '/root/pages/parent.server.vue',
+        path: '/parent',
+        children: [{ name: '/parent/', mode: 'server', file: '/root/pages/parent/index.server.vue', path: '' }],
+      }],
+    } as unknown as NuxtApp
+
+    const contents = await componentsIslandsTemplate.getContents!({ app, nuxt: makeNuxt(), options: {} })
+    const names = [...contents.matchAll(/^\s*"(page_[^"]*)": defineAsyncComponent\(/gm)].map(match => match[1]!)
+
+    expect(new Set(names).size).toBe(2)
+    for (const name of names) { expect(name).toMatch(ISLAND_NAME_RE) }
   })
 })

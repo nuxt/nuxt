@@ -16,7 +16,7 @@ describe('Island pages', () => {
     await mountSuspended({
       setup () {
         return () => h(Suspense, {}, {
-          default: () => h(createIslandPage('pagedontexist')),
+          default: () => h(createIslandPage('pagedontexist', 'pagedontexist')),
         })
       },
     })

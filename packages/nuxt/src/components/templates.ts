@@ -1,7 +1,7 @@
-import { isAbsolute, join, relative } from 'pathe'
+import { isAbsolute, join } from 'pathe'
 import { genDynamicImport, genDynamicTypeImport, genObjectKey, genString } from 'knitwork'
-import { hash } from 'ohash'
 import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
+import { getPageIslandKey } from './page-islands.ts'
 import type { Component, ComponentMeta, NuxtApp, NuxtPage, NuxtPluginTemplate, NuxtTemplate } from 'nuxt/schema'
 
 type ResolvedComponentType = {
@@ -100,7 +100,7 @@ function collectServerPages (pages?: NuxtPage[]): NuxtPage[] {
   }
   const result: NuxtPage[] = []
   for (const page of pages) {
-    if (page.mode === 'server' && page.file && page.name) {
+    if (page.mode === 'server' && page.file) {
       result.push(page)
     }
     if (page.children?.length) {
@@ -123,13 +123,11 @@ export const componentsIslandsTemplate: NuxtTemplate = {
     const islands = components.filter(component => isIslandComponent(component, components))
 
     const serverPages = collectServerPages(pages)
-    const pageExports = serverPages.map((p) => {
-      return `"page_${p.name}": defineAsyncComponent(${genDynamicImport(p.file!)}.then(c => c.default || c))`
+    const serverPageKeys = new Map(serverPages.map(p => [getPageIslandKey(nuxt.options.rootDir, p.file!), p.file!]))
+    const pageExports = Array.from(serverPageKeys, ([key, file]) => {
+      return `"page_${key}": defineAsyncComponent(${genDynamicImport(file)}.then(c => c.default || c))`
     })
-    // map each `page_<name>` to a stable, opaque marker derived from the page's file path.
-    const pageIslandRoutes = serverPages.map((p) => {
-      return `  "page_${p.name}": ${JSON.stringify(hash(relative(nuxt.options.rootDir, p.file!)))}`
-    })
+    const pageIslandRoutes = Array.from(serverPageKeys.keys(), key => `  "page_${key}": ${JSON.stringify(key)}`)
 
     return [
       'import { defineAsyncComponent } from \'vue\'',

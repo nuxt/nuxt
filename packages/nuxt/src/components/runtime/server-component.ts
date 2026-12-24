@@ -55,7 +55,7 @@ export const createServerComponent = (name: string): ServerComponentType => {
 }
 
 /* @__NO_SIDE_EFFECTS__ */
-export const createIslandPage = (name: string, islandKey?: string): IslandPageType => {
+export const createIslandPage = (name: string | undefined, islandKey: string): IslandPageType => {
   const component = defineComponent({
     name,
     inheritAttrs: false,
@@ -72,7 +72,7 @@ export const createIslandPage = (name: string, islandKey?: string): IslandPageTy
       return () => {
         return h('div', [
           h(NuxtIsland, {
-            name: `page_${name}`,
+            name: `page_${islandKey}`,
             lazy: props.lazy,
             ref: islandRef,
             context: { url: path },
@@ -92,16 +92,16 @@ export const createIslandPage = (name: string, islandKey?: string): IslandPageTy
   })
 
   // we use this to validate that a server page is rendering the correct url
-  if (import.meta.server && islandKey) {
+  if (import.meta.server) {
     component.__nuxt_island = islandKey
   }
   if (import.meta.client) {
-    component.__nuxt_prefetch = (nuxtApp: NuxtApp, route: { path: string, fullPath: string }) => prefetchIslandPage(nuxtApp, name, route)
+    component.__nuxt_prefetch = (nuxtApp: NuxtApp, route: { path: string, fullPath: string }) => prefetchIslandPage(nuxtApp, islandKey, route)
   }
   return component as unknown as IslandPageType
 }
 
-async function prefetchIslandPage (nuxtApp: NuxtApp, name: string, route: { path: string, fullPath: string }) {
+async function prefetchIslandPage (nuxtApp: NuxtApp, islandKey: string, route: { path: string, fullPath: string }) {
   const [prerendered, willLoadPayload] = await nuxtApp.runWithContext(() => Promise.all([
     isPrerendered(route.path),
     payloadExtraction ? shouldLoadPayload(route.path) : false,
@@ -110,7 +110,7 @@ async function prefetchIslandPage (nuxtApp: NuxtApp, name: string, route: { path
   // triggers the island fetch (see the `Island` reviver in `revive-payload.client.ts`)
   if (willLoadPayload) { return }
   const url = prerendered ? route.path : route.fullPath.replace(/#.*$/, '')
-  const islandName = `page_${name}`
+  const islandName = `page_${islandKey}`
   const key = `${islandName}_${getIslandHash({ name: islandName, props: '{}', context: { url } })}`
   if (nuxtApp.payload.data[key]) { return }
   usePrefetchScheduler(nuxtApp).schedule({
