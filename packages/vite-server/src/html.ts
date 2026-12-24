@@ -26,12 +26,27 @@ function renderAttrs (attrs: Record<string, unknown>): string {
 }
 
 /**
+ * Vite moves inline module scripts of the document into the client bundle, unless they have
+ * the `vite-ignore` attribute, which it removes.
+ */
+function getDocumentHead (nuxt: Nuxt): Nuxt['options']['app']['head'] {
+  const head = getServerAppHead(nuxt)
+  const serverScripts = new Set<unknown>(nuxt.options._serverHead?.script)
+  return {
+    ...head,
+    script: head.script?.map(script => serverScripts.has(script) && typeof script === 'object' && script.type === 'module' && !script.src
+      ? Object.assign({ 'vite-ignore': true }, script)
+      : script),
+  }
+}
+
+/**
  * Renders the payload and the head entries configured in `app.head`. Anything registered at runtime
  * (`useHead`, `definePageMeta`) is applied by unhead once the app mounts, so it is
  * intentionally absent from the static shell.
  */
 function renderConfiguredHead (nuxt: Nuxt): SSRHeadPayload {
-  const head = getServerAppHead(nuxt)
+  const head = getDocumentHead(nuxt)
   const unhead = createHead({ disableDefaults: true, plugins: [TemplateParamsPlugin], init: [head] })
   unhead.push({ script: [renderPayload(nuxt)] }, { tagPosition: 'bodyClose', tagPriority: 'high' })
 
