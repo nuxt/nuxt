@@ -78,6 +78,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       : createMemoryHistory(routerBase)
     )
 
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     const routes = routerOptions.routes ? await routerOptions.routes(_routes) ?? _routes : _routes
 
     let startPosition: Parameters<RouterScrollBehavior>[2] | null
@@ -112,6 +113,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     })
 
     if (import.meta.hot) {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
       handleHotUpdate(staticRoutes ? { ...router } : router, routerOptions.routes ? routerOptions.routes : routes => routes)
     }
 

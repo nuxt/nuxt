@@ -23,6 +23,8 @@ import { parseQuery, stringifyQuery } from '#build/pages'
  * Augmented by Nuxt with the router methods that `experimental.staticRoutes` or
  * `experimental.early404` remove from the router returned by `useRouter`, as the
  * route table they change is fixed at build time.
+ *
+ * @internal
  */
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface RemovedRouterMethods {}

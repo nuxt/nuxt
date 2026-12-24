@@ -345,7 +345,7 @@ describe('route rule redirects', () => {
 })
 
 describe('router options template', () => {
-  async function getRouterOptionsTemplate (code: string) {
+  async function getRouterOptionsTemplate (code: string, options: { strict?: boolean } = {}) {
     const dir = await mkdtemp(join(tmpdir(), 'nuxt-router-options-'))
     const file = join(dir, 'router.options.ts')
     await writeFile(file, code)
@@ -353,7 +353,7 @@ describe('router options template', () => {
       cwd: pagesFixtureDir,
       ready: true,
       overrides: {
-        router: { options: { sensitive: true } },
+        router: { options: { sensitive: true, ...options } },
         hooks: { 'pages:routerOptions' ({ files }) { files.push({ path: file }) } },
       },
     })
@@ -366,14 +366,23 @@ describe('router options template', () => {
     }
   }
 
-  it('rejects router options files that set `sensitive`', async () => {
+  it.each([
+    ['sensitive', 'NUXT_B4023'],
+    ['strict', 'NUXT_B4037'],
+  ])('rejects router options files that set `%s`', async (option, code) => {
     const logs = captureConsole()
     try {
-      await expect(getRouterOptionsTemplate('export default { sensitive: false }')).rejects.toThrow('sets `sensitive`')
+      await expect(getRouterOptionsTemplate(`export default { ${option}: false }`)).rejects.toThrow(`sets \`${option}\``)
     } finally {
       logs.restore()
     }
-    logs.expectDiagnostics('NUXT_B4023')
+    logs.expectDiagnostics(code)
+  })
+
+  it.each([true, false, undefined])('uses `strict: %s` from the config', async (strict) => {
+    const contents = await getRouterOptionsTemplate(`const options = { strict: ${!strict} }\nexport default options`, { strict })
+    expect(contents.match(/\bstrict\b/g)).toHaveLength(1)
+    expect(contents.trim().split('\n').slice(-3)).toEqual([`strict: ${!!strict},`, 'sensitive: true,', '}'])
   })
 
   it('uses `sensitive` from the config', async () => {

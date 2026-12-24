@@ -47,7 +47,7 @@ router.resolve({ name: 'index' })
 ```
 
 ::note
-The route table is fixed when the app is built, so `addRoute()` and `removeRoute()` throw. Add routes with the [`pages:extend`](/docs/api/advanced/hooks#nuxt-hooks-build-time) hook instead, or disable [`experimental.staticRoutes`](/docs/guide/going-further/experimental-features#staticroutes) to change the route table at runtime.
+The route table is fixed when the app is built, so `addRoute()` and `removeRoute()` throw. Add routes with the [`pages:extend`](/docs/api/advanced/hooks#nuxt-hooks-build-time) hook instead, or disable [`experimental.staticRoutes`](/docs/guide/going-further/experimental-features#staticroutes) to change the route table at runtime. Prefer `pages:extend`: changing the route table at runtime relies on Vue Router 5.
 ::
 
 ## Based on History API

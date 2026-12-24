@@ -1264,6 +1264,9 @@ export interface ConfigSchema {
      * once per distinct `routes` array instead of once per request. Disabling it also disables
      * `experimental.early404`, unless that is set explicitly.
      *
+     * Setting this to `false` relies on the runtime route table of Vue Router 5. Adding routes with
+     * the `pages:extend` hook is recommended instead.
+     *
      * @default true
      */
     staticRoutes: boolean
@@ -2169,7 +2172,7 @@ export interface ConfigSchema {
    * @note Only JSON serializable options should be passed by Nuxt config.
    * For more control, you can use `app/router.options.ts` file.
    *
-   * @note `sensitive` defaults to `true`, and can only be set here, not in `app/router.options.ts`.
+   * @note `sensitive` (`true` by default) and `strict` can only be set here, not in `app/router.options.ts`.
    *
    * @see [Vue Router documentation](https://router.vuejs.org/api/interfaces/routeroptions)
    */
