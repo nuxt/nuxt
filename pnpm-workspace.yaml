@@ -26,9 +26,9 @@ overrides:
   fork-ts-checker-webpack-plugin>minimatch: "^11.0.21"
   nuxt: "workspace:*"
   oxc-parser: "0.164.0"
-  # convergence override: edges whose range admits 1.5.1 (e.g. vite's `~1.5.1`) get 1.5.1, newer rolldown ranges are untouched
-  "rolldown@": "1.5.1"
-  vite: "8.4.5"
+  # convergence override: edges whose range admits 1.6.0 (e.g. vite's `~1.6.0`) get 1.6.0, newer rolldown ranges are untouched
+  "rolldown@": "1.6.0"
+  vite: "8.5.0-beta.0"
   vue: "3.5.48"
 
 allowBuilds:
@@ -51,6 +51,8 @@ minimumReleaseAgeExclude:
   - unrouting
   - unimport
   - oxc-walker@1.1.1
+  - tsdown@0.23.12
+  - vite@8.5.0-beta.0
   - vue
   - '@vue/*'
   # nitro prereleases and the unjs/h3 packages they pin are released in lockstep
@@ -158,11 +160,11 @@ catalogs:
   vite:
     magic-string: ^1.5.3
     oxc-walker: ^1.1.1
-    # needs to match vite's own `~1.5.1` pin
-    rolldown: ~1.5.1
+    # needs to match vite's own `~1.6.0` pin
+    rolldown: ~1.6.0
     rolldown-string: ^0.3.1
     # resolution is pinned via the vite override above
-    vite: ^8.4.5
+    vite: ^8.5.0-beta.0
     vite-plugin-checker: ^1.1.0
 
   # webpack/rspack pipeline
@@ -326,7 +328,7 @@ catalogs:
     sherif: 1.13.0
     simple-git-hooks: 2.14.0
     tinyexec: 1.6.0
-    tsdown: 0.23.11
+    tsdown: 0.23.12
     turbo: 2.11.17
     typescript: 6.0.3
     unocss: 66.15.0

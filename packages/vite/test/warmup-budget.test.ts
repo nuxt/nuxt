@@ -10,7 +10,7 @@ const fixtureDir = fileURLToPath(new URL('../../../test/fixtures-temp/vite-warmu
 describe('dev server warmup', () => {
   beforeAll(async () => {
     await writeFiles(fixtureDir, {
-      'app/app.vue': '<script setup lang="ts">\nimport { value } from "./after-budget"\n</script>\n<template><div>{{ value }}</div></template>',
+      'app/app.vue': '<script setup lang="ts">\nconst { value } = await import("./after-budget")\n</script>\n<template><div>{{ value }}</div></template>',
       'app/after-budget.ts': 'export const value = 1\n',
     })
   }, 30000)
