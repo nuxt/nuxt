@@ -4,7 +4,7 @@ import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
 import { toArray } from '../utils.ts'
-import { collectStaticPagePaths, getPageSource, normalizeRouteEntries, pageSourcesCache } from './utils.ts'
+import { collectStaticPagePaths, getPageSource, isParentOnlyPage, normalizeRouteEntries, pageSourcesCache } from './utils.ts'
 import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
 
 export type TrailingSlash = 'always' | 'never' | 'ignore'
@@ -29,6 +29,9 @@ interface FlatRecord {
   parent?: FlatRecord
   aliasOf?: FlatRecord
   children?: FlatRecord[]
+  isMatchable?: boolean
+  /** An index child matches the path of the record. */
+  isCovered?: boolean
 }
 
 /**
@@ -113,7 +116,7 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     const fields = aliasOf
       // an alias shares everything but its path and position in the tree with the original
       ? `{ ...${aliasOf}, path: ${path}, parent: ${parent ?? 'undefined'}, aliasOf: ${aliasOf} }`
-      : genObjectFromRawEntries([...genRecordFields(record.entry), ...queryHashFields, ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
+      : genObjectFromRawEntries([...genRecordFields(record), ...queryHashFields, ['path', path], ...parent ? [['parent', parent] as [string, string]] : []])
     code.push(`const ${id} = normalizeRouteRecord(${fields})`)
     return id
   }
@@ -149,7 +152,8 @@ function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | u
   return entries.map((entry, i) => {
     visit(entry)
     const { page, route } = entry
-    const isMatchable = route.name !== undefined || !!(route.component || route.components) || route.redirect !== undefined
+    const hasView = !!(route.component || route.components) || route.redirect !== undefined
+    const isRoute = !!page.name || (hasView && !isParentOnlyPage(page))
     const original = originals?.[i]
     let main: FlatRecord | undefined
     for (const path of [page.path, ...toArray(page.alias).filter(Boolean) as string[]]) {
@@ -158,7 +162,10 @@ function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | u
       if (entry.children) {
         record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable, visit)
       }
-      if (isMatchable) { matchable.push(record) }
+      record.isCovered = record.children?.some(child => child.path === record.path && (child.isMatchable || child.isCovered))
+      // vue-router does not match a record without a name, and an index child owns the name of its parent
+      record.isMatchable = isRoute && (!!page.name || !record.isCovered)
+      if (record.isMatchable) { matchable.push(record) }
     }
     return main!
   })
@@ -168,16 +175,21 @@ function joinPath (parentPath: string, path: string): string {
   return parentPath + (path && (parentPath.endsWith('/') ? '' : '/') + path)
 }
 
-function genRecordFields (entry: NormalizedRouteEntry): [string, string][] {
-  const { route } = entry
+function genRecordFields ({ entry, path, isMatchable }: FlatRecord): [string, string][] {
+  const { page, route } = entry
   const fields: [string, string][] = []
-  if (route.name !== undefined) { fields.push(['name', route.name]) }
+  if (page.name) {
+    fields.push(['name', route.name!])
+  } else if (isMatchable) {
+    // the resolver finds records by name
+    fields.push(['name', `${route.name ? `${route.name} ?? ` : ''}Symbol(${JSON.stringify(path)})`])
+  }
   if (route.meta !== undefined) { fields.push(['meta', route.meta]) }
   if (route.redirect !== undefined) { fields.push(['redirect', route.redirect]) }
   if (route.components) {
     fields.push(['components', route.components])
-    // named views declare `props` per view
-    if (route.props !== undefined) { fields.push(['props', route.props]) }
+    // `props` can have a value for each view, otherwise it is for the view of the page file
+    if (route.props !== undefined) { fields.push(['props', page.props && typeof page.props === 'object' ? route.props : `{ default: ${route.props} }`]) }
   } else if (route.component) {
     fields.push(['components', `{ default: ${route.component} }`])
     if (route.props !== undefined) { fields.push(['props', `{ default: ${route.props} }`]) }

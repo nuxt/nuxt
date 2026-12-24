@@ -260,6 +260,7 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
       if (!ctx.augmentedPages.has(route.file)) {
         // vue-router drops the param parsers of the file name when the page sets its own path
         getPageSource(route.file, pageSources)?.node.setCustomRouteBlock(route.file, {
+          ...(definePage?.name === false && { name: false }),
           ...(routeMeta.path !== undefined && { path: routeMeta.path }),
           ...(definePage?.params && { params: definePage.params }),
           ...(definePage?.props !== undefined && { props: definePage.props }),
@@ -271,6 +272,7 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
       }
 
       Object.assign(route, routeMeta)
+      if (definePage?.name === false) { route.name = undefined }
       ctx.augmentedPages.add(route.file)
     }
 
@@ -495,7 +497,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
     // only static import in the route table, so keeping it costs one browser request per page
     // before the router can be created.
     const metaRouteName = options?.overrideMeta && !markedDynamic.has('name')
-      ? route.name ?? `${metaImportName}?.name`
+      ? route.name
       : `${metaImportName}?.name ?? ${route.name}`
 
     // we use this to validate that a server page is rendering the correct url
@@ -505,7 +507,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
 
     // A page whose name is known at build time already carries it in its own chunk, so the
     // route table can import it without mutating it here.
-    const assignName = nuxt.options.experimental.normalizePageNames && pageNames.get(file) === undefined
+    const assignName = metaRouteName && nuxt.options.experimental.normalizePageNames && pageNames.get(file) === undefined
       ? { name: metaRouteName, syncImport: isSyncImport ? pageImportName : undefined }
       : undefined
     const component = restrictToEnvironment(normalizeComponent(page, pageImport, route.name, islandKey, assignName))
@@ -527,7 +529,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
     }
 
     const metaRoute: NormalizedRoute = {
-      name: metaRouteName,
+      ...metaRouteName && { name: metaRouteName },
       path: `${metaImportName}?.path ?? ${route.path}`,
       props: `${metaImportName}?.props ?? ${route.props ?? false}`,
       meta: `${metaImportName} || {}`,
@@ -560,12 +562,7 @@ async function createClientPage(loader) {
     }
 
     if (options?.overrideMeta) {
-      // skip and retain fallback if marked dynamic
-      // set to extracted value or fallback if none extracted
-      for (const key of ['name', 'path'] satisfies NormalizedRouteKeys) {
-        if (markedDynamic.has(key)) { continue }
-        metaRoute[key] = route[key] ?? `${metaImportName}?.${key}`
-      }
+      if (!markedDynamic.has('path')) { metaRoute.path = route.path }
 
       // set to extracted value or delete if none extracted
       for (const key of ['meta', 'alias', 'redirect', 'props'] satisfies NormalizedRouteKeys) {
@@ -601,6 +598,11 @@ const OPTIONAL_PARAM_RE = /^\/?:.*(?:\?|\(\.\*\)\*)$/
 // a required catch-all matches an empty value at the root: `/` for `/:slug(.*)`
 const ROOT_CATCH_ALL_RE = /^\/:\w+\(\.\*\)$/
 
+/** Whether a page only renders its children, like `_parent.vue` and `definePage({ name: false })`. */
+export function isParentOnlyPage (page: NuxtPage, pageSources = pageSourcesCache()): boolean {
+  return !page.name && getPageSource(page.file, pageSources)?.node.name === false
+}
+
 /** The paths of the pages without params, which can be prerendered without knowing any param. */
 export function collectStaticPagePaths (pages: NuxtPage[], currentPath = '/', paths = new Set<string>()): Set<string> {
   for (const page of pages) {
@@ -616,7 +618,7 @@ export function collectStaticPagePaths (pages: NuxtPage[], currentPath = '/', pa
     if (page.path.includes(':')) { continue }
 
     const route = joinURL(currentPath, page.path)
-    paths.add(route)
+    if (!isParentOnlyPage(page)) { paths.add(route) }
 
     if (page.children) {
       collectStaticPagePaths(page.children, route, paths)

@@ -522,7 +522,7 @@ describe('normalizeRoutes', () => {
     `)
   })
 
-  it('should import the macro module for a route whose name was stripped as a duplicate', async () => {
+  it('should not give a duplicate route the name of its file', async () => {
     const pages: NuxtPage[] = [
       { path: '/', file: filePath },
       { path: '/duplicate', file: filePath },
@@ -530,7 +530,7 @@ describe('normalizeRoutes', () => {
     await augmentFile(pages, `<script setup>definePageMeta({ name: 'from-macro', alias: ['/some-alias'] })</script>`)
 
     const { routes, imports } = generate(pages)
-    expect(imports.size).toBe(1)
+    expect(imports.size).toBe(0)
     expect(routes).toMatchInlineSnapshot(`
       "[
         {
@@ -540,7 +540,6 @@ describe('normalizeRoutes', () => {
           component: () => import("/app/pages/index.vue")
         },
         {
-          name: indexcpcWNSbn9wmmk6rj_vIV3Lfs0pLXdg5oPT5xBB9CGloMeta?.name,
           path: "/duplicate",
           alias: ["/some-alias"],
           component: () => import("/app/pages/index.vue")

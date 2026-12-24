@@ -383,6 +383,56 @@ describe('compiled routes', () => {
     expect(second.resolve('/about').name).toBe('about')
   })
 
+  it.each(['fixed', 'dynamic'] as const)('resolves every page without a name with resolver: %s', async (type) => {
+    const file = '/app/pages/about.vue'
+    const { resolver } = await load([
+      // the index child of a parent page owns its name
+      ...['a', 'b'].map((name): NuxtPage => ({ path: `/${name}`, file, children: [{ name, path: '', file }, { name: `${name}-child`, path: 'child', file }] })),
+      { path: '/x/:id', file },
+      { path: '/y', file },
+      { path: '/old', redirect: '/y' },
+      { path: '/group', children: [{ name: 'in-group', path: 'in', file }] },
+    ], { resolver: type })
+    const matched = (path: string) => resolver.resolve(path as '/').matched.length
+
+    expect(['/a', '/a/child', '/b', '/b/child', '/x/1', '/y', '/old', '/group/in'].map(matched)).toEqual([2, 2, 2, 2, 1, 1, 1, 2])
+    expect(matched('/group')).toBe(0)
+    expect(resolver.resolve('/a').name).toBe('a')
+
+    // like `router.push({ query })` on the page
+    const current = resolver.resolve('/x/1')
+    expect(resolver.resolve({ query: { page: '2' } }, current as any).fullPath).toBe('/x/1?page=2')
+  })
+
+  it('does not match a page that is only a parent', async () => {
+    const files = {
+      '/app/pages/users/_parent.vue': '<template><div /></template>',
+      '/app/pages/users/[id].vue': '<template><div /></template>',
+      '/app/pages/hidden.vue': '<script setup>definePage({ name: false })</script>',
+      '/app/pages/hidden/child.vue': '<template><div /></template>',
+    }
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.rebuild(Object.keys(files).map(path => ({ path })))
+    const pages = ctx.emit()
+    await augmentPages(pages, files)
+    const { resolver, prerenderPaths } = await load(pages)
+
+    expect(resolver.resolve('/users').matched).toEqual([])
+    expect(resolver.resolve('/users/1').matched).toHaveLength(2)
+    expect(resolver.resolve('/hidden').matched).toEqual([])
+    expect(resolver.resolve('/hidden/child').matched).toHaveLength(2)
+    expect(prerenderPaths).toEqual(['/hidden/child'])
+  })
+
+  it('passes `props` to the default view of a page with named views', async () => {
+    const file = '/app/pages/about.vue'
+    const { records } = await load([
+      { name: 'a', path: '/a', file, components: { default: file, aside: file }, props: true },
+      { name: 'b', path: '/b', file, components: { default: file, aside: file }, props: { default: true, aside: false } as any },
+    ])
+    expect(records.map(record => record.props)).toEqual([{ default: true }, { default: true, aside: false }])
+  })
+
   it('reports page paths that are only known at runtime', async () => {
     const { dynamicPageMetaCache } = await import('../src/pages/page-meta-extraction.ts')
     const { useNuxt } = await import('@nuxt/kit')
