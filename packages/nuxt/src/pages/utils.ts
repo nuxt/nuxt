@@ -47,25 +47,38 @@ export interface PagesContextOptions {
   extensions?: string[]
   caseSensitive?: boolean
   trailingSlash?: 'always' | 'never' | 'ignore'
+  /** Owner of the page sources. */
+  nuxt?: Nuxt
   /** Name `users/[id].vue` `users-id` instead of the vue-router name `/users/[id]`. */
   legacyRouteNames?: boolean
 }
 
-/**
- * The tree node of each emitted page with the full path it was emitted with,
- * so its file matcher can be used while the path is unchanged.
- */
-export const pageTreeNodes = new WeakMap<NuxtPage, TreeNode>()
-
-/** How a page was emitted from its files, to add the files again in another route tree. */
-export interface PageFiles {
+/** Where the page of a file is in the route tree. */
+export interface PageSource {
+  node: TreeNode
   /** Path of the page when it was emitted. */
   path: string
-  /** Route path of each file of the page, relative to its pages directory and without the extension. */
-  routePaths: Record<string, string>
+  /** Route path of the file, relative to its pages directory and without the extension. */
+  routePath: string
 }
 
-export const pageFiles = new WeakMap<NuxtPage, PageFiles>()
+const pageSourcesCaches = new WeakMap<object, Map<string, PageSource>>()
+const detachedPageSources = new Map<string, PageSource>()
+
+/** The source of each page file. The file is the key because modules copy and replace the page objects. */
+export function pageSourcesCache (nuxt: Nuxt | null | undefined = tryUseNuxt()): Map<string, PageSource> {
+  if (!nuxt) { return detachedPageSources }
+  let cache = pageSourcesCaches.get(nuxt)
+  if (!cache) {
+    cache = new Map()
+    pageSourcesCaches.set(nuxt, cache)
+  }
+  return cache
+}
+
+export function getPageSource (file: string | undefined, cache = pageSourcesCache()): PageSource | undefined {
+  return file ? cache.get(normalize(file)) : undefined
+}
 
 /** Scan the pages directories of every layer and resolve the full route tree. */
 export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, originalPagePaths?: WeakMap<NuxtPage, string>, report?: ScanReporter): Promise<NuxtPage[]> {
@@ -93,6 +106,7 @@ export async function resolvePagesRoutes (pattern: string | string[], nuxt = use
 /** The options of the pages context of a Nuxt app. */
 export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesContextOptions {
   return {
+    nuxt,
     roots,
     shouldUseServerComponents: !!nuxt.options.experimental.componentIslands,
     extensions: nuxt.options.extensions,
@@ -215,21 +229,14 @@ interface AugmentPagesContext {
 
 export async function augmentPages (routes: NuxtPage[], vfs: Record<string, string>, ctx: AugmentPagesContext = {}) {
   ctx.augmentedPages ??= new Set()
-  const dynamicPageMeta = dynamicPageMetaCache(ctx.nuxt ?? tryUseNuxt())
+  const nuxt = ctx.nuxt ?? tryUseNuxt()
+  const dynamicPageMeta = dynamicPageMetaCache(nuxt)
+  const pageSources = pageSourcesCache(nuxt)
   for (const route of routes) {
     if (route.file && !ctx.pagesToSkip?.has(route.file)) {
       const fileContent = vfs[route.file] ?? fs.readFileSync(ctx.fullyResolvedPaths?.has(route.file) ? route.file : await resolvePath(route.file), 'utf-8')
       const definePage = await getDefinePageInfo(fileContent, route.file)
       const routeMeta = getRouteMeta(fileContent, route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable }, definePage)
-      const routeBlock = {
-        ...(definePage?.path !== undefined && { path: definePage.path }),
-        ...(definePage?.params && { params: definePage.params }),
-        ...(definePage?.props !== undefined && { props: definePage.props }),
-      }
-      if (Object.keys(routeBlock).length) {
-        // keep the param parsers of the file when `definePage()` changes the path
-        pageTreeNodes.get(route)?.setCustomRouteBlock(route.file, routeBlock)
-      }
       const dynamic = getDynamicMetaKeys(route.file, ctx.extraExtractionKeys, { extractSerializable: ctx.extractSerializable })
       if (dynamic.size) {
         dynamicPageMeta.set(normalize(route.file), dynamic)
@@ -248,6 +255,15 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
       if (ctx.augmentedPages.has(route.file)) {
         delete routeMeta.name
         delete routeMeta.path
+      }
+
+      if (!ctx.augmentedPages.has(route.file)) {
+        // vue-router drops the param parsers of the file name when the page sets its own path
+        getPageSource(route.file, pageSources)?.node.setCustomRouteBlock(route.file, {
+          ...(routeMeta.path !== undefined && { path: routeMeta.path }),
+          ...(definePage?.params && { params: definePage.params }),
+          ...(definePage?.props !== undefined && { props: definePage.props }),
+        })
       }
 
       if (routeMeta.path !== undefined && routeMeta.path !== route.path) {

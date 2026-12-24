@@ -134,6 +134,21 @@ describe('typed pages', () => {
     expect(routeInfo(dts, '/parent/[a]/rel')).toEqual({ path: '/parent/:a/rel/:d', params: `{ 'a': string, 'd': string }` })
   })
 
+  it('types the parsed params of a page with another path', async () => {
+    const dts = await generateTypes(
+      {
+        'users/[id=int].vue': '',
+        'moved/[id=int].vue': `<script setup lang="ts">definePageMeta({ path: '/elsewhere/:id' })</script>`,
+      },
+      `{ hooks: { 'pages:resolved': (pages) => { pages.push(...pages.map(page => ({ ...page, name: '/fr' + page.name, path: '/fr' + page.path }))) } } }`,
+    )
+    for (const prefix of ['', '/fr']) {
+      expect(routeInfo(dts, `${prefix}/users/[id=int]`)).toEqual({ path: `${prefix}/users/:id`, params: `{ 'id': number }` })
+      // the page replaces the path of its file
+      expect(routeInfo(dts, `${prefix}/moved/[id=int]`)).toEqual({ path: `${prefix}/elsewhere/:id`, params: `{ 'id': string }` })
+    }
+  })
+
   it('types the params of the custom param parsers in `app/params`', async () => {
     const dts = await generateTypes({
       'tags/[tag=len].vue': '',

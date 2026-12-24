@@ -7,7 +7,7 @@ import type { NuxtPage } from 'nuxt/schema'
 import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 import { genRoutes } from '../src/pages/routes.ts'
 import { createPagesContext } from '../src/pages/context.ts'
-import { pageTreeNodes } from '../src/pages/utils.ts'
+import { augmentPages } from '../src/pages/utils.ts'
 import type { RoutesOptions } from '../src/pages/routes.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
@@ -95,8 +95,9 @@ describe('compiled routes', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], trailingSlash: 'ignore' })
     ctx.rebuild(['users/[id=int].vue', 'docs/[...slug].vue', 'blog/[[...slug]].vue', 'moved/[id=int].vue'].map(file => ({ path: `/app/pages/${file}` })))
     const pages = ctx.emit()
-    // a path changed after the scan, e.g. by `definePageMeta`, is compiled from the string
+    // the path of a module or an alias is compiled from the string, with the param parsers of the file
     pages.find(page => page.name === '/moved/[id=int]')!.path = '/elsewhere/:id'
+    pages.find(page => page.name === '/users/[id=int]')!.alias = ['/people/:id']
     const { resolver } = await load(pages)
     const resolve = (path: `/${string}`) => {
       const { name, params } = resolver.resolve(path)
@@ -109,15 +110,51 @@ describe('compiled routes', () => {
     expect(resolver.resolve('/docs').matched).toEqual([])
     expect(resolve('/blog')).toEqual({ name: '/blog/[[...slug]]', params: { slug: null } })
     expect(resolve('/blog/a/b')).toEqual({ name: '/blog/[[...slug]]', params: { slug: 'a/b' } })
-    expect(resolve('/elsewhere/twelve')).toEqual({ name: '/moved/[id=int]', params: { id: 'twelve' } })
+    for (const [path, name] of [['/elsewhere', '/moved/[id=int]'], ['/people', '/users/[id=int]']]) {
+      expect(resolve(`${path as '/'}/12`)).toEqual({ name, params: { id: 12 } })
+      expect(resolver.resolve(`${path as '/'}/twelve`).matched).toEqual([])
+    }
+  })
+
+  it('keeps the param parsers of pages that a module copies', async () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    ctx.rebuild([{ path: '/app/pages/users/[id=int].vue' }, { path: '/app/pages/search.vue' }, { path: '/app/pages/moved/[id=int].vue' }])
+    const pages = ctx.emit()
+    await augmentPages(pages, {
+      '/app/pages/users/[id=int].vue': '<template><div /></template>',
+      '/app/pages/moved/[id=int].vue': `<script setup>definePageMeta({ path: '/elsewhere/:id' })</script>`,
+      '/app/pages/search.vue': `<script setup>definePage({ params: { query: { page: 'int' } } })</script>`,
+    })
+    const localized = pages.flatMap(page => ['', '/fr'].map((prefix): NuxtPage => ({ ...page, name: prefix + page.name, path: prefix + page.path })))
+    const { resolver } = await load(localized, { trailingSlash: 'never', caseSensitive: false })
+
+    for (const prefix of ['', '/fr']) {
+      expect(resolver.resolve(`${prefix as '/'}/users/12`).params).toEqual({ id: 12 })
+      expect(resolver.resolve(`${prefix as '/'}/users/twelve`).matched).toEqual([])
+      expect(resolver.resolve(`${prefix as '/'}/search?page=2`).params).toEqual({ page: 2 })
+      // the page replaces the path of its file
+      expect(resolver.resolve(`${prefix as '/'}/elsewhere/12`).params).toEqual({ id: '12' })
+    }
+  })
+
+  it('forgets the params of a `definePage()` that was removed from the file', async () => {
+    const ctx = createPagesContext({ roots: ['/app/pages'] })
+    const file = '/app/pages/search.vue'
+    ctx.rebuild([{ path: file }])
+    await augmentPages(ctx.emit(), { [file]: `<script setup>definePage({ params: { query: { page: 'int' } } })</script>` })
+    const pages = ctx.emit()
+    await augmentPages(pages, { [file]: '<template><div /></template>' })
+
+    const { resolver } = await load(pages)
+    expect(resolver.resolve('/search?page=2').params).toEqual({})
   })
 
   it('matches query and hash params from a custom route block', async () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], trailingSlash: 'ignore' })
     ctx.rebuild([{ path: '/app/pages/search.vue' }])
     const pages = ctx.emit()
-    pageTreeNodes.get(pages[0]!)!.setCustomRouteBlock('/app/pages/search.vue', {
-      params: { query: { page: 'int' }, hash: { section: 'int' } },
+    await augmentPages(pages, {
+      '/app/pages/search.vue': `<script setup>definePage({ params: { query: { page: 'int' }, hash: { section: 'int' } } })</script>`,
     })
     const { resolver, code } = await load(pages)
 
@@ -147,7 +184,7 @@ describe('compiled routes', () => {
     const ctx = createPagesContext({ roots: ['/app/pages'], caseSensitive: true })
     ctx.rebuild([{ path: '/app/pages/users/[id=int].vue' }])
     const { resolver } = await load(ctx.emit(), { caseSensitive: false })
-    expect(resolver.resolve('/USERS/12')).toMatchObject({ name: '/users/[id=int]', params: { id: '12' } })
+    expect(resolver.resolve('/USERS/12')).toMatchObject({ name: '/users/[id=int]', params: { id: 12 } })
   })
 
   it('prerenders the root path of a root catch-all page', async () => {

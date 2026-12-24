@@ -4,7 +4,7 @@ import type { RouteTree, TreeNode } from 'vue-router/unplugin'
 
 import { linkToAlias } from '../utils.ts'
 import { reportScanProblem } from '../core/scan-problems.ts'
-import { pageFiles, pageTreeNodes } from './utils.ts'
+import { pageSourcesCache } from './utils.ts'
 import type { InputFile, PagesContext, PagesContextOptions } from './utils.ts'
 import type { NuxtPage } from 'nuxt/schema'
 
@@ -68,6 +68,7 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
   const extensions = (options.extensions ?? DEFAULT_PAGE_EXTENSIONS).toSorted((a, b) => b.length - a.length)
   const modes = (options.shouldUseServerComponents ? ['server', 'client'] : ['client']) as Array<NonNullable<NuxtPage['mode']>>
   const trackedFiles = new Set<string>()
+  const pageSources = pageSourcesCache(options.nuxt)
   /** Files of each route view by route path (e.g. `users/[id]`, `index@aside`), the winner first. */
   const candidates = new Map<string, PageCandidate[]>()
   const routePaths = new Map<string, string>()
@@ -131,8 +132,9 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
       const components = child.components
       const file = components.default ?? Object.values(components)[0]!
       const page: NuxtPage = { path: isNested ? path : `/${path}`, file, children: [] }
-      pageTreeNodes.set(page, child)
-      pageFiles.set(page, { path: page.path, routePaths: Object.fromEntries(Object.values(components).map(file => [file, routePaths.get(file)!])) })
+      for (const file of Object.values(components)) {
+        pageSources.set(file, { node: child, path: page.path, routePath: routePaths.get(file)! })
+      }
 
       const groups: string[] = []
       for (let current: TreeNode | undefined = child; current?.parent; current = current.parent) {
@@ -207,8 +209,6 @@ function clonePages (pages: NuxtPage[]): NuxtPage[] {
     const clone: NuxtPage = { ...page, children: clonePages(page.children!) }
     if (page.meta) { clone.meta = { ...page.meta, groups: [...page.meta.groups as string[]] } }
     if (page.components) { clone.components = { ...page.components } }
-    pageTreeNodes.set(clone, pageTreeNodes.get(page)!)
-    pageFiles.set(clone, pageFiles.get(page)!)
     return clone
   })
 }

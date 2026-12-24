@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'pathe'
 import type { EditableTreeNode, ParamParserRegistry } from 'vue-router/unplugin'
 
-import { pageFiles } from './utils.ts'
+import { getPageSource, pageSourcesCache } from './utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 
 interface TypedRouterContext {
@@ -13,31 +13,38 @@ interface TypedRouterContext {
 /** Generate `types/typed-router.d.ts` from the resolved pages with `vue-router/unplugin`. */
 export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
+  const pageSources = pageSourcesCache(nuxt)
 
   /**
    * Adds a page like vue-router adds a page file, relative to the file of its parent. The route
    * path of the parent file is `''` at the root and `undefined` when the parent has no file.
    */
-  function addPage (parent: EditableTreeNode, page: NuxtPage, parentRoutePath: string | undefined) {
-    const files = pageFiles.get(page)
-    const routePath = page.file ? files?.routePaths[page.file] : undefined
+  function addPage (parent: EditableTreeNode, page: NuxtPage, parentRoutePath: string | undefined, added: Set<string>) {
+    // the tree has a file once, so a copy of a page is a route with a path
+    const source = page.file && !added.has(page.file) ? getPageSource(page.file, pageSources) : undefined
+    const routePath = source?.routePath
     const relativePath = routePath !== undefined ? relativeRoutePath(parentRoutePath, routePath) : undefined
     let route: EditableTreeNode
     if (relativePath !== undefined) {
       route = parent.insertFile(relativePath, page.file!)
       // a path set by `definePageMeta` or by a module, like `definePage({ path })`
-      if (page.path !== files!.path) {
+      added.add(page.file!)
+      if (page.path !== source!.path) {
         route.path = page.path
       }
     } else {
       // a page without a file gets its path as component: with `null`, vue-router drops its name from the types
       // @ts-expect-error `page.file` is possibly undefined
       route = parent.insertRoute(page.path, page.file)
+      const params = getPageSource(page.file, pageSources)?.node.pathParams.filter(param => param.parser)
+      if (params?.length) {
+        route.addParams({ path: Object.fromEntries(params.map(param => [param.paramName, param.parser!])) })
+      }
     }
 
     for (const [viewName, file] of Object.entries(page.components || {})) {
       if (viewName === 'default') { continue }
-      const viewPath = files?.routePaths[file]
+      const viewPath = getPageSource(file, pageSources)?.routePath
       const relativeViewPath = viewPath !== undefined && relativePath !== undefined ? relativeRoutePath(parentRoutePath, viewPath) : undefined
       if (relativeViewPath !== undefined) {
         parent.insertFile(relativeViewPath, file)
@@ -65,7 +72,7 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     route.name = page.name || ''
 
     for (const child of page.children || []) {
-      addPage(route, child, relativePath !== undefined ? routePath : undefined)
+      addPage(route, child, relativePath !== undefined ? routePath : undefined, added)
     }
   }
 
@@ -83,8 +90,9 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
     // Nuxt page names never nest with dots
     const tree = createRouteTree({ pathParser: { dotNesting: false } })
     const root = new EditableTreeNode(tree.root)
+    const added = new Set<string>()
     for (const page of await resolvePages()) {
-      addPage(root, page, '')
+      addPage(root, page, '', added)
     }
     const content = generateRouteTypes(tree, {
       root: nuxt.options.rootDir,

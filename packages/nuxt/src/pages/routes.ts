@@ -4,7 +4,7 @@ import { genImport, genObjectFromRawEntries } from 'knitwork'
 import { withTrailingSlash } from 'ufo'
 import type { NuxtPage } from 'nuxt/schema'
 import { toArray } from '../utils.ts'
-import { collectStaticPagePaths, normalizeRouteEntries, pageTreeNodes } from './utils.ts'
+import { collectStaticPagePaths, getPageSource, normalizeRouteEntries, pageSourcesCache } from './utils.ts'
 import type { NormalizeRoutesOptions, NormalizedRouteEntry } from './utils.ts'
 
 export type TrailingSlash = 'always' | 'never' | 'ignore'
@@ -47,15 +47,17 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     }
   })
 
+  const pageSources = pageSourcesCache()
   const compiled = new Map<string, CompiledPathMatcher & { id: string }>()
   const compile = ({ path, entry }: FlatRecord) => {
-    // a path still derived from its file keeps the param parsers of the file name
-    const node = pageTreeNodes.get(entry.page)
+    const node = getPageSource(entry.page.file, pageSources)?.node
     const fromFile = node?.fullPath === path && !!node.options.caseSensitive === !!options.caseSensitive && (node.options.trailingSlash ?? 'never') === (options.trailingSlash ?? 'never')
-    const key = fromFile ? `\0${path}` : path
+    // the string syntax has no param parsers, so a path that is not in the file name takes them from there
+    const parsersFrom = node?.pathParams.some(param => param.parser) ? node : undefined
+    const key = fromFile ? `\0${path}` : parsersFrom ? `${path}\0${parsersFrom.fullPath}` : path
     let matcher = compiled.get(key)
     if (!matcher) {
-      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!, { paramParsers: options.paramParsers }) : compileStringPathMatcher(path, options)), id: `p${compiled.size}` }
+      matcher = { ...(fromFile ? compileTreeNodeMatcher(node!, { paramParsers: options.paramParsers }) : compileStringPathMatcher(path, { ...options, parsersFrom })), id: `p${compiled.size}` }
       compiled.set(key, matcher)
     }
     return matcher
@@ -63,7 +65,10 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
   // like the resolver vue-router generates for file-based routes; the sort is stable, so an index
   // child, emitted before its parent, matches first
   const depth = (path: string) => path.split('/').filter(Boolean).length
-  const ranked = matchable.sort((a, b) => comparePathScore(compile(a).score, compile(b).score) || depth(b.path) - depth(a.path))
+  const ranked = matchable
+    .map(record => ({ record, score: compile(record).score, depth: depth(record.path) }))
+    .sort((a, b) => comparePathScore(a.score, b.score) || b.depth - a.depth)
+    .map(({ record }) => record)
 
   const code: string[] = []
   const matcherImports = new Set<string>()
@@ -90,7 +95,7 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
     records.set(record, id)
     const path = pathId(record)
     const queryHashFields: [string, string][] = []
-    const node = pageTreeNodes.get(record.entry.page)
+    const node = getPageSource(record.entry.page.file, pageSources)?.node
     if (node) {
       const query = compileQueryMatcher(node, { paramParsers: options.paramParsers })
       if (query) {
