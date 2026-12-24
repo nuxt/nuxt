@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type EXPERIMENTAL_RouteLocationNormalized, type MatcherPatternPath, MatcherPatternPathDynamic, MatcherPatternPathStatic } from 'vue-router/experimental'
+import { type EXPERIMENTAL_RouteLocationNormalized, type MatcherPatternPath, MatcherPatternPathDynamic, MatcherPatternPathStatic, PARAM_PARSER_INT } from 'vue-router/experimental'
 
 import { isPlainAbsolutePath, mayMatchCurrentRoute } from '../src/app/components/route-match'
 
@@ -33,6 +33,13 @@ const users = new MatcherPatternPathStatic('/users')
 const user = new MatcherPatternPathDynamic(/^\/users\/([^/]+)$/i, { id: [] }, ['users', 1], false)
 
 describe('mayMatchCurrentRoute', () => {
+  it('does not match a path that a param parser of the current route rejects', () => {
+    const numericUser = new MatcherPatternPathDynamic(/^\/users\/([^/]+)$/i, { id: [PARAM_PARSER_INT] }, ['users', 1], false)
+    const routes = asRoutes([{ path: numericUser }])
+    expect(mayMatchCurrentRoute(currentRoute({ path: numericUser }), '/users/new', routes)).toBe(false)
+    expect(mayMatchCurrentRoute(currentRoute({ path: numericUser }), '/users/42', routes)).toBe(true)
+  })
+
   it('matches a path any matched record matches', () => {
     const routes = asRoutes([{ path: users }, { path: user }])
     const route = currentRoute({ path: users }, { path: user })

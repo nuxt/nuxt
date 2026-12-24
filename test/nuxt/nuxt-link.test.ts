@@ -468,6 +468,23 @@ describe('template links without a component instance', () => {
   })
 })
 
+it('removes a key of the current query with a nullish value', async () => {
+  addRoute({ name: 'remove-query-key', path: '/remove-query-key', component: defineComponent({ setup: () => () => h('div') }) })
+  await navigateTo('/remove-query-key?page=2&x=1')
+  const el = await mountSuspended(defineComponent({
+    setup: () => () => h(NuxtLink, { to: { query: { page: undefined, y: 3 } } }, () => 'link'),
+  }), { route: false })
+  onTestFinished(async () => {
+    el.unmount()
+    await navigateTo('/')
+    removeRoute('remove-query-key')
+  })
+  expect(el.get('a').attributes('href')).toBe('/remove-query-key?x=1&y=3')
+
+  await navigateTo({ query: { page: null } })
+  expect(useRouter().currentRoute.value.fullPath).toBe('/remove-query-key?x=1')
+})
+
 describe('custom slot navigate', () => {
   async function mountCustomLink (props: Record<string, unknown>) {
     addRoute({ name: 'custom-link', path: '/custom-link', component: defineComponent({ setup: () => () => h('div') }) })

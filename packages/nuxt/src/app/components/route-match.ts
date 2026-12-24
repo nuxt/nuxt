@@ -20,5 +20,12 @@ export function mayMatchCurrentRoute (currentRoute: EXPERIMENTAL_RouteLocationNo
   if (hasAliases === undefined) {
     aliasedRoutes.set(routes, hasAliases = routes.some(record => record.aliasOf))
   }
-  return hasAliases || currentRoute.matched.some(record => record.path?.match(path) != null)
+  return hasAliases || currentRoute.matched.some((record) => {
+    try {
+      return record.path?.match(path) != null
+    } catch {
+      // a param parser rejects the value
+      return false
+    }
+  })
 }

@@ -287,7 +287,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
       dependsOn: [],
       getContents: () => [
         'export { useRoute } from \'#app/composables/router\'',
-        `export { normalizeQuery, parseQuery, stringifyQuery, encodePath } from ${JSON.stringify(resolve(distDir, 'app/utils/query'))}`,
+        `export { parseQuery, stringifyQuery, encodePath } from ${JSON.stringify(resolve(distDir, 'app/utils/query'))}`,
         'export const START_LOCATION = Symbol(\'router:start-location\')',
       ].join('\n'),
     })
@@ -747,7 +747,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     getContents: () => [
       'export { START_LOCATION, useRoute } from \'vue-router\'',
       'export { _encodePath as encodePath } from \'vue-router/experimental\'',
-      `export { normalizeQuery, parseQuery, stringifyQuery } from ${JSON.stringify(resolve(runtimeDir, 'query'))}`,
+      `export { parseQuery, stringifyQuery } from ${JSON.stringify(resolve(runtimeDir, 'query'))}`,
     ].join('\n'),
   })
 
