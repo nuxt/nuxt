@@ -308,8 +308,58 @@ export async function parsePayload (payload: string): Promise<any> {
   return await parse(payload, useNuxtApp()._payloadRevivers)
 }
 
+/** The types devalue serialises itself, by the name it writes them under. */
+const builtInTypes = import.meta.dev
+  ? new Set([
+      'ArrayBuffer',
+      'BigInt',
+      'BigInt64Array',
+      'BigUint64Array',
+      'DataView',
+      'Date',
+      'Float16Array',
+      'Float32Array',
+      'Float64Array',
+      'Int16Array',
+      'Int32Array',
+      'Int8Array',
+      'Map',
+      'Object',
+      'RegExp',
+      'Set',
+      'Temporal.Duration',
+      'Temporal.Instant',
+      'Temporal.PlainDate',
+      'Temporal.PlainDateTime',
+      'Temporal.PlainMonthDay',
+      'Temporal.PlainTime',
+      'Temporal.PlainYearMonth',
+      'Temporal.ZonedDateTime',
+      'URL',
+      'URLSearchParams',
+      'Uint16Array',
+      'Uint32Array',
+      'Uint8Array',
+      'Uint8ClampedArray',
+      'null',
+    ])
+  : undefined
+
+const reportedTypes = import.meta.dev ? new Set<string>() : undefined
+
+function warnOnBuiltInType (name: string) {
+  if (builtInTypes!.has(name) && !reportedTypes!.has(name)) {
+    reportedTypes!.add(name)
+    stateDiagnostics.NUXT_E7013({ name })
+  }
+}
+
 /**
  * This is an experimental function for configuring passing rich data from server -> client.
+ *
+ * `reduce` is only called with objects and functions. It returns the data to send to the client, or a falsy value to leave `data` to other reducers.
+ *
+ * The names of built-in types, such as `Date` or `Map`, are reserved.
  * @since 3.4.0
  */
 export function definePayloadReducer (
@@ -317,12 +367,18 @@ export function definePayloadReducer (
   reduce: (data: any) => any,
 ): void {
   if (import.meta.server) {
-    useNuxtApp().ssrContext!['~payloadReducers'][name] = reduce
+    if (import.meta.dev) {
+      warnOnBuiltInType(name)
+    }
+    useNuxtApp().ssrContext!['~payloadReducers'][name] = data =>
+      (typeof data === 'object' ? data !== null : typeof data === 'function') && reduce(data)
   }
 }
 
 /**
  * This is an experimental function for configuring passing rich data from server -> client.
+ *
+ * The names of built-in types, such as `Date` or `Map`, are reserved.
  *
  * This function _must_ be called in a Nuxt plugin that is `unshift`ed to the beginning of the Nuxt plugins array.
  * @since 3.4.0
@@ -338,6 +394,9 @@ export function definePayloadReviver (
     }
   }
   if (import.meta.client) {
+    if (import.meta.dev) {
+      warnOnBuiltInType(name)
+    }
     useNuxtApp()._payloadRevivers[name] = revive
   }
 }
