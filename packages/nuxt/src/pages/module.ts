@@ -99,15 +99,6 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
 
   const isPagePattern = picomatch(options.pattern)
 
-  /*
-     * Page paths as derived from the page files, captured (keyed by the live page object) before a
-     * `definePageMeta` path override replaces them. Typed-pages DTS generation falls back to
-     * this path to nest a page whose override is detached from its file parent. Every rebuild
-     * emits fresh page objects, so stale entries are garbage-collected with the objects keying
-     * them.
-     */
-  const originalPagePaths = new WeakMap<NuxtPage, string>()
-
   const handleRouteRules = async (pages: NuxtPage[]) => {
     if (updateInlineRouteRules) {
       await updateInlineRouteRules(pages)
@@ -125,7 +116,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     return handleRouteRules(pages)
   }
 
-  const resolvePagesRoutes = () => scanPages(report => _resolvePagesRoutes(options.pattern, nuxt, pagesCtx, originalPagePaths, report))
+  const resolvePagesRoutes = () => scanPages(report => _resolvePagesRoutes(options.pattern, nuxt, pagesCtx, report))
 
   nuxt.options.alias['#vue-router'] = 'vue-router'
   nuxt.hook('prepare:types', async ({ tsConfig }) => {
@@ -416,7 +407,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         } else if (event === 'unlink') {
           if (!pagesCtx.removeFile(path)) { return }
         }
-        nuxt.apps.default!.pages = await scanPages(report => augmentAndResolve(pagesCtx.emit(report), pagesCtx.trackedFiles, nuxt, originalPagePaths, report))
+        nuxt.apps.default!.pages = await scanPages(report => augmentAndResolve(pagesCtx.emit(report), pagesCtx.trackedFiles, nuxt, report))
       } catch (err) {
         // Fallback: full rebuild on unexpected tree error
         pageDiagnostics.NUXT_B4012({ event, path, cause: err })

@@ -81,7 +81,7 @@ export function getPageSource (file: string | undefined, cache = pageSourcesCach
 }
 
 /** Scan the pages directories of every layer and resolve the full route tree. */
-export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, originalPagePaths?: WeakMap<NuxtPage, string>, report?: ScanReporter): Promise<NuxtPage[]> {
+export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, report?: ScanReporter): Promise<NuxtPage[]> {
   const pagesDirs = getLayerDirectories(nuxt).map(d => d.appPages)
   const filesPerLayer = await Promise.all(pagesDirs.map(dir => resolveFiles(dir, pattern)))
 
@@ -94,13 +94,13 @@ export async function resolvePagesRoutes (pattern: string | string[], nuxt = use
 
   if (!ctx) {
     // `vue-router` is not installed in an app without pages
-    if (!inputFiles.length) { return augmentAndResolve([], new Set(), nuxt, originalPagePaths, report) }
+    if (!inputFiles.length) { return augmentAndResolve([], new Set(), nuxt, report) }
     const { createPagesContext } = await import('./context.ts')
     ctx = createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
   }
   ctx.rebuild(inputFiles)
 
-  return augmentAndResolve(ctx.emit(report), ctx.trackedFiles, nuxt, originalPagePaths, report)
+  return augmentAndResolve(ctx.emit(report), ctx.trackedFiles, nuxt, report)
 }
 
 /** The options of the pages context of a Nuxt app. */
@@ -117,7 +117,7 @@ export function getPagesContextOptions (nuxt: Nuxt, roots: string[]): PagesConte
 }
 
 /** Augment pages with their extracted page metadata and run the `pages:extend` and `pages:resolved` hooks. */
-export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<string>, nuxt = useNuxt(), originalPagePaths?: WeakMap<NuxtPage, string>, report: ScanReporter = reportScanProblem): Promise<NuxtPage[]> {
+export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<string>, nuxt = useNuxt(), report: ScanReporter = reportScanProblem): Promise<NuxtPage[]> {
   const shouldAugment = nuxt.options.experimental.scanPageMeta
 
   if (shouldAugment === false) {
@@ -133,7 +133,6 @@ export async function augmentAndResolve (pages: NuxtPage[], trackedFiles: Set<st
     ]),
     extractSerializable: shouldExtractSerializablePageMeta(nuxt),
     fullyResolvedPaths: trackedFiles,
-    originalPagePaths,
     nuxt,
   }
   if (shouldAugment === 'after-resolve') {
@@ -222,7 +221,6 @@ interface AugmentPagesContext {
   augmentedPages?: Set<string>
   extraExtractionKeys?: Set<string>
   extractSerializable?: boolean
-  originalPagePaths?: WeakMap<NuxtPage, string>
   /** Owner of the dynamic page meta recorded during augmentation. */
   nuxt?: Nuxt | null
 }
@@ -265,10 +263,6 @@ export async function augmentPages (routes: NuxtPage[], vfs: Record<string, stri
           ...(definePage?.params && { params: definePage.params }),
           ...(definePage?.props !== undefined && { props: definePage.props }),
         })
-      }
-
-      if (routeMeta.path !== undefined && routeMeta.path !== route.path) {
-        ctx.originalPagePaths?.set(route, route.path)
       }
 
       Object.assign(route, routeMeta)

@@ -608,7 +608,7 @@ describe('pages:duplicateRouteNames', () => {
       vfs,
       callHook: (name: string, pages: NuxtPage[]) => hooks[name]?.(pages),
     } as unknown as Nuxt
-    return augmentAndResolve(ctx.emit(report), ctx.trackedFiles, nuxt, undefined, report)
+    return augmentAndResolve(ctx.emit(report), ctx.trackedFiles, nuxt, report)
   }
 
   const named = (name: string) => `<script setup lang="ts">definePageMeta({ name: '${name}' })</script>`
