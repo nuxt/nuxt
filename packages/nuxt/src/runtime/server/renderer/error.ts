@@ -86,10 +86,15 @@ export function encodeSSRError (error: SSRErrorInput): string {
 export function decodeSSRError (encoded: string | undefined): SSRError | undefined {
   if (!encoded) { return undefined }
   try {
-    return withLegacyStatus({ ...JSON.parse(encoded), [NUXT_ERROR_SIGNATURE]: true }) as SSRError
+    return withLegacyStatus({ ...JSON.parse(encoded, dropProtoKey), [NUXT_ERROR_SIGNATURE]: true }) as SSRError
   } catch {
     return undefined
   }
+}
+
+/** Serialising the payload throws on `__proto__` keys. */
+function dropProtoKey (key: string, value: unknown): unknown {
+  return key === '__proto__' ? undefined : value
 }
 
 /** An error normalised into what the response and the error page need from it. */
@@ -124,7 +129,7 @@ function jsonSafeData (data: unknown): unknown {
     return undefined
   }
   try {
-    return JSON.parse(JSON.stringify(data))
+    return JSON.parse(JSON.stringify(data), dropProtoKey)
   } catch {
     return undefined
   }

@@ -207,6 +207,12 @@ describe('ssr error encoding', () => {
 })
 
 describe('decodeSSRError', () => {
+  it('should drop `__proto__` keys, which the payload cannot serialise', () => {
+    const error = decodeSSRError('{"status":404,"data":{"__proto__":{"a":1},"nested":[{"__proto__":{"a":1},"id":1}]}}')!
+    expect(JSON.stringify(error.data)).toBe('{"nested":[{"id":1}]}')
+    expect((error.data as { a?: number }).a).toBeUndefined()
+  })
+
   it('should not touch `data` when decoding', () => {
     const encoded = JSON.stringify({ status: 500, data: { reason: 'missing' } })
 

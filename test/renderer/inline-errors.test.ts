@@ -53,6 +53,22 @@ describe('inline error rendering', () => {
     expect(html).not.toContain('super-secret')
   })
 
+  it('renders the error page for an error with a `__proto__` key in its data', async () => {
+    let rules = 0
+    const { response, html } = await render('/', {
+      getRouteRules: () => {
+        if (++rules === 1) {
+          throw options.createError({ status: 404, statusText: 'Not Found', data: JSON.parse('{"__proto__":{"a":1},"nested":[{"__proto__":{"a":1},"id":1}]}') })
+        }
+        return { ssr: true }
+      },
+    })
+
+    expect(response.status).toBe(404)
+    expect(html).toContain('<div id="error-page">')
+    expect(payloadError(html)?.data).toEqual({ nested: [{ id: 1 }] })
+  })
+
   it('hides the message of an error raised outside the app', async () => {
     let rules = 0
     const { response, html } = await render('/', {

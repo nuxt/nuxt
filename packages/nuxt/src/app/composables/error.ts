@@ -92,6 +92,9 @@ const clearErrorWith = async (options: { redirect?: string }, afterNavigation: b
 
   // a pending `clearError({ redirect })` already told listeners about the error it is clearing
   if (!afterNavigation || !cleared || cleared !== nuxtApp['~clearingError']?.error) {
+    if (!options.redirect) {
+      nuxtApp['~clearingError'] = clearing
+    }
     nuxtApp.callHook('app:error:cleared', options)?.catch(hookError => console.error('[nuxt] Error in `app:error:cleared` hook', hookError))
   }
 

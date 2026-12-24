@@ -275,6 +275,19 @@ describe('errors', () => {
       expect(calls).toEqual([{ redirect: '/?cleared' }])
     })
 
+    it('should keep an error shown by an `app:error:cleared` listener', async () => {
+      const shown: unknown[] = []
+      onTestFinished(useNuxtApp().hook('app:error:cleared', () => { shown.push(showError('replacement')) }))
+
+      showError('boom')
+      await clearError()
+      expect(shown).toHaveLength(1)
+      expect(useError().value).toBe(shown[0])
+
+      showError('later')
+      expect(useError().value).toBe(shown[0])
+    })
+
     it('should clear the error when another navigation supersedes a pending redirect', async () => {
       let release: (() => void) | undefined
       const middleware = defineNuxtRouteMiddleware((to) => {
