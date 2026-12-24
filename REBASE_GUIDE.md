@@ -56,7 +56,7 @@ Old tip: `76ffd9abf`. New tip of the rebased commits: `985845892` (plus 4 fix co
 
 ### Dependencies
 
-- `pnpm-workspace.yaml`: keep the highest `vue-router` range (now `^5.7.6`) and the `unrouting` override of the branch.
+- `pnpm-workspace.yaml`: keep the highest `vue-router` range (now `^5.7.7`) and the `unrouting` override of the branch.
 - `pnpm-lock.yaml`: do not merge it by hand. Take one side, then run `pnpm install --lockfile-only --ignore-scripts --prefer-offline`. Without `--prefer-offline` it took 4.5 minutes.
 - A lockfile can merge cleanly and still be wrong. In this rebase, the commits from "add a dynamic route resolver option" to "add legacyRouteNames option" have an old `vue-router@5.7.1` entry. The final lockfile is correct.
 

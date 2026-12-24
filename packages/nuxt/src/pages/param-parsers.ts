@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { filename } from 'pathe/utils'
 import { getLayerDirectories, resolveFiles } from '@nuxt/kit'
-import { isRawParamParserSource } from 'vue-router/unplugin'
+import { getParamParserKind } from 'vue-router/unplugin'
 import type { ParamParserRegistry } from 'vue-router/unplugin'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -22,7 +22,7 @@ export async function resolveParamParsers (nuxt: Nuxt): Promise<ParamParserRegis
       if (DECLARATION_RE.test(filePath)) { continue }
       registry.set(filename(filePath)!, {
         filePath,
-        isRaw: isRawParamParserSource(await readFile(filePath, 'utf8'), filePath),
+        kind: getParamParserKind(await readFile(filePath, 'utf8'), filePath),
       })
     }
   }
