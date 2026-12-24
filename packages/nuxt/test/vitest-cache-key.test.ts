@@ -116,7 +116,7 @@ describe('vitest cache key', () => {
     })
     const users = await cacheKey(rootDir, 'nuxt:page-component-name-plugin', 'app/pages/users.vue')
     const about = await cacheKey(rootDir, 'nuxt:page-component-name-plugin', 'app/pages/about.vue')
-    expect([users, about]).toEqual(['users', 'about'])
+    expect([users, about]).toEqual(['/users', '/about'])
 
     await write({ 'app/pages/users/index.vue': '<template><div>index</div></template>\n' })
     expect(await cacheKey(rootDir, 'nuxt:page-component-name-plugin', 'app/pages/users.vue')).not.toBe(users)
