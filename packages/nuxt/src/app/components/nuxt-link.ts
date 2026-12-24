@@ -18,7 +18,6 @@ import { camelize, escapeHtml } from '@vue/shared'
 import type { ComponentSlots } from 'vue-component-type-helpers'
 import type { RouteLocation, RouteLocationRaw, RouterLink, RouterLinkProps } from 'vue-router'
 import type { EXPERIMENTAL_RouteLocationNormalized, EXPERIMENTAL_RouteLocationResolved, RouterLinkProps as ExperimentalRouterLinkProps, useLink as ExperimentalUseLink, LinkClass, EXPERIMENTAL_Router as Router } from 'vue-router/experimental'
-import { _getLinkActiveState } from 'vue-router/experimental'
 import { joinURL } from 'ufo'
 import { prefetchRouteComponents } from '../composables/preload'
 import { onNuxtReady } from '../composables/ready'
@@ -35,7 +34,7 @@ import { componentIslands, nuxtLinkDefaults } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 
 import { hashMode } from '#build/router.options.mjs'
-import { parseQuery } from '#build/pages'
+import { getLinkActiveState, parseQuery } from '#build/pages'
 import { isPlainAbsolutePath, mayMatchCurrentRoute } from './route-match'
 import { PageRouteSymbol } from './injections'
 import type { NuxtLinkOptions } from '../types'
@@ -304,7 +303,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     } else {
       route = router.resolve(rawTo)
       href = route.href
-      state = _getLinkActiveState(route, currentRoute)
+      state = getLinkActiveState(route, currentRoute)
     }
     return new StaticLink(router, rawTo, route, currentRoute, href, state, props.replace)
   }
