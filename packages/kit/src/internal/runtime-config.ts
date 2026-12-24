@@ -826,11 +826,12 @@ function isPlainRecord (value: unknown): value is Record<string, unknown> {
 export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>, issues: RuntimeConfigIssue[] } {
   const runtimeConfig = (nuxt.options.nitro as NitroConfig).runtimeConfig as Record<string, unknown>
   const config = klona(runtimeConfig)
+  const nitroExperimental = (nuxt.options.nitro as { experimental?: { envExpansion?: boolean } } | undefined)?.experimental
   const options = {
     env: process.env,
     prefix: 'NITRO_',
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
-    envExpansion: nuxt.options.nitro.experimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
+    envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
     skip: getBuildTimeRuntimeConfigPaths(nuxt),
   }
   if (!supportsRuntimeConfigSchemas(nuxt)) {
