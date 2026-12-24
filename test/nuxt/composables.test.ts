@@ -1979,6 +1979,41 @@ describe('routing utilities: in-component route guards', () => {
       await clearError()
     }
   })
+
+  it('waits for a legacy next callback before completing navigation', async () => {
+    const router = useRouter()
+    router.addRoute({
+      name: 'guard-legacy-id',
+      path: '/guard-legacy/:id',
+      component: defineComponent({
+        setup () {
+          onBeforeRouteLeave((_to, _from, next) => {
+            setTimeout(() => next(false), 30)
+          })
+          return () => h('div', 'legacy page')
+        },
+      }),
+    })
+    router.addRoute({
+      name: 'guard-legacy-about',
+      path: '/guard-legacy-about',
+      component: defineComponent({ setup: () => () => h('div', 'about page') }),
+    })
+    const el = await mountSuspended({ setup: () => () => h(NuxtPage) })
+    try {
+      await router.push('/guard-legacy/1')
+      await flushPromises()
+      await router.push('/guard-legacy-about')
+      await flushPromises()
+      expect(router.currentRoute.value.path).toBe('/guard-legacy/1')
+    } finally {
+      el.unmount()
+      router.removeRoute('guard-legacy-id')
+      router.removeRoute('guard-legacy-about')
+      await router.push('/')
+      await clearError()
+    }
+  })
 })
 
 describe('routing utilities: `abortNavigation`', () => {
