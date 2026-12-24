@@ -16,6 +16,9 @@ if (path.startsWith('/prefetch-links')) {
     ssrContext!.payload.prefetchLinks = [{ rel: 'preload', as: 'script', href: '/next-page.js' }]
   })
 }
+if (path.startsWith('/regexp')) {
+  await useAsyncData('patterns', () => Promise.resolve([/a\/b/gi, /<\/script>/, /["'`]/u]))
+}
 if (path.startsWith('/response-header')) {
   const header = useResponseHeader('x-written')
   const before = String(header.value)

@@ -1092,20 +1092,27 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
 describe.skipIf(!once)('rich payloads', () => {
   it('correctly serializes and revivifies complex types', async () => {
     const html = await $fetch<string>('/json-payload')
+    const { page, pageErrors, consoleLogs } = await renderPage('/json-payload')
+    const text = await page.innerText('body')
+    await page.close()
     for (const test of [
       'Date: true',
       'BigInt: true',
+      'RegExp: true',
       'Error: true',
       'Shallow reactive: true',
       'Shallow ref: true',
       'Undefined ref: true',
-      'BigInt ref:',
+      'BigInt ref: true',
       'Reactive: true',
       'Ref: true',
       'Recursive objects: true',
     ]) {
       expect(html).toContain(test)
+      expect(text).toContain(test)
     }
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(log => log.type === 'error')).toEqual([])
   })
 })
 

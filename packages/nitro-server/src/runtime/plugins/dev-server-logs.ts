@@ -21,6 +21,7 @@ const devReducers: Record<string, (data: any) => any> = {
   VNode: data => isVNode(data) ? { type: data.type, props: data.props } : undefined,
   URL: data => data instanceof URL ? data.toString() : undefined,
   Symbol: data => typeof data === 'symbol' ? data.description ?? '' : undefined,
+  RegExp: data => data instanceof RegExp ? [data.source, data.flags] : undefined,
 }
 
 interface NuxtDevAsyncContext {

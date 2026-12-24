@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import { consola } from 'consola'
+import { parse } from 'devalue'
 import type { NitroApp } from 'nitropack/types'
 
 vi.mock('#internal/dev-server-logs-options', () => ({ rootDir: '/app' }))
@@ -51,6 +52,16 @@ describe('dev server logs plugin', () => {
     await nitroApp.h3App.handler({ path: '/', context: {} } as any)
     return collected
   }
+
+  it('writes a logged regular expression as its source and flags when no app was rendered', async () => {
+    const bodyAppend: string[] = []
+    await collectLogs(['setup (file:///app/app/app.vue:2:9)'], 'log', async (reporter) => {
+      reporter.log({ type: 'log', level: 2, args: [/a\/b/gi] })
+      await hooks.callHook('render:html', { bodyAppend }, { streaming: false })
+    })
+    const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!, { RegExp: data => ({ reduced: data }) })
+    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }])
+  })
 
   it('omits the vite server hmr summary logged while a request renders', async () => {
     const { logHmrUpdate } = await import('../src/runtime/vite/runner.ts')
