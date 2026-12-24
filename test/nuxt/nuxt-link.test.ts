@@ -1,8 +1,9 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import { Fragment, createElementBlock, createElementVNode, createSlots, createTextVNode, openBlock, renderList, resolveComponent, resolveDynamicComponent, shallowReactive, toDisplayString, withCtx } from 'vue'
 import type { Component } from 'vue'
 import { PatchFlags } from '@vue/shared'
@@ -464,6 +465,45 @@ describe('template links without a component instance', () => {
     await nextTick()
     expect(el.get('a').text()).toBe('second')
     el.unmount()
+  })
+})
+
+describe('custom slot navigate', () => {
+  async function mountCustomLink (props: Record<string, unknown>) {
+    addRoute({ name: 'custom-link', path: '/custom-link', component: defineComponent({ setup: () => () => h('div') }) })
+    const el = await mountSuspended(defineComponent({
+      setup: () => () => h(NuxtLink, { custom: true, ...props }, {
+        default: (link: any) => h('a', { href: link.href, onClick: link.navigate }, 'custom'),
+      }),
+    }))
+    onTestFinished(async () => {
+      el.unmount()
+      await navigateTo('/')
+      removeRoute('custom-link')
+    })
+    return el.get('a').element
+  }
+
+  it('replaces the page load of the anchor with a navigation', async () => {
+    const anchor = await mountCustomLink({ to: { path: '/custom-link', query: { a: '1' } } })
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true })
+    anchor.dispatchEvent(event)
+
+    expect(event.defaultPrevented).toBe(true)
+    await vi.waitFor(() => expect(useRouter().currentRoute.value.fullPath).toBe('/custom-link?a=1'))
+  })
+
+  it('leaves a click with a modifier key to the browser', async () => {
+    const anchor = await mountCustomLink({ to: '/custom-link' })
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true, metaKey: true })
+    // stop the test browser from following the link
+    let prevented: boolean | undefined
+    anchor.parentElement!.addEventListener('click', (e) => { prevented = e.defaultPrevented; e.preventDefault() }, { once: true })
+    anchor.dispatchEvent(event)
+    await flushPromises()
+
+    expect(prevented).toBe(false)
+    expect(useRouter().currentRoute.value.path).toBe('/')
   })
 })
 

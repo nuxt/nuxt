@@ -233,14 +233,19 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       download,
       //
       href,
-      async navigate (_e?: MouseEvent) {
+      async navigate (e?: MouseEvent) {
         if (href.value === null) {
           if (import.meta.dev) {
             navigationDiagnostics.NUXT_E2011({ componentName })
           }
           return
         }
-        await navigateTo(href.value, { replace: unref(props.replace), external: isExternal.value || hasTarget.value })
+        const external = isExternal.value || hasTarget.value
+        if (e && !external) {
+          if (!guardEvent(e, e.currentTarget as Element)) { return }
+          e.preventDefault()
+        }
+        await navigateTo(external ? href.value : to.value, { replace: unref(props.replace), external })
       },
     }
   }
@@ -250,10 +255,14 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
 
     const builtinRouterLink = resolveComponent('RouterLink') as string | typeof RouterLink
     const useBuiltinLink = builtinRouterLink && typeof builtinRouterLink !== 'string' ? builtinRouterLink.useLink : undefined
-    const link = target.isExternal.value ? undefined : useBuiltinLink?.({ ...props, to: target.to, viewTransition: unref(props.viewTransition) })
+    const link = target.isExternal.value ? undefined : useBuiltinLink?.({ to: target.to })
 
     return {
       ...target,
+      // the link resolves its path, so that the server and the client render the same encoded `href`
+      href: link
+        ? computed(() => target.isExternal.value || target.download.value || isHashLinkWithoutHashMode(target.to.value) ? target.href.value : sanitizeAnchorHref(link.href.value))
+        : target.href,
       isActive: link?.isActive ?? computed(() => target.to.value === router.currentRoute.value.path),
       isExactActive: link?.isExactActive ?? computed(() => target.to.value === router.currentRoute.value.path),
       route: link?.route ?? computed(() => router.resolve(target.to.value)),
@@ -400,7 +409,6 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
     const link = resolveStaticLink(props, router, rawTo)
     const vnodes = slots.default?.({
       ...link,
-      href: typeof rawTo === 'string' && isRootedPath(rawTo) ? rawTo : link.href,
       route: link.route,
       rel: firstNonUndefined<string | null>(props.noRel ? '' : props.rel, options.externalRelAttribute, '') || null,
       target: props.target || null,
@@ -616,10 +624,9 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
           (isAbsoluteUrl.value || hasTarget.value) ? 'noopener noreferrer' : '',
         ) || null
 
-        const getCustomSlotProps = (routerLinkSlotProps?: RouterLinkSlotProps): NuxtLinkSlotProps<true> => ({
+        const getCustomSlotProps = (): NuxtLinkSlotProps<true> => ({
           navigate,
           get route () {
-            if (routerLinkSlotProps?.route) { return routerLinkSlotProps.route }
             if (!href.value) { return undefined }
             if (!isExternal.value && !hasTarget.value && nuxtLink.route.value) {
               return nuxtLink.route.value as RouteLocation & { href: string }
@@ -642,10 +649,9 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
           rel,
           target,
           isExternal: isExternal.value || hasTarget.value,
-          isActive: isExternal.value || hasTarget.value ? false : (routerLinkSlotProps?.isActive ?? nuxtLink.isActive.value),
-          isExactActive: isExternal.value || hasTarget.value ? false : (routerLinkSlotProps?.isExactActive ?? nuxtLink.isExactActive.value),
-          ...routerLinkSlotProps,
-          href: typeof routerLinkSlotProps?.href === 'string' ? sanitizeAnchorHref(routerLinkSlotProps.href) : href.value,
+          isActive: isExternal.value || hasTarget.value ? false : nuxtLink.isActive.value,
+          isExactActive: isExternal.value || hasTarget.value ? false : nuxtLink.isExactActive.value,
+          href: nuxtLink.href.value,
           prefetch,
           prefetched: prefetched.value,
           shouldPrefetch,
@@ -892,7 +898,7 @@ class StaticLink {
     this.state = state
     this.isActive = state > 0
     this.isExactActive = state > 1
-    this.navigate = async () => { await navigateTo(href, { replace }) }
+    this.navigate = async () => { await navigateTo(to, { replace }) }
     this.#router = router
     this.#to = to
     this.#route = route

@@ -366,6 +366,18 @@ describe('nuxt-link ssr', () => {
   })
 
   describe('custom', () => {
+    it('includes the base in the `href` of a custom link', async () => {
+      for (const server of [true, false]) {
+        const html = await renderLink({
+          name: '',
+          props: { to: '/named/1', custom: true },
+          slot: link => h('a', { href: link.href }),
+          routerOptions: { history: createMemoryHistory('/base/') },
+        }, server)
+        expect(html).toContain('href="/base/named/1"')
+      }
+    })
+
     for (const { props, slot, ...testCase } of customCases) {
       it(testCase.name, async () => {
         const customCase = { ...testCase, props: { ...props, custom: true }, slot: slot ?? serializeSlotProps }
