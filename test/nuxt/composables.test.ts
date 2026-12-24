@@ -24,7 +24,7 @@ import { callOnce } from '#app/composables/once'
 import { useLoadingIndicator } from '#app/composables/loading-indicator'
 import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
-import { encodeRoutePath, encodeURL, resolveRouteObject, useRouter } from '#app/composables/router'
+import { encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
@@ -1923,6 +1923,61 @@ describe('routing utilities: `useRoute`', () => {
     el.unmount()
     router.removeRoute('shared-a')
     router.removeRoute('shared-b')
+  })
+})
+
+describe('routing utilities: in-component route guards', () => {
+  it('only runs onBeforeRouteLeave and onBeforeRouteUpdate for the component route (#37715)', async () => {
+    const router = useRouter()
+    const calls: string[] = []
+    const guards = () => {
+      onBeforeRouteLeave(() => { calls.push('leave') })
+      onBeforeRouteUpdate(() => { calls.push('update') })
+    }
+    router.addRoute({
+      name: 'guard-users-id',
+      path: '/guard-users/:id',
+      component: defineComponent({
+        setup () {
+          guards()
+          return () => h('div', 'user page')
+        },
+      }),
+    })
+    router.addRoute({
+      name: 'guard-about',
+      path: '/guard-about',
+      component: defineComponent({ setup: () => () => h('div', 'about page') }),
+    })
+    const el = await mountSuspended({ setup: () => () => h(NuxtPage) })
+    try {
+      await router.push('/guard-users/1?tab=overview')
+      await flushPromises()
+      calls.length = 0
+
+      // query-only navigation reuses the page: update, not leave
+      await router.push('/guard-users/1?tab=details')
+      await flushPromises()
+      expect(calls).toEqual(['update'])
+
+      // param change reuses the page: update, not leave
+      calls.length = 0
+      await router.push('/guard-users/2?tab=details')
+      await flushPromises()
+      expect(calls).toEqual(['update'])
+
+      // leaving the page: leave, not update
+      calls.length = 0
+      await router.push('/guard-about')
+      await flushPromises()
+      expect(calls).toEqual(['leave'])
+    } finally {
+      el.unmount()
+      router.removeRoute('guard-users-id')
+      router.removeRoute('guard-about')
+      await router.push('/')
+      await clearError()
+    }
   })
 })
 

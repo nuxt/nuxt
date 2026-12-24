@@ -1,6 +1,7 @@
 import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
-import type { ComponentInternalInstance, EffectScope } from 'vue'
-import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
+import type { ComponentInternalInstance, ComputedRef, EffectScope } from 'vue'
+import { matchedRouteKey } from 'vue-router'
+import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, RouteRecordNormalized, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
@@ -77,18 +78,70 @@ export const useRoute: typeof _useRoute = (() => {
   return nuxtApp._route
 }) as unknown as typeof _useRoute
 
+/**
+ * The matched route record rendered by the component that is registering a guard.
+ * Returns `undefined` outside a component setup, where the guard keeps its global behaviour.
+ */
+function useMatchedRouteRecord (): ComputedRef<RouteRecordNormalized | undefined> | undefined {
+  return hasInjectionContext() ? inject<ComputedRef<RouteRecordNormalized | undefined> | undefined>(matchedRouteKey, undefined) : undefined
+}
+
+function isSameRouteRecord (a: RouteRecordNormalized, b: RouteRecordNormalized): boolean {
+  return (a.aliasOf || a) === (b.aliasOf || b)
+}
+
+function matchesRecord (route: RouteLocationNormalized, record: RouteRecordNormalized): boolean {
+  return route.matched.some(matched => isSameRouteRecord(matched, record))
+}
+
+/**
+ * Runs an in-component guard from a global `beforeEach` hook.
+ * The hook takes two arguments so Vue Router treats its return value as the guard result.
+ * A guard that uses the legacy `next` callback is supported by turning the `next` argument into that return value.
+ */
+function runRouteGuard (guard: NavigationGuard, to: RouteLocationNormalized, from: RouteLocationNormalized) {
+  if (guard.length < 3) {
+    return guard(to, from, (() => {}) as never)
+  }
+  return new Promise<ReturnType<NavigationGuard>>((resolve, reject) => {
+    let called = false
+    const next = ((arg?: unknown) => {
+      called = true
+      if (arg instanceof Error) {
+        reject(arg)
+      } else {
+        resolve(arg === undefined ? undefined : arg as ReturnType<NavigationGuard>)
+      }
+    }) as Parameters<NavigationGuard>[2]
+    Promise.resolve(guard(to, from, next)).then(
+      (value) => { if (!called) { resolve(value) } },
+      reject,
+    )
+  })
+}
+
 /** @since 3.0.0 */
 export const onBeforeRouteLeave = (guard: NavigationGuard): void => {
-  const unsubscribe = useRouter().beforeEach((to, from, next) => {
+  const matched = useMatchedRouteRecord()
+  const unsubscribe = useRouter().beforeEach((to, from) => {
     if (to === from) { return }
-    return guard(to, from, next)
+    // Only run when the route record of this component is left, not on navigations that reuse it.
+    const record = matched?.value
+    if (record && (!matchesRecord(from, record) || matchesRecord(to, record))) { return }
+    return runRouteGuard(guard, to, from)
   })
   onScopeDispose(unsubscribe)
 }
 
 /** @since 3.0.0 */
 export const onBeforeRouteUpdate = (guard: NavigationGuard): void => {
-  const unsubscribe = useRouter().beforeEach(guard)
+  const matched = useMatchedRouteRecord()
+  const unsubscribe = useRouter().beforeEach((to, from) => {
+    // Only run when the route record of this component stays matched, i.e. the component is reused.
+    const record = matched?.value
+    if (record && (!matchesRecord(from, record) || !matchesRecord(to, record))) { return }
+    return runRouteGuard(guard, to, from)
+  })
   onScopeDispose(unsubscribe)
 }
 
