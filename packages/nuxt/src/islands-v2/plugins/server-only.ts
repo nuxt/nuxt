@@ -177,6 +177,7 @@ export function islandsV2ServerOnlyPlugin (options: {
         devServer = server
       },
       watchChange () {
+        canonical = undefined
         realPaths.clear()
         canonicalCache.clear()
       },

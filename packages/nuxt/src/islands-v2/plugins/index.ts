@@ -214,6 +214,7 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
       name: 'nuxt:islands-v2-server-only',
       enforce: 'pre',
       watchChange () {
+        cachedCanonical = undefined
         realPaths.clear()
         canonicalCache.clear()
       },

@@ -318,6 +318,11 @@ describe('islandsV2ServerOnlyPlugin', () => {
       await expect(load(fileB)).resolves.toBeUndefined()
       expect(spy.mock.calls.length - callsAfterWatch).toBeGreaterThan(1)
       await expect(load(join(sub, 'SECRET.server.vue'))).rejects.toThrow(REFUSED)
+
+      const renamedSecret = join(sub, 'secret.server.vue')
+      renameSync(fileA, renamedSecret)
+      watchChange()
+      await expect(load(renamedSecret)).rejects.toThrow(REFUSED)
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
