@@ -33,6 +33,8 @@ declare const __VUE_OPTIONS_API__: boolean
 
 const ROUTE_TABLE_METHODS = ['addRoute', 'removeRoute', 'clearRoutes'] as const
 
+const URL_SUFFIX_RE = /[?#].*$/
+
 // matches a trailing slash on the path only, leaving query and hash significant
 const PATH_TRAILING_SLASH_RE = /\/(?=$|[?#])/
 
@@ -96,6 +98,20 @@ export default defineNuxtPlugin({
       return customScrollBehavior(to, START_LOCATION, startPosition || savedPosition)
     })
 
+    const resolver = createResolver()
+
+    // A static host can add or remove the trailing slash of the path that this document was rendered for.
+    if (import.meta.client && !hashMode) {
+      const path = history.location.replace(URL_SUFFIX_RE, '')
+      const renderedPath = nuxtApp.payload.path?.replace(URL_SUFFIX_RE, '') ?? (path.endsWith('/') ? path.slice(0, -1) : path + '/')
+      if (renderedPath && renderedPath !== path && isSamePath(renderedPath, path)) {
+        const record = resolver.resolve(renderedPath as `/${string}`).matched.at(-1)
+        if (record && record !== resolver.resolve(path as `/${string}`).matched.at(-1)) {
+          history.replace(renderedPath + history.location.slice(path.length))
+        }
+      }
+    }
+
     const { linkActiveClass, linkExactActiveClass } = routerOptions
     const router = experimental_createRouter({
       // `linkClass` replaces the classic class options in the experimental router
@@ -106,7 +122,7 @@ export default defineNuxtPlugin({
       // eslint-disable-next-line @typescript-eslint/no-deprecated
       scrollBehavior,
       history,
-      resolver: createResolver(),
+      resolver,
     })
 
     // the experimental router leaves the registration of its components to the app. `<NuxtLink>` renders `RouterLink`.

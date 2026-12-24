@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { $fetch, fetch } from '@nuxt/test-utils/e2e'
+import { $fetch, createPage, fetch, url } from '@nuxt/test-utils/e2e'
 
-import { runsOncePerEnvInMatrix } from './matrix'
+import { isDev, runsOncePerEnvInMatrix } from './matrix'
 import { renderPage, setupFixture } from './utils'
 
 const shouldRun = runsOncePerEnvInMatrix
@@ -80,6 +80,21 @@ describe.skipIf(!shouldRun)('router', () => {
     for (let i = 0; i < 3; i++) {
       expect(await $fetch<string>('/guards')).toContain('shared-record-guards:0')
     }
+  })
+
+  it.skipIf(isDev)('hydrates a prerendered page that the host serves with a trailing slash', async () => {
+    const page = await createPage()
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => message.type() === 'error' && errors.push(message.text()))
+    await page.goto(url('/parent/?a=1#hash'))
+    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
+
+    expect(await page.textContent('body')).toContain('parent-index')
+    const { pathname, search, hash } = new URL(page.url())
+    expect(pathname + search + hash).toBe('/parent?a=1#hash')
+    expect(errors).toEqual([])
+    await page.close()
   })
 
   it('navigates on the client', async () => {
