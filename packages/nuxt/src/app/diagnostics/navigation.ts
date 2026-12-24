@@ -25,7 +25,7 @@ export const navigationDiagnostics = !import.meta.dev
         },
         NUXT_E2004: {
           why: (p: { entry: string }) => `Unknown route middleware: '${p.entry}'.`,
-          fix: (p: { entry: string, validMiddleware?: string[] }) => `Create a \`middleware/${p.entry}.ts\` file, or check the middleware name for typos.${p.validMiddleware?.length ? ` Valid middleware: ${p.validMiddleware.map(mw => `'${mw}'`).join(', ')}.` : ''}`,
+          fix: (p: { entry: string, validMiddleware?: string[] }) => `Create a named middleware file in your middleware directory (by default \`app/middleware/${p.entry}.ts\`), or check the middleware name for typos.${p.validMiddleware?.length ? ` Valid middleware: ${p.validMiddleware.map(mw => `'${mw}'`).join(', ')}.` : ''}`,
         },
         NUXT_E2005: {
           why: (p: { middleware?: string, trace: string }) => `\`useRoute\` was called within middleware${p.middleware ? ` (\`${p.middleware}\`)` : ''}. This may lead to misleading results.\n${p.trace}`,
