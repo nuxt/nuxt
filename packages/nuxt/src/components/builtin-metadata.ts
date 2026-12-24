@@ -2,6 +2,7 @@ import type { ComponentMeta } from 'nuxt/schema'
 
 export type BuiltinComponentName =
   | 'ClientOnly'
+  | 'ServerOnly'
   | 'DevOnly'
   | 'NuxtPage'
   | 'NuxtLayout'
@@ -27,6 +28,7 @@ function defineBuiltinMeta (slug: string, description: string): BuiltinComponent
 
 export const BUILTIN_COMPONENT_META = {
   ClientOnly: defineBuiltinMeta('client-only', 'Renders its default slot only on the client, with an optional server fallback.'),
+  ServerOnly: defineBuiltinMeta('server-only', 'Renders its slot on the server and preserves that HTML during hydration. When rendered after hydration, the slot runs on the client.'),
   DevOnly: defineBuiltinMeta('dev-only', 'Renders its content only during development.'),
   NuxtPage: defineBuiltinMeta('nuxt-page', 'Renders the current page from the `pages/` directory.'),
   NuxtLayout: defineBuiltinMeta('nuxt-layout', 'Renders the selected layout around pages or error content.'),
