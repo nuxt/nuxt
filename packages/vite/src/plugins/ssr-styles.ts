@@ -790,11 +790,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                 const idClientCSSMap = clientCSSMap[id] ||= new Set()
                 if (!options.globalCSS.length) { return }
 
-                const s = rolldownString(code, id, meta)
+                const keptImports: string[] = []
                 for (const file of options.globalCSS) {
                   const resolved = await this.resolve(file) ?? await this.resolve(file, id)
                   if (resolved && typeof options.shouldInline === 'function' && !options.shouldInline(resolved.id)) {
-                    s.prepend(`${genImport(file)}\n`)
+                    keptImports.push(`${genImport(file)}\n`)
                     continue
                   }
                   const fileInline = withInlineQuery(file)
@@ -804,11 +804,14 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                       warnCache.add(file)
                       this.warn(`[nuxt] Cannot extract styles for \`${file}\`. Its styles will not be inlined when server-rendering.`)
                     }
-                    s.prepend(`${genImport(file)}\n`)
+                    keptImports.push(`${genImport(file)}\n`)
                     continue
                   }
                   idClientCSSMap.add(resolved.id)
                 }
+                if (!keptImports.length) { return }
+                const s = rolldownString(code, id, meta)
+                s.prepend(keptImports.join(''))
                 return generateTransform(s, id)
               }
               return

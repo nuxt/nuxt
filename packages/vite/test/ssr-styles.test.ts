@@ -278,14 +278,15 @@ describe('ssr styles', () => {
 
   it('keeps global CSS rejected by an inlineStyles predicate in the client stylesheet when ssr is false', async () => {
     await writeApp({
-      'app/assets/keep-linked.css': '.keep-linked{color:#123457}',
+      'app/assets/keep-linked-1.css': '.keep-linked-1{color:#123457}',
+      'app/assets/keep-linked-2.css': '.keep-linked-2{color:#123458}',
       'app/assets/inline-me.css': '.inline-me{color:#abcdef}',
     })
 
     await build({
       ssr: false,
-      css: ['~/assets/keep-linked.css', '~/assets/inline-me.css'],
-      features: { inlineStyles: id => !!id && !id.includes('keep-linked.css') },
+      css: ['~/assets/keep-linked-1.css', '~/assets/inline-me.css', '~/assets/keep-linked-2.css'],
+      features: { inlineStyles: id => !!id && !id.includes('keep-linked') },
     })
 
     const html = await render()
@@ -296,7 +297,9 @@ describe('ssr styles', () => {
     const href = html.match(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/)?.[1]
     expect(href).toBeDefined()
     const linked = await readFile(join(testDir, '.output/public', href!.replace(/^\//, '')), 'utf-8')
-    expect(linked).toContain('.keep-linked{color:#123457}')
+    expect(linked).toContain('.keep-linked-1{color:#123457}')
+    expect(linked).toContain('.keep-linked-2{color:#123458}')
+    expect(linked.indexOf('.keep-linked-1')).toBeLessThan(linked.indexOf('.keep-linked-2'))
     expect(linked).not.toContain('.inline-me')
   }, 240 * 1000)
 
