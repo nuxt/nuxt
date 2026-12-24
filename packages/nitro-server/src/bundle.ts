@@ -140,9 +140,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nuxt4Host && (nuxt.options.experimental as { inlineErrorRendering?: boolean }).inlineErrorRendering === false) {
     nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/arrival-request'))
   }
-  if (viteEnvironment) {
-    nuxt.options.nitro.plugins.push(resolve(distDir, 'runtime/plugins/routed-event'))
-  }
 
   for (const asset of [...nuxt.options.nitro.publicAssets || [], ...nuxt.options.nitro.serverAssets || []]) {
     if (asset?.dir) {
@@ -355,7 +352,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     // TODO: support for bundle analyser: https://github.com/nitrojs/nitro/pull/3628
     scanDirs: layerDirs.map(dirs => dirs.server),
     renderer: {
-      handler: resolve(distDir, 'runtime/handlers/renderer'),
+      handler: resolve(distDir, viteEnvironment ? 'runtime/handlers/ssr-renderer' : 'runtime/handlers/renderer'),
     },
     baseURL: nitroBaseURL,
     virtual: {
@@ -766,10 +763,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   if (nitroConfig.static && nuxt.options.dev) {
     nitroConfig.routeRules ||= {}
     nitroConfig.routeRules['/**'] = defu(nitroConfig.routeRules['/**'], { prerender: true })
-  }
-
-  if (viteEnvironment) {
-    nitroConfig.renderer = undefined
   }
 
   // after the hook, which receives `nuxt.options.runtimeConfig` itself
