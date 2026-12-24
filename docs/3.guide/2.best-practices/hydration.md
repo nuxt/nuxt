@@ -8,18 +8,18 @@ When developing, you may face hydration issues. Don't ignore those warnings.
 
 ## Why Is It Important to Fix Them?
 
-Hydration mismatches are not just warnings - they are indicators of serious problems that can break your application:
+Hydration mismatches can break your application:
 
 ### Performance Impact
 
-- **Increased time to interactive**: Hydration errors force Vue to re-render the entire component tree, which will increase the time for your Nuxt app to become interactive
-- **Poor user experience**: Users may see content flashing or unexpected layout shifts
+- **Increased time to interactive**: Hydration errors force Vue to re-render the entire component tree.
+- **Poor user experience**: Users may see content flashing or unexpected layout shifts.
 
 ### Functionality Issues
 
-- **Broken interactivity**: Event listeners may not attach properly, leaving buttons and forms non-functional
-- **State inconsistencies**: Application state can become out of sync between what the user sees and what the application thinks is rendered
-- **SEO problems**: Search engines may index different content than what users actually see
+- **Broken interactivity**: Event listeners may not attach properly, leaving buttons and forms non-functional.
+- **State inconsistencies**: The application state can drift from what the user sees on screen.
+- **SEO problems**: Search engines may index different content than what users see.
 
 ## How to Detect Them
 
@@ -107,7 +107,7 @@ const state = useState('random', () => Math.random())
 
 ### Third-party Libraries with Side Effects
 
-**Problem**: Libraries that modify the DOM or have browser dependencies (this happens a LOT with tag managers).
+**Problem**: Libraries that modify the DOM or have browser dependencies. Tag managers often cause this.
 
 ```html
 <script setup>
@@ -118,7 +118,7 @@ if (import.meta.client) {
 </script>
 ```
 
-**Solution**: Initialise libraries after hydration has completed:
+**Solution**: Initialize libraries after hydration completes:
 
 ```html
 <script setup>
@@ -198,10 +198,12 @@ To keep a phone number tappable, wrap it in an `<a href="tel:...">` element so t
 
 ## In Summary
 
-1. **Use SSR-friendly composables**: [`useFetch`](/docs/api/composables/use-fetch), [`useAsyncData`](/docs/api/composables/use-async-data), [`useState`](/docs/api/composables/use-state)
-2. **Wrap client-only code**: Use [`ClientOnly`](/docs/api/components/client-only) component for browser-specific content
-3. **Consistent data sources**: Ensure server and client uses the same data
-4. **Avoid side effects in setup**: Move browser-dependent code to `onMounted`
+1. **Use SSR-friendly composables**: [`useFetch`](/docs/api/composables/use-fetch), [`useAsyncData`](/docs/api/composables/use-async-data), [`useState`](/docs/api/composables/use-state).
+2. **Wrap client-only code**: Use the [`ClientOnly`](/docs/api/components/client-only) component for browser-specific content.
+3. **Keep data consistent**: The server and client must use the same data.
+4. **Avoid side effects in setup**: Move browser-dependent code to `onMounted`.
+
+For advanced cases, use [`onPrehydrate`](/docs/api/composables/on-prehydrate) to run a callback in the browser immediately before hydration, or [`useHydration`](/docs/api/composables/use-hydration) to pass state from the server to the client during hydration.
 
 ::tip
 You can read the [Vue documentation on SSR hydration mismatch](https://vuejs.org/guide/scaling-up/ssr#hydration-mismatch) for a better understanding of hydration.
