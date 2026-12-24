@@ -78,11 +78,7 @@ describe('route rule matching engines', () => {
   it('resolve the rules of the specification on the server, at build time and on the client', async () => {
     const server = await import('../src/runtime/utils/route-rules.ts')
     const paths = fc.array(pathArbitrary.chain(path => fc.tuple(fc.constant(path), equivalentPathSpellingArbitrary(path), equivalentPathSpellingArbitrary(path, { query: true }))), { minLength: 1, maxLength: 5 })
-    const ruleExamples: typeof routeRulesExamples = [
-      ...routeRulesExamples,
-      [{ '/:q/*': { ssr: false, isr: true }, '/:p/:p': { ssr: true }, '/:q/A/_payload.json': {}, '/*': {}, '/:p/:q': { ssr: false, isr: true } }, ['/a/a']],
-    ]
-    const examples = ruleExamples.map(([routeRules, paths]) => [routeRules, paths.map(path => [path, path, path] as [string, string, string])] as [typeof routeRules, Array<[string, string, string]>])
+    const examples = routeRulesExamples.map(([routeRules, paths]) => [routeRules, paths.map(path => [path, path, path] as [string, string, string])] as [typeof routeRules, Array<[string, string, string]>])
     await fc.assert(fc.asyncProperty(routeRulesArbitrary, paths, async (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
       unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
@@ -107,11 +103,6 @@ describe('route rule matching engines', () => {
   it('resolve the rules of the specification for every reading of a path with separated segments', async () => {
     const server = await import('../src/runtime/utils/route-rules.ts')
     const options = { emptyParam: true }
-    const examples: Array<[Record<string, Record<string, any>>, string[]]> = [
-      ...separatedRouteRulesExamples,
-      [{ '/:q/:q/a/**': {}, '/*/:p/A/**': { appLayout: '/*/:p/A/**' }, '/:q/*/a/**': { appLayout: '/:q/*/a/**' } }, ['/a//a', '/a%2fa']],
-      [{ '/:q/:p/a/**': {}, '/:p/:q/A/**': { appLayout: '/:p/:q/A/**' }, '/:q/:q/a/**': { appLayout: '/:q/:q/a/**' } }, ['/a%2fa/a']],
-    ]
     await fc.assert(fc.asyncProperty(routeRulesArbitrary, fc.array(separatedPathArbitrary, { minLength: 1, maxLength: 5 }), async (routeRules, paths) => {
       const runtimeRouteRules = { ...routeRules }
       unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
@@ -132,7 +123,69 @@ describe('route rule matching engines', () => {
         }
         expect(server.matchRouteRules(path), `server ${path}`).toEqual(expectedServer)
       }
-    }), { numRuns: 300, examples })
+    }), { numRuns: 300, examples: separatedRouteRulesExamples })
+  })
+
+  it.each<[name: string, routeRules: Record<string, Record<string, any>>, paths: string[], expected: Record<string, any>]>([
+    [
+      'keys with the same rules around another key',
+      { '/*/**': {}, '/:p/*/**': { ssr: false, isr: false }, '/*/*/**': { ssr: true }, '/:q/*/**': { ssr: false, isr: false } },
+      ['/a/a'],
+      { ssr: false, isr: false },
+    ],
+    [
+      'a key that repeats a param name',
+      { '/:q/*': { ssr: false, isr: true }, '/:p/:p': { ssr: true }, '/:q/A/_payload.json': {}, '/*': {}, '/:p/:q': { ssr: false, isr: true } },
+      ['/a/a'],
+      { ssr: false, isr: true },
+    ],
+    [
+      'keys that differ in letter case and param names',
+      { '/:q/:p/a/**': {}, '/:p/:q/A/**': { appLayout: '/:p/:q/A/**' }, '/:q/:q/a/**': { appLayout: '/:q/:q/a/**' } },
+      ['/a%2fa/a'],
+      { appLayout: '/:q/:q/a/**' },
+    ],
+    [
+      'keys that differ in letter case and unnamed segments',
+      { '/:q/:q/a/**': {}, '/*/:p/A/**': { appLayout: '/*/:p/A/**' }, '/:q/*/a/**': { appLayout: '/:q/*/a/**' } },
+      ['/a//a'],
+      { appLayout: '/:q/*/a/**' },
+    ],
+    [
+      'keys around a less specific key',
+      { '/A/:p': {}, '/a/:q': { appLayout: 'q' }, '/:p/b': {}, '/A/:r': { appLayout: 'r' } },
+      ['/a/b'],
+      { appLayout: 'r' },
+    ],
+    [
+      'keys around a key with overlapping constraints',
+      { '/:z(\\d+)/:q': {}, '/:p/:y([a-z0-9]+)': { appMiddleware: { auth: false } }, '/:x(\\d+)/:q': { appMiddleware: { auth: true } }, '/:z(\\d+)/:r': {} },
+      ['/1/a'],
+      { appMiddleware: { auth: true } },
+    ],
+    [
+      'keys with array values',
+      { '/A/:p': { cache: { varies: ['a'] } }, '/a/:q': { cache: { varies: ['b'] } }, '/A/:r': { cache: { varies: ['c'] }, headers: { 'set-cookie': ['s=1'] } } },
+      ['/a/b'],
+      { cache: { varies: ['c', 'b', 'a'] }, headers: { 'set-cookie': ['s=1'] } },
+    ],
+    [
+      'keys that differ only in param names around a disabled rule',
+      { '/:p': { cache: { varies: ['a'] } }, '/:q': { cache: false }, '/:r': { cache: { varies: ['b'] } } },
+      ['/a'],
+      { cache: { varies: ['b', 'a'] } },
+    ],
+  ])('apply each equally specific rule once, in the order of the keys, for %s', async (_, routeRules, paths, expected) => {
+    const server = await import('../src/runtime/utils/route-rules.ts')
+    const runtimeRouteRules = { ...routeRules }
+    unifyDynamicRouteRuleSegments(runtimeRouteRules, true)
+    Object.assign(state, { fold: true, routeRules, runtimeRouteRules })
+    const client = await compileClientRouteRules(routeRules)
+    for (const path of paths) {
+      expect.soft(server.matchRouteRules(path), `server ${path}`).toEqual(expected)
+      expect.soft(buildRouteRules(routeRules, path), `build ${path}`).toEqual(expected)
+      expect.soft(pickClientKeys(client(path)), `client ${path}`).toEqual(pickClientKeys(expected))
+    }
   })
 
   it('keep every named app middleware that the rules of any one reading of a path enable, at build time and on the client', async () => {

@@ -85,6 +85,18 @@ describe('unifyDynamicRouteRuleSegments', () => {
     })
   })
 
+  it('leaves the rules of keys the server does not match out of those of other spellings', () => {
+    const routeRules: Record<string, Record<string, any>> = {
+      '/A/:slug/x': { ssr: false },
+      '/a/:id/x': { isr: true },
+      '/A/:name/x': { ssr: true },
+    }
+    const keys = unifyDynamicRouteRuleSegments(routeRules, true, new Set(['/A/:name/x']))
+    expect(keys.get('/A/:slug/x')).toBe('/a/:id/x')
+    expect(keys.get('/a/:id/x')).toBe('/a/:id/x')
+    expect(routeRules['/a/:id/x']).toStrictEqual({ ssr: false, isr: true })
+  })
+
   it('keeps the rules of keys that differ in letter case apart when matching is case-sensitive', () => {
     expect(unify({
       '/:slug/a': { ssr: false },
