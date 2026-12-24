@@ -939,6 +939,40 @@ describe('nitro config from nuxt options', () => {
     })
   })
 
+  it('clears the SSR service renderer before Vite compiles the Nitro bundle when noVueServer is enabled', async () => {
+    await withNitro({
+      modules: [asNitroViteEnvironment],
+      experimental: { noVueServer: true },
+    }, async (nitro) => {
+      nitro.options.services.ssr = { entry: resolve(distDir, 'runtime/handlers/renderer') }
+      nitro.options.renderer = { handler: '/virtual/ssr-renderer' }
+      nitro.routing.sync()
+      expect(nitro.routing.routes.routes.some(r => [r.data].flat().some(h => h.handler === '/virtual/ssr-renderer'))).toBe(true)
+
+      await nitro.hooks.callHook('vite:compile:before', nitro)
+
+      expect(nitro.options.services.ssr).toBeUndefined()
+      expect(nitro.options.renderer).toBeUndefined()
+      expect(nitro.routing.routes.routes.some(r => [r.data].flat().some(h => h.handler === '/virtual/ssr-renderer'))).toBe(false)
+    })
+  })
+
+  it('keeps the SSR service renderer when noVueServer is disabled', async () => {
+    await withNitro({
+      modules: [asNitroViteEnvironment],
+      experimental: { noVueServer: false },
+    }, async (nitro) => {
+      const ssrService = { entry: resolve(distDir, 'runtime/handlers/renderer') }
+      nitro.options.services.ssr = ssrService
+      nitro.options.renderer = { handler: '/virtual/ssr-renderer' }
+
+      await nitro.hooks.callHook('vite:compile:before', nitro)
+
+      expect(nitro.options.services.ssr).toBe(ssrService)
+      expect(nitro.options.renderer).toEqual({ handler: '/virtual/ssr-renderer' })
+    })
+  })
+
   it('keeps in-process islands with the server plugins of the Nitro v2 compatibility layer', async () => {
     await withNitro({
       experimental: { componentIslands: true },
