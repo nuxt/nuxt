@@ -965,6 +965,7 @@ const pageTests: PageTest[] = [
   },
   {
     description: 'should use fallbacks when normalized with `overrideMeta: true`',
+    diagnostics: ['NUXT_B4038'],
     files: [
       {
         path: `${pagesDir}/index.vue`,

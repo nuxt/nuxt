@@ -362,10 +362,14 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
       }
 
       const classified = new Map<string, Extract<PageMetaProperty, { kind: 'extract' | 'dynamic' | 'reshape' }>>()
+      const routePathOffsets = new Map<string, number>()
       let hasRuntimeProperty = false
 
       for (const property of argument.properties) {
         const classification = classifyPageMetaProperty(property, extractionKeys, options)
+        if (classification.key === 'path' || classification.key === 'alias') {
+          routePathOffsets.set(classification.key, property.start)
+        }
         if (classification.kind === 'extract' || classification.kind === 'dynamic' || (classification.kind === 'reshape' && classification.value)) {
           // A duplicate key keeps its last occurrence, mirroring object-literal evaluation.
           classified.set(classification.key, classification)
@@ -395,6 +399,12 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
           }
         }
         hasRuntimeProperty = true
+      }
+
+      for (const [key, offset] of routePathOffsets) {
+        if (classified.get(key)?.kind !== 'extract') {
+          pageDiagnostics.NUXT_B4038({ key, file: fileAt(script.offset + offset) })
+        }
       }
 
       // Iterating the key set rather than the properties keeps the emitted order of `meta` keys
