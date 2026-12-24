@@ -1,6 +1,6 @@
-import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onActivated, onDeactivated, onScopeDispose } from 'vue'
-import type { ComponentInternalInstance, ComputedRef, EffectScope } from 'vue'
-import type { NavigationFailure, NavigationGuard, NavigationGuardReturn, RouteLocationNormalized, RouteLocationRaw, RouteRecordNormalized, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
+import { getCurrentInstance, getCurrentScope, hasInjectionContext, inject, onScopeDispose } from 'vue'
+import type { ComponentInternalInstance, EffectScope } from 'vue'
+import type { NavigationFailure, NavigationGuard, RouteLocationNormalized, RouteLocationRaw, Router, useRoute as _useRoute, useRouter as _useRouter } from 'vue-router'
 import { decodePath, joinURL, parseURL, stringifyParsedURL } from 'ufo'
 
 import type { NuxtLayouts } from '../../pages/runtime/composables'
@@ -17,7 +17,7 @@ import { navigateToDefaults, tracingChannelNuxt } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
 import type { MakeSerializableObject } from '../../pages/runtime/utils'
 
-import { matchedRouteKey, parseQuery, stringifyQuery } from '#build/pages'
+import { onBeforeRouteLeave as _onBeforeRouteLeave, onBeforeRouteUpdate as _onBeforeRouteUpdate, parseQuery, stringifyQuery } from '#build/pages'
 
 /**
  * Augmented by Nuxt with the router methods that `experimental.staticRoutes` or
@@ -77,94 +77,24 @@ export const useRoute: typeof _useRoute = (() => {
   return nuxtApp._route
 }) as unknown as typeof _useRoute
 
-/**
- * The matched route record rendered by the component that is registering a guard.
- * Returns `undefined` outside a component setup, where the guard keeps its global behaviour.
- */
-function useMatchedRouteRecord (): { matched: ComputedRef<RouteRecordNormalized | undefined> | undefined, isActive: () => boolean } {
-  const matched = matchedRouteKey && hasInjectionContext()
-    ? inject<ComputedRef<RouteRecordNormalized | undefined> | undefined>(matchedRouteKey, undefined)
-    : undefined
-  // A kept-alive page stays mounted after it is deactivated, and its injected record
-  // then follows the page currently displayed. Skip its guards while it is inactive.
-  let active = true
-  if (getCurrentInstance()) {
-    onActivated(() => { active = true })
-    onDeactivated(() => { active = false })
-  }
-  return { matched, isActive: () => active }
-}
-
-function isSameRouteRecord (a: RouteRecordNormalized, b: RouteRecordNormalized): boolean {
-  const left = a.aliasOf || a
-  const right = b.aliasOf || b
-  if (left === right) { return true }
-  // experimental.staticRoutes provides a shallow clone of the matched record on the server.
-  return left.path === right.path && left.name === right.name && left.components === right.components
-}
-
-function matchesRecord (route: RouteLocationNormalized, record: RouteRecordNormalized): boolean {
-  return route.matched.some(matched => isSameRouteRecord(matched, record))
-}
-
-/**
- * Runs an in-component guard from a global `beforeEach` hook.
- * The hook takes two arguments so Vue Router treats its return value as the guard result.
- * A guard that uses the legacy `next` callback is supported by turning the `next` argument into that return value.
- */
-async function runRouteGuard (guard: NavigationGuard, to: RouteLocationNormalized, from: RouteLocationNormalized): Promise<NavigationGuardReturn | void> {
-  if (guard.length < 3) {
-    const result = await guard(to, from, (() => {}) as never)
-    return result
-  }
-  // Legacy guards declare next. Vue Router waits until next is called, even if the guard returns first.
-  return new Promise<NavigationGuardReturn | void>((resolve, reject) => {
-    let called = false
-    const next = ((arg?: unknown) => {
-      if (called) { return }
-      called = true
-      if (arg instanceof Error) {
-        reject(arg)
-      } else if (arg === false) {
-        resolve(false)
-      } else {
-        resolve(arg === undefined || arg === true ? undefined : arg as NavigationGuardReturn)
-      }
-    }) as Parameters<NavigationGuard>[2]
-    let result: ReturnType<NavigationGuard>
-    try {
-      result = guard(to, from, next)
-    } catch (error) {
-      reject(error)
-      return
-    }
-    Promise.resolve(result).then(undefined, reject)
-  })
-}
-
 /** @since 3.0.0 */
 export const onBeforeRouteLeave = (guard: NavigationGuard): void => {
-  const { matched, isActive } = useMatchedRouteRecord()
-  const unsubscribe = useRouter().beforeEach((to, from) => {
-    if (to === from || !isActive()) { return }
-    // Only run when the route record of this component is left, not on navigations that reuse it.
-    const record = matched?.value
-    if (record && (!matchesRecord(from, record) || matchesRecord(to, record))) { return }
-    return runRouteGuard(guard, to, from)
+  if (_onBeforeRouteLeave) {
+    return _onBeforeRouteLeave(guard)
+  }
+  const unsubscribe = useRouter().beforeEach((to, from, next) => {
+    if (to === from) { return }
+    return guard(to, from, next)
   })
   onScopeDispose(unsubscribe)
 }
 
 /** @since 3.0.0 */
 export const onBeforeRouteUpdate = (guard: NavigationGuard): void => {
-  const { matched, isActive } = useMatchedRouteRecord()
-  const unsubscribe = useRouter().beforeEach((to, from) => {
-    if (!isActive()) { return }
-    // Only run when the route record of this component stays matched, i.e. the component is reused.
-    const record = matched?.value
-    if (record && (!matchesRecord(from, record) || !matchesRecord(to, record))) { return }
-    return runRouteGuard(guard, to, from)
-  })
+  if (_onBeforeRouteUpdate) {
+    return _onBeforeRouteUpdate(guard)
+  }
+  const unsubscribe = useRouter().beforeEach(guard)
   onScopeDispose(unsubscribe)
 }
 

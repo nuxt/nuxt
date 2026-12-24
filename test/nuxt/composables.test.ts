@@ -1927,19 +1927,21 @@ describe('routing utilities: `useRoute`', () => {
 })
 
 describe('routing utilities: in-component route guards', () => {
-  it('only runs onBeforeRouteLeave and onBeforeRouteUpdate for the component route (#37715)', async () => {
+  it('delegates onBeforeRouteLeave and onBeforeRouteUpdate to vue-router (#37715)', async () => {
     const router = useRouter()
     const calls: string[] = []
-    const guards = () => {
-      onBeforeRouteLeave(() => { calls.push('leave') })
-      onBeforeRouteUpdate(() => { calls.push('update') })
-    }
+    let blockLeave = false
+
     router.addRoute({
       name: 'guard-users-id',
       path: '/guard-users/:id',
       component: defineComponent({
         setup () {
-          guards()
+          onBeforeRouteLeave(() => {
+            calls.push('leave')
+            return !blockLeave
+          })
+          onBeforeRouteUpdate(() => { calls.push('update') })
           return () => h('div', 'user page')
         },
       }),
@@ -1949,70 +1951,45 @@ describe('routing utilities: in-component route guards', () => {
       path: '/guard-about',
       component: defineComponent({ setup: () => () => h('div', 'about page') }),
     })
-    const el = await mountSuspended({ setup: () => () => h(NuxtPage) })
-    try {
-      await router.push('/guard-users/1?tab=overview')
-      await flushPromises()
-      calls.length = 0
 
-      // query-only navigation reuses the page: update, not leave
-      await router.push('/guard-users/1?tab=details')
-      await flushPromises()
-      expect(calls).toEqual(['update'])
-
-      // param change reuses the page: update, not leave
-      calls.length = 0
-      await router.push('/guard-users/2?tab=details')
-      await flushPromises()
-      expect(calls).toEqual(['update'])
-
-      // leaving the page: leave, not update
-      calls.length = 0
-      await router.push('/guard-about')
-      await flushPromises()
-      expect(calls).toEqual(['leave'])
-    } finally {
+    const el = await mountSuspended({ setup: () => () => h(NuxtPage) }, { route: '/guard-users/1?tab=overview' })
+    const removeBeforeEach = router.beforeEach(() => { calls.push('beforeEach') })
+    onTestFinished(() => {
+      removeBeforeEach()
       el.unmount()
       router.removeRoute('guard-users-id')
       router.removeRoute('guard-about')
-      await router.push('/')
-      await clearError()
-    }
-  })
+    })
 
-  it('waits for a legacy next callback before completing navigation', async () => {
-    const router = useRouter()
-    router.addRoute({
-      name: 'guard-legacy-id',
-      path: '/guard-legacy/:id',
-      component: defineComponent({
-        setup () {
-          onBeforeRouteLeave((_to, _from, next) => {
-            setTimeout(() => next(false), 30)
-          })
-          return () => h('div', 'legacy page')
-        },
-      }),
-    })
-    router.addRoute({
-      name: 'guard-legacy-about',
-      path: '/guard-legacy-about',
-      component: defineComponent({ setup: () => () => h('div', 'about page') }),
-    })
-    const el = await mountSuspended({ setup: () => () => h(NuxtPage) })
-    try {
-      await router.push('/guard-legacy/1')
-      await flushPromises()
-      await router.push('/guard-legacy-about')
-      await flushPromises()
-      expect(router.currentRoute.value.path).toBe('/guard-legacy/1')
-    } finally {
-      el.unmount()
-      router.removeRoute('guard-legacy-id')
-      router.removeRoute('guard-legacy-about')
-      await router.push('/')
-      await clearError()
-    }
+    calls.length = 0
+
+    await router.push('/guard-users/1?tab=details')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach', 'update'])
+
+    calls.length = 0
+    await router.push('/guard-users/2?tab=details')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach', 'update'])
+
+    calls.length = 0
+    blockLeave = true
+    await router.push('/guard-about')
+    await flushPromises()
+    expect(calls).toEqual(['leave'])
+    expect(router.currentRoute.value.path).toBe('/guard-users/2')
+
+    calls.length = 0
+    blockLeave = false
+    await router.push('/guard-about')
+    await flushPromises()
+    expect(calls).toEqual(['leave', 'beforeEach'])
+    expect(router.currentRoute.value.path).toBe('/guard-about')
+
+    calls.length = 0
+    await router.push('/guard-about?tab=2')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach'])
   })
 })
 

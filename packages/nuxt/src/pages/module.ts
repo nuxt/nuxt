@@ -255,7 +255,8 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         dependsOn: [],
         getContents: () => [
           'export { useRoute } from \'#app/composables/router\'',
-          'export const matchedRouteKey = undefined',
+          'export const onBeforeRouteLeave = undefined',
+          'export const onBeforeRouteUpdate = undefined',
           `export { parseQuery, stringifyQuery } from ${JSON.stringify(ufoPath)}`,
           'export const START_LOCATION = Symbol(\'router:start-location\')',
         ].join('\n'),
@@ -698,7 +699,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       getContents: () => [
         'import routerOptions from \'#build/router.options.mjs\'',
         'import { parseQuery as _parseQuery, stringifyQuery as _stringifyQuery } from \'vue-router\'',
-        'export { START_LOCATION, useRoute, matchedRouteKey } from \'vue-router\'',
+        'export { START_LOCATION, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from \'vue-router\'',
         'export const parseQuery = search => (routerOptions.parseQuery || _parseQuery)(search[0] === \'?\' ? search.slice(1) : search)',
         'export const stringifyQuery = query => (routerOptions.stringifyQuery || _stringifyQuery)(query)',
       ].join('\n'),
