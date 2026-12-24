@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { join, normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
-import { getRouteRulesMatching } from '@nuxt/kit/internal'
+import { getRouteRulesMatching, pageDiagnostics } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
 import type { NitroInstance, NuxtConfig, NuxtPage } from 'nuxt/schema'
 
@@ -12,6 +12,8 @@ import { loadNuxt } from '../src/index.ts'
 import { createApp } from '../src/core/app.ts'
 import { nuxtConfigTemplate, routeRulesTemplate } from '../src/core/templates.ts'
 import { markPagesForRouteRules } from '../src/pages/route-coverage.ts'
+import { augmentPages } from '../src/pages/utils.ts'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
 
@@ -184,6 +186,34 @@ describe('a server builder matching', () => {
     nuxt.apps.default = createApp(nuxt, { pages: pages() })
     await nuxt.callHook('nitro:build:before', nitro)
     expect((nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns).toBeUndefined()
+  })
+
+  async function early404Patterns (meta: string, experimental: NuxtConfig['experimental'] = {}) {
+    const { nuxt, nitro } = await loadWithMatching(undefined, { experimental: { early404: true, ...experimental } })
+    const file = `${pagesFixtureDir}/pages/child.vue`
+    const pages: NuxtPage[] = [{ path: '/parent', children: [{ path: 'child', file }] }]
+    await augmentPages(pages, { [file]: `<script setup>definePageMeta(${meta})</script>` }, { nuxt, fullyResolvedPaths: new Set([file]) })
+    nuxt.apps.default = createApp(nuxt, { pages })
+    await nuxt.callHook('nitro:build:before', nitro)
+    return (nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns
+  }
+
+  it.each(['{ path: PATH }', '{ alias: ALIAS }', '{ alias: [\'/static\', ALIAS] }'])('skips the early 404 patterns when a page sets `%s`', async (meta) => {
+    const report = vi.spyOn(pageDiagnostics, 'NUXT_B4018')
+    expect(await withDiagnosticsAsync(() => early404Patterns(meta), 'NUXT_B4018')).toBeUndefined()
+    expect(report).toHaveBeenCalledWith({ paths: ['/parent/child'] })
+  })
+
+  it.each([true, false])('skips the early 404 patterns without `scanPageMeta` when `typedPages` is %s', async (typedPages) => {
+    expect(await early404Patterns('{ ...shared }', { scanPageMeta: false, typedPages })).toBeUndefined()
+  })
+
+  it('uses the file path of a page in the early 404 patterns when its metadata has a spread', async () => {
+    expect(await early404Patterns('{ ...shared }')).toEqual(['/parent', '/parent/child'])
+  })
+
+  it('keeps the early 404 patterns when the runtime metadata of a page cannot change its routes', async () => {
+    expect(await early404Patterns('{ path: \'/custom\', alias: [\'/other\'], name: NAME, middleware: () => {} }')).toEqual(['/parent', '/custom', '/other'])
   })
 })
 

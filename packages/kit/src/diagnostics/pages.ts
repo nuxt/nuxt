@@ -98,7 +98,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B4018: {
       why: (p: { paths: string[] }) => `Some page routes could not be analysed statically, so \`experimental.early404\` has been disabled: ${p.paths.map(path => `\`${path}\``).join(', ')}.`,
-      fix: 'Simplify the affected page paths, or disable `experimental.early404`.',
+      fix: 'Set `path` and `alias` to string literals in `definePageMeta` and simplify the affected page paths, or disable `experimental.early404`.',
       docs: false,
     },
     NUXT_B4019: {
