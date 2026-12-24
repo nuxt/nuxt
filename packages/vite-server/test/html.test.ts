@@ -123,6 +123,12 @@ describe('renderIndexHtml', () => {
     expect(html).toContain('<body data-theme="dark" style="color:red">')
   })
 
+  it('renders the head tags that are left out of the client bundle', () => {
+    const html = renderIndexHtml(createNuxt({ _serverHead: { script: [{ innerHTML: 'start()' }] } }), './entry.js')
+
+    expect(html).toContain('<script>start()</script></head>')
+  })
+
   it('leaves out the root id and the teleport target when their ids are `false`', () => {
     const nuxt = createNuxt()
     nuxt.options.app.rootAttrs = { id: false }

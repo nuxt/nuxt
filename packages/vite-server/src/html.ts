@@ -1,3 +1,4 @@
+import { getServerAppHead } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { TemplateParamsPlugin } from 'unhead/plugins'
 import { createHead, renderSSRHead } from 'unhead/server'
@@ -30,7 +31,7 @@ function renderAttrs (attrs: Record<string, unknown>): string {
  * intentionally absent from the static shell.
  */
 function renderConfiguredHead (nuxt: Nuxt): SSRHeadPayload {
-  const head = nuxt.options.app.head
+  const head = getServerAppHead(nuxt)
   const unhead = createHead({ disableDefaults: true, plugins: [TemplateParamsPlugin], init: [head] })
   unhead.push({ script: [renderPayload(nuxt)] }, { tagPosition: 'bodyClose', tagPriority: 'high' })
 
