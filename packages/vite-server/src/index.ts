@@ -8,7 +8,7 @@ import { joinURL } from 'ufo'
 import type { Nuxt, NuxtServerBuilderMeta } from '@nuxt/schema'
 
 import { distDir } from './dirs.ts'
-import { setupSSR } from './ssr.ts'
+import { disableUnsupported, setupSSR } from './ssr.ts'
 import { SERVER_ONLY_RULES } from './route-rules.ts'
 import { setupDevServer } from './dev.ts'
 import { BuildEnvironmentsPlugin, DocumentPlugin, EntryImportMapPlugin, documentPath } from './document.ts'
@@ -113,7 +113,7 @@ export function bundle (nuxt: Nuxt): Promise<void> {
     assertSupportedRouteRuleKey(key, 'any')
   }
 
-  warnExperimental(nuxt, { ssr, unsupported: server?.unsupported ?? [] })
+  warnExperimental(nuxt, { ssr, unsupported: server ? server.unsupported : disableUnsupported(nuxt) })
 
   setupAppManifest(nuxt, prerender)
 

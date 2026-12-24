@@ -737,6 +737,21 @@ describe('optimization keyed function options', () => {
   })
 })
 
+describe('features.inlineStyles', () => {
+  const predicate = (id?: string) => !!id && id.endsWith('.vue')
+
+  it.each<[string, NuxtConfig, boolean | typeof predicate]>([
+    ['defaults to false when ssr is false', { ssr: false }, false],
+    ['stays false when ssr is false and inlineStyles is false', { ssr: false, features: { inlineStyles: false } }, false],
+    ['keeps true when ssr is false and inlineStyles is true', { ssr: false, features: { inlineStyles: true } }, true],
+    ['keeps a predicate when ssr is false', { ssr: false, features: { inlineStyles: predicate } }, predicate],
+    ['stays false in dev even when inlineStyles is true', { dev: true, ssr: false, features: { inlineStyles: true } }, false],
+    ['stays false when ssr is true and inlineStyles is false', { ssr: true, features: { inlineStyles: false } }, false],
+  ])('%s', (_, config, expected) => {
+    expect(resolveConfig(config).features.inlineStyles).toBe(expected)
+  })
+})
+
 describe('resolved options', () => {
   const isMutable = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !(value instanceof RegExp)
 
