@@ -212,7 +212,7 @@ describe('pages without a usable vue-router', () => {
       message: version
         ? `Pages need \`vue-router@${range}\`, but the project has \`vue-router@${version}\` installed.`
         : `Pages need \`vue-router@${range}\`, which the project does not have installed.`,
-      fix: 'Run `npm i vue-router` to install it.',
+      fix: `Run \`npm i "vue-router@${range}"\` to install it.`,
     }), version ? ['NUXT_B1023', 'NUXT_B1038'] : 'NUXT_B1038')
   })
 })

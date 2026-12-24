@@ -39,7 +39,7 @@ describe('a missing dependency when Nitro is created', () => {
     await expect(loadWithCreateNitroError(cause)).rejects.toMatchObject({
       name: 'NUXT_B1039',
       message: '`lru-cache` is not installed, and Nitro needs it for the `lru-cache` storage driver.',
-      fix: 'Run `pnpm add --ignore-workspace-root-check lru-cache@^11.2.6` to install it.',
+      fix: 'Run `pnpm add --ignore-workspace-root-check "lru-cache@^11.2.6"` to install it.',
       cause,
     })
   })
@@ -49,7 +49,7 @@ describe('a missing dependency when Nitro is created', () => {
 
     await expect(loadWithCreateNitroError(missingDevDependency())).rejects.toMatchObject({
       message: '`rolldown` is not installed, and Nitro needs it for the `rolldown` builder.',
-      fix: 'Run `pnpm add --ignore-workspace-root-check -D rolldown@^1.0.0` to install it.',
+      fix: 'Run `pnpm add --ignore-workspace-root-check -D "rolldown@^1.0.0"` to install it.',
     })
   })
 
