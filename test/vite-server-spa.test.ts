@@ -14,6 +14,12 @@ const runsDev = runsOncePerEnvInMatrix && isDev
 
 await setupFixture('vite-server-spa', runsDev)
 
+function expectConfiguredHead (html: string) {
+  expect(html).toContain('<meta name="description" content="A static SPA for Nuxt">')
+  expect(html).toMatch(/<script>window\.__critical = true<\/script><script>window\.__late = true<\/script>[\s\S]*<\/head>/)
+  expect(html).toMatch(/<body[\s\S]*<script>window\.__NUXT__=.*<\/script><script>window\.__bodyClose = true<\/script>/)
+}
+
 describe.skipIf(!runsDev)('pure vite dev server', () => {
   it('serves the SPA shell for a navigation request', async () => {
     const html = await $fetch<string>('/', { headers: { accept: 'text/html' } })
@@ -22,6 +28,10 @@ describe.skipIf(!runsDev)('pure vite dev server', () => {
     // injected by vite's own `transformIndexHtml`, along with the html transforms of
     // every configured plugin
     expect(html).toContain('/_nuxt/@vite/client')
+  })
+
+  it('serves the head configured in `app.head`', async () => {
+    expectConfiguredHead(await $fetch<string>('/', { headers: { accept: 'text/html' } }))
   })
 
   it('serves the same shell for a client-only route', async () => {
@@ -98,6 +108,10 @@ describe.skipIf(!runsOnceInMatrix)('pure vite static SPA build', () => {
     expect(html).toContain('<title>Pure Vite SPA</title>')
     // linked by vite, which owns the document as an html build input
     expect(html).toMatch(/<script type="module"[^>]* src="\.\/_nuxt\/[^"]+\.js">/)
+  })
+
+  it('renders the head configured in `app.head`', () => {
+    expectConfiguredHead(html)
   })
 
   it('renders the document through renderer plugins, as a prerendered route', () => {

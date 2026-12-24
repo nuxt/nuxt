@@ -3,7 +3,7 @@ import type { Nuxt } from '@nuxt/schema'
 
 import { renderIndexHtml } from '../src/html.ts'
 
-function createNuxt (overrides: Record<string, unknown> = {}) {
+function createNuxt (overrides: Record<string, unknown> = {}, head: Record<string, unknown> = {}) {
   return {
     options: {
       ssr: false,
@@ -24,8 +24,10 @@ function createNuxt (overrides: Record<string, unknown> = {}) {
           script: [],
           noscript: [],
           htmlAttrs: { lang: 'en' },
+          ...head,
         },
       },
+      unhead: { renderSSRHeadOptions: { omitLineBreaks: true } },
       runtimeConfig: {
         app: { baseURL: '/', buildAssetsDir: '/_nuxt/' },
         public: { greeting: 'hello' },
@@ -46,6 +48,79 @@ describe('renderIndexHtml', () => {
     expect(html).toContain('<div id="__nuxt"></div>')
     expect(html).toContain('<div id="teleports"></div>')
     expect(html).toContain('<script type="module" src="./entry.js"></script>')
+  })
+
+  it('renders no unhead option as an attribute', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      script: [{ innerHTML: 'start()', key: 'start', tagPriority: 'critical', tagPosition: 'head', tagDuplicateStrategy: 'replace', processTemplateParams: true }],
+    }), './entry.js')
+
+    expect(html).toContain('<script data-hid="start">start()</script>')
+  })
+
+  it('renders tags at their `tagPosition`', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      noscript: [{ innerHTML: 'open', tagPosition: 'bodyOpen' }],
+      script: [{ innerHTML: 'close()', tagPosition: 'bodyClose' }],
+    }), './entry.js')
+
+    expect(html).toContain('<body><noscript>open</noscript><div id="__nuxt">')
+    expect(html).toContain('<script>close()</script></body>')
+    expect(html.match(/<head>.*<\/head>/)![0]).not.toMatch(/<(?:script|noscript)/)
+  })
+
+  it('renders the payload ahead of other end of body scripts, unless they are critical', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      script: [
+        { innerHTML: 'last()', tagPosition: 'bodyClose' },
+        { innerHTML: 'first()', tagPosition: 'bodyClose', tagPriority: 'critical' },
+      ],
+    }), './entry.js')
+
+    expect(html).toMatch(/<script>first\(\)<\/script><script>window\.__NUXT__=.*<\/script><script>last\(\)<\/script><\/body>/)
+  })
+
+  it('sorts tags by priority', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      link: [{ rel: 'stylesheet', href: '/a.css' }],
+      script: [{ innerHTML: 'late()' }, { innerHTML: 'start()', tagPriority: 'critical' }],
+    }), './entry.js')
+
+    expect(html).toContain('<head><meta charset="utf-8"><title>Test app</title><script>start()</script><script>late()</script><link rel="stylesheet" href="/a.css"></head>')
+  })
+
+  it('dedupes tags', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      meta: [{ name: 'description', content: 'first' }, { name: 'description', content: 'second' }],
+      script: [{ innerHTML: 'first()', key: 'start' }, { innerHTML: 'second()', key: 'start' }],
+    }), './entry.js')
+
+    expect(html).toContain('<meta name="description" content="second">')
+    expect(html).toContain('second()')
+    expect(html).not.toContain('first')
+  })
+
+  it('applies `titleTemplate` and `templateParams`', () => {
+    const nuxt = createNuxt({}, {
+      titleTemplate: '%s %separator %siteName',
+      templateParams: { siteName: 'Nuxt', separator: '-' },
+      meta: [{ name: 'description', content: 'Welcome to %siteName' }],
+    })
+
+    for (const html of [renderIndexHtml(nuxt, './entry.js'), renderIndexHtml(nuxt, './entry.js')]) {
+      expect(html).toContain('<title>Test app - Nuxt</title>')
+      expect(html).toContain('<meta name="description" content="Welcome to Nuxt">')
+    }
+  })
+
+  it('renders `htmlAttrs` and `bodyAttrs`', () => {
+    const html = renderIndexHtml(createNuxt({}, {
+      htmlAttrs: { lang: 'fr', class: ['a', { b: true, c: false }] },
+      bodyAttrs: { 'data-theme': 'dark', 'style': { color: 'red' } },
+    }), './entry.js')
+
+    expect(html).toContain('<html lang="fr" class="a b">')
+    expect(html).toContain('<body data-theme="dark" style="color:red">')
   })
 
   it('leaves out the root id and the teleport target when their ids are `false`', () => {
