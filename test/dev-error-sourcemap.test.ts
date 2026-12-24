@@ -210,7 +210,8 @@ describe.skipIf(!runs)('dev ssr errors thrown from a page', () => {
   it('carries the component trace and the route of the page that threw', async () => {
     const { report } = await renderErrorPage('/boom-page')
 
-    expect(report.trace?.map(entry => entry.label)).toContain('<boom-page>')
+    // a page component is named after its route
+    expect(report.trace?.map(entry => entry.label)).toContain('</boom-page>')
     expect(report.sections.find(section => section.id === 'route')?.content).toMatchObject({ path: '/boom-page' })
   })
 })

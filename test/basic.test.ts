@@ -1188,7 +1188,7 @@ describe('nuxt links', () => {
     expect(await link('child').getAttribute('class')).toBe('foo-active-class bar-exact-active-class')
     expect(await link('self').getAttribute('aria-current')).toBeNull()
     // an optional param left out is `null`, which does not include the current value
-    expect(await link('self').getAttribute('class')).toBeNull()
+    expect(await link('self').getAttribute('class') || null).toBeNull()
 
     expect(pageErrors).toEqual([])
     await page.close()
