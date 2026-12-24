@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { Nuxt } from '@nuxt/schema'
 
 import { runWithNuxtContext } from '../src/context.ts'
 import { setGlobalHead } from '../src/head.ts'
+import type { SetGlobalHeadOptions } from '../src/head.ts'
 import { getServerAppHead } from '../src/internal/head.ts'
 
 function createNuxt (options: Record<string, unknown> = {}): Nuxt {
@@ -36,6 +37,20 @@ describe('setGlobalHead', () => {
       script: [{ innerHTML: 'b()' }, { innerHTML: 'a()' }],
       meta: [{ name: 'a', content: 'b' }],
     })
+  })
+
+  it('only accepts tags unless the mode is known to be `all`', () => {
+    expectTypeOf(() => {
+      setGlobalHead({ title: 'a', htmlAttrs: { lang: 'en' } })
+      setGlobalHead({ title: 'a' }, { mode: 'all' })
+      // @ts-expect-error `title` is not rendered with `mode: 'server'`
+      setGlobalHead({ title: 'a' }, { mode: 'server' })
+      // @ts-expect-error `htmlAttrs` is not rendered with `mode: 'server'`
+      setGlobalHead({ htmlAttrs: { lang: 'en' } }, { mode: 'server' })
+      // @ts-expect-error the mode may be `server`
+      setGlobalHead({ title: 'a' }, {} as SetGlobalHeadOptions)
+      setGlobalHead({ meta: [] }, {} as SetGlobalHeadOptions)
+    }).toBeFunction()
   })
 
   it('adds to `app.head` on a host that only renders `app.head`', () => {

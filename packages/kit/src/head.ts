@@ -15,8 +15,8 @@ export interface SetGlobalHeadOptions {
   mode?: 'all' | 'server'
 }
 
-export function setGlobalHead (head: Pick<NuxtAppConfig['head'], 'meta' | 'link' | 'style' | 'script' | 'noscript'>, options: SetGlobalHeadOptions & { mode: 'server' }): void
-export function setGlobalHead (head: NuxtAppConfig['head'], options?: SetGlobalHeadOptions): void
+export function setGlobalHead (head: NuxtAppConfig['head'], options?: SetGlobalHeadOptions & { mode?: 'all' }): void
+export function setGlobalHead (head: Pick<NuxtAppConfig['head'], 'meta' | 'link' | 'style' | 'script' | 'noscript'>, options: SetGlobalHeadOptions): void
 export function setGlobalHead (head: NuxtAppConfig['head'], options: SetGlobalHeadOptions = {}): void {
   const nuxt = useNuxt()
   // a host without `_serverHead` renders `app.head` only
