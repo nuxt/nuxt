@@ -9,18 +9,15 @@ links:
     size: xs
 ---
 
-::important
-This composable is available in Nuxt v3.12+.
-::
+`onPrehydrate` runs a callback on the client immediately before Nuxt hydrates the page.
 
-`onPrehydrate` is a composable lifecycle hook that allows you to run a callback on the client immediately before Nuxt hydrates the page.
 ::note
-This is an advanced utility and should be used with care. For example, [`nuxt-time`](https://github.com/danielroe/nuxt-time/pull/251) and [`@nuxtjs/color-mode`](https://github.com/nuxt-modules/color-mode/blob/main/src/script.js) manipulate the DOM to avoid hydration mismatches.
+This is an advanced utility. Use it with care. For example, [`nuxt-time`](https://github.com/danielroe/nuxt-time/pull/251) and [`@nuxtjs/color-mode`](https://github.com/nuxt-modules/color-mode/blob/main/src/script.js) manipulate the DOM to avoid hydration mismatches.
 ::
 
 ## Usage
 
-Call `onPrehydrate` in the setup function of a Vue component (e.g., in `<script setup>`) or in a plugin. The call itself only has an effect when made on the server and is stripped from your client build. The callback you pass, however, is serialized and inlined into the HTML, so it runs in the **browser** immediately before Nuxt hydrates. This means it can access browser globals like `window` and the DOM.
+Call `onPrehydrate` in a Vue component setup function (for example, in `<script setup>`) or in a plugin. The call runs on the server and is removed from the client build. Nuxt serializes the callback and inlines it into the HTML, so it runs in the **browser** immediately before hydration. The callback can access browser globals like `window` and the DOM.
 
 ## Type
 
@@ -32,12 +29,12 @@ export function onPrehydrate (callback: (el: HTMLElement) => void): string | und
 
 | Parameter | Type | Required | Description |
 | ---- | --- | --- | --- |
-| `callback` | `(el: HTMLElement) => void` | Yes | A function to run before Nuxt hydrates. It will be stringified and inlined in the HTML. Should not have external dependencies or reference variables outside the callback. Runs before Nuxt runtime initializes, so it should not rely on Nuxt or Vue context. |
+| `callback` | `(el: HTMLElement) => void` | Yes | A function that runs before Nuxt hydrates. Nuxt stringifies it and inlines it in the HTML. It must not have external dependencies or reference variables outside the callback. It runs before Nuxt runtime initializes, so it must not rely on Nuxt or Vue context. |
 
 ## Return Values
 
-- Returns `undefined` when the callback does not accept an `el` parameter.
-- Returns a string (the prehydrate id) when the callback accepts an `el` parameter, which can be used to set or access the `data-prehydrate-id` attribute for advanced use cases.
+- Returns a string (the `data-prehydrate-id` value) when you call it in a component setup function and the callback accepts an `el` parameter. Use this ID to read the `data-prehydrate-id` attribute for advanced use cases.
+- Returns `undefined` in all other cases, including when the callback takes no arguments or when you call `onPrehydrate` outside a component setup function (for example, in a plugin).
 
 ## Example
 
@@ -67,7 +64,17 @@ const prehydrateId = onPrehydrate((el) => {})
 </template>
 ```
 
-Under the hood, the callback is stringified and minified at build time, then inlined as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the example above, the rendered HTML includes something like:
+You can also call `onPrehydrate` in a plugin:
+
+```ts [app/plugins/prehydrate.ts]
+export default defineNuxtPlugin(() => {
+  onPrehydrate(() => {
+    console.log(window)
+  })
+})
+```
+
+At build time, Nuxt stringifies and minifies the callback, then inlines it as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the example above, the rendered HTML includes something like:
 
 ```html
 <div data-prehydrate-id=":b3qlvSiBeH:"> Hi there </div>
@@ -76,3 +83,15 @@ Under the hood, the callback is stringified and minified at build time, then inl
 ```
 
 When the callback accepts an `el` parameter, the component's root element is tagged with a `data-prehydrate-id` attribute so the inlined script can find it.
+
+::read-more{to="/docs/api/composables/use-hydration"}
+Read more about passing state through the hydration cycle with `useHydration`.
+::
+
+::read-more{to="/docs/guide/best-practices/hydration"}
+Read more about the causes of hydration mismatches and how to fix them.
+::
+
+::read-more{to="/docs/guide/concepts/nuxt-lifecycle"}
+Read more about where this hook runs in the Nuxt lifecycle.
+::
