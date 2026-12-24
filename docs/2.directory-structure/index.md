@@ -18,6 +18,7 @@ The `app/` directory is the main directory of the Nuxt application. It contains 
 - [`composables/`](/docs/directory-structure/app/composables): add your Vue composables
 - [`layouts/`](/docs/directory-structure/app/layouts): Vue components that wrap around your pages and avoid re-rendering between pages
 - [`middleware/`](/docs/directory-structure/app/middleware): run code before navigating to a particular route
+- [`params/`](/docs/directory-structure/app/params): convert and check the params of your page routes
 - [`pages/`](/docs/directory-structure/app/pages): file-based routing to create routes within your web application
 - [`plugins/`](/docs/directory-structure/app/plugins): use Vue plugins and more at the creation of your Nuxt application
 - [`utils/`](/docs/directory-structure/app/utils): add functions throughout your application that can be used in your components, composables, and pages.

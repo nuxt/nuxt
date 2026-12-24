@@ -26,7 +26,7 @@ If you only need the router instance within your template, use `$router`:
 
 If you have a `app/pages/` directory, `useRouter` returns the experimental router of `vue-router` (`experimental_createRouter()` from `vue-router/experimental`). In that case `useRouter()` and `useNuxtApp().$router` have the type `EXPERIMENTAL_Router`.
 
-::read-more{icon="i-simple-icons-vuedotjs" to="https://router.vuejs.org/experimental/" target="_blank"}
+::read-more{icon="i-simple-icons-vuedotjs" to="https://router.vuejs.org/experimental/router-resolver" target="_blank"}
 Read `vue-router` documentation about the experimental router.
 ::
 
@@ -40,8 +40,8 @@ Read `vue-router` documentation about the experimental router.
 const router = useRouter()
 
 router.getRoutes()
-router.hasRoute('index')
-router.resolve({ name: 'index' })
+router.hasRoute('/about')
+router.resolve({ name: '/about' })
 ```
 
 ::note

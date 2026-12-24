@@ -38,7 +38,7 @@ You can use route middleware to throw errors and show helpful error messages:
 
 ```ts [app/middleware/error.ts]
 export default defineNuxtRouteMiddleware((to) => {
-  if (to.params.id === '1') {
+  if ('id' in to.params && to.params.id === '1') {
     throw createError({ status: 404, statusText: 'Page Not Found' })
   }
 })
