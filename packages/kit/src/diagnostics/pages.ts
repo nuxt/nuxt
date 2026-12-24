@@ -190,16 +190,6 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { key: string }) => `Use only quoted strings in \`${p.key}\` and put it after any spread, or set it with the \`pages:extend\` hook.`,
       docs: false,
     },
-    NUXT_B4041: {
-      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
-      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
-      docs: false,
-    },
-    NUXT_B4042: {
-      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
-      fix: 'Use a string literal in `definePage()`, or set the route path with the `pages:extend` hook.',
-      docs: false,
-    },
     NUXT_B4039: {
       why: '`experimental.defaults.nuxtLink.trailingSlash` is ignored: the router builds link paths with `router.options.trailingSlash`.',
       fix: 'Remove `experimental.defaults.nuxtLink.trailingSlash` and set `router.options.trailingSlash` in `nuxt.config`.',
@@ -208,6 +198,16 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4040: {
       why: (p: { source: string }) => `\`${p.source}\` sets \`scrollBehaviorType\`, which is ignored: the router scrolls to a hash target with the CSS \`scroll-behavior\`.`,
       fix: 'Remove `scrollBehaviorType` and set `scroll-behavior: smooth` in CSS, for example on `html`. The other scrolls stay instant.',
+      docs: false,
+    },
+    NUXT_B4041: {
+      why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
+      fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
+      docs: false,
+    },
+    NUXT_B4042: {
+      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
+      fix: 'Use a string literal in `definePage()`, or set the route path with the `pages:extend` hook.',
       docs: false,
     },
   },
