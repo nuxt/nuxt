@@ -58,7 +58,7 @@ export default defineNuxtPlugin((nuxtApp) => {
 ## Type
 
 ```ts [Signature]
-export const useHydration = <K extends keyof NuxtPayload, T = NuxtPayload[K]>(key: K, get: () => T, set: (value: T) => void): void
+export function useHydration<K extends keyof NuxtPayload, T = NuxtPayload[K]> (key: K, get: () => T, set: (value: T) => void): void
 ```
 
 ## Parameters
