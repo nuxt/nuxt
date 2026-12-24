@@ -1,5 +1,5 @@
 import { defineComponent, h } from 'vue'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { NuxtPage } from '#components'
@@ -7,6 +7,7 @@ import { useNuxtApp } from '#app/nuxt'
 import { navigateTo } from '#app/composables/router'
 
 import plugin, { NESTED_PAGE_CONFIRMATION_DELAY, findUnrenderedNestedPage } from '../../../packages/nuxt/src/pages/runtime/plugins/check-if-page-unused'
+import { trackRenderedRecord } from '../../../packages/nuxt/src/app/diagnostics/rendered-records'
 import { addRoute, removeRoute } from '../utils/routes'
 
 describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', () => {
@@ -182,9 +183,10 @@ describe('check-if-page-unused: nested page without `<NuxtPage />` (#25077)', ()
   })
 
   it('findUnrenderedNestedPage identifies the first unrendered matched record', () => {
-    const rendered = { components: { default: child }, instances: { default: {} }, path: '/a' }
-    const unrendered = { components: { default: child }, instances: {}, path: '/a/b' }
-    const transparent = { components: undefined, instances: {}, path: '/t' }
+    const rendered = { components: { default: child }, path: '/a' }
+    const unrendered = { components: { default: child }, path: '/a/b' }
+    const transparent = { components: undefined, path: '/t' }
+    onTestFinished(trackRenderedRecord(rendered as any))
 
     expect(findUnrenderedNestedPage({ matched: [rendered, unrendered] } as any)).toMatchObject({
       parent: { path: '/a' },

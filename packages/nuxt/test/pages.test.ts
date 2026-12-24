@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import fs from 'node:fs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { augmentAndResolve, augmentPages, createPagesContext, getPageComponentNames, invalidatePageSymlink, resolveRoutePaths } from '../src/pages/utils.ts'
-import { normalizeRoutes } from './utils.ts'
+import { normalizeRoutes } from './normalize-routes-utils.ts'
 import { dynamicPageMetaCache, getDynamicPageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { ScanReporter } from '../src/core/scan-problems.ts'
 import { PageComponentNamePlugin } from '../src/pages/plugins/component-name.ts'
@@ -886,7 +886,7 @@ const pageTests: PageTest[] = [
       { name: 'b2_2b', path: '/:b2()_:2b', file: `${pagesDir}/[b2]_[2b].vue` },
       { name: 'd44d', path: '/:d44d?', file: `${pagesDir}/[[d4-4d]].vue` },
     ],
-    diagnostics: ['NUXT_B4011', 'NUXT_B4011'],
+    diagnostics: [expect.stringContaining('VUE_ROUTER_B0027'), expect.stringContaining('VUE_ROUTER_B0027')],
   },
   {
     description: 'should properly override route name if definePageMeta name override is defined.',

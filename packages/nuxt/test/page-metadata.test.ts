@@ -10,7 +10,7 @@ import { useNuxt } from '@nuxt/kit'
 import { captureConsole } from '../../../test/capture-console.ts'
 import { PageMetaPlugin } from '../src/pages/plugins/page-meta.ts'
 import { augmentPages } from '../src/pages/utils.ts'
-import { normalizeRoutes } from './utils.ts'
+import { normalizeRoutes } from './normalize-routes-utils.ts'
 import { getRouteMeta as _getRouteMeta, defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, shouldExtractSerializablePageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from '../schema.ts'
 

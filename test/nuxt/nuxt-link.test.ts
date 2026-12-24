@@ -86,7 +86,7 @@ describe('useLink', () => {
     el.unmount()
     removeRoute('use-link-nested')
     removeRoute('use-link-sibling')
-  }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./]))
+  }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./, /^\[VUE_ROUTER_R0092\]/]))
 
   it('useLink only resolves against the router for relative paths', () => withAllowedLogs(() => {
     const resolve = vi.spyOn(router, 'resolve')

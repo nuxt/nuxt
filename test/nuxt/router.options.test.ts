@@ -401,6 +401,21 @@ describe('scroll restoration with hash on the same page', () => {
 
     expect(window.scrollY).toBe(500)
   })
+
+  // https://github.com/nuxt/nuxt/issues/37124
+  it('keeps the position when only the query changes with a hash', async () => {
+    addTarget('section', 300)
+    await navigateTo('/?tab=npm#section')
+    await flushPromises()
+    await sleep(50)
+    scrollToY(500)
+
+    await navigateTo('/?tab=pnpm#section')
+    await flushPromises()
+    await sleep(50)
+
+    expect(window.scrollY).toBe(500)
+  })
 })
 
 describe('scroll restoration between pages', () => {

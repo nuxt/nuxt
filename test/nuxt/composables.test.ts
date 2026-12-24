@@ -1782,7 +1782,7 @@ describe('routing utilities: `navigateTo` path encoding', () => {
   it('should not encode object locations', async () => {
     const router = useRouter()
     const push = vi.spyOn(router, 'push')
-    const to = { path: '/test', query: { foo: 'bar' } }
+    const to = { path: '/test', query: { foo: ['bar'] } }
     await navigateTo(to)
     expect(push).toHaveBeenCalledWith(to)
     push.mockRestore()
@@ -2084,7 +2084,7 @@ describe('routing utilities: `setPageLayout`', () => {
     setPageLayout('with-props', { someProp: 'hello' })
     expect(route.meta.layout).toEqual('with-props')
     expect(route.meta.layoutProps).toEqual({ someProp: 'hello' })
-    await router.push({ query: { tab: 'b' } })
+    await router.push({ query: { tab: ['b'] } })
     expect(route.meta.layout).toEqual('with-props')
     expect(route.meta.layoutProps).toEqual({ someProp: 'hello' })
     removeRoute('layout-props-test')

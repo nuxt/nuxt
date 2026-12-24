@@ -28,9 +28,11 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     return true
   }
 
-  it('should serve pages at a `path` or `alias` only known at runtime', async () => {
-    expect(await $fetch<string>('/runtime/path')).toContain('runtime path page')
-    expect(await $fetch<string>('/runtime/alias')).toContain('runtime alias page')
+  it('should ignore a page `path` or `alias` only known at runtime', async () => {
+    expect((await fetch('/runtime/path')).status).toBe(404)
+    expect((await fetch('/runtime/alias')).status).toBe(404)
+    expect(await $fetch<string>('/runtime-path')).toContain('runtime path page')
+    expect(await $fetch<string>('/runtime-alias')).toContain('runtime alias page')
   })
 
   it('should keep url() wrappers in inlined styles', async () => {

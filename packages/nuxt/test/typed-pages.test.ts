@@ -105,11 +105,11 @@ describe('typed pages', () => {
 
     expect(existsSync(join(buildDir, 'types/typed-router.d.ts'))).toBe(false)
     expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types/typed-router.d.ts')
-    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types="vue-router/auto-routes"')
+    expect(readFileSync(join(buildDir, 'nuxt.d.ts'), 'utf8')).toContain('types="vue-router"')
 
     const { setupTypedRouter } = await import('../src/pages/typed-router.ts')
     const resolvePages = vi.fn(() => Promise.resolve([]))
-    await setupTypedRouter(nuxt, { resolvePages })
+    await setupTypedRouter(nuxt, { resolvePages, getParamParsers: () => new Map() })
     await runWithNuxtContext(nuxt, () => nuxt.callHook('app:templatesGenerated', {} as any, [], undefined))
     expect(resolvePages).not.toHaveBeenCalled()
   })
@@ -118,7 +118,7 @@ describe('typed pages', () => {
     const dts = await generateTypes({ 'users/[id=int].vue': '', 'docs/[...slug].vue': '', 'blog/[[...slug]].vue': '' })
     expect(routeInfo(dts, '/users/[id=int]')?.params).toBe(`{ 'id': number }`)
     expect(routeInfo(dts, '/docs/[...slug]')?.params).toBe(`{ 'slug': string }`)
-    expect(routeInfo(dts, '/blog/[[...slug]]')?.params).toBe(`{ 'slug': string | null }`)
+    expect(routeInfo(dts, '/blog/[[...slug]]')?.params).toBe(`{ 'slug'?: string | null }`)
   })
 
   it('types a path set by definePageMeta like a path set by definePage', async () => {

@@ -2,7 +2,7 @@ import fc from 'fast-check'
 import { describe, expect, it, vi } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import type { NuxtPage } from 'nuxt/schema'
-import { normalizeRoutes } from './utils.ts'
+import { normalizeRoutes } from './normalize-routes-utils.ts'
 
 vi.mock('@nuxt/kit', async (original) => {
   const mod = await original<typeof import('@nuxt/kit')>()
