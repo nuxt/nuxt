@@ -82,3 +82,19 @@ describe('nested server pages module hooks', () => {
     }
   })
 })
+
+describe('prerendered pages', () => {
+  it.each([['always', ['/', '/about/', '/api/data']], ['never', ['/', '/about', '/api/data']]] as const)('prerenders the paths that pages match with trailingSlash: %s', async (trailingSlash, expected) => {
+    const nuxt = await loadNuxt({ cwd: fixtureDir, overrides: { dev: false, router: { options: { trailingSlash } } } })
+    try {
+      const file = join(nuxt.options.srcDir, 'pages/index.vue')
+      await nuxt.callHook('pages:resolved', [{ path: '/', file }, { path: '/about', file }])
+      // Nitro adds the paths of the route rules with `prerender: true`
+      const routes = new Set(['/', '/about', '/api/data'])
+      await nuxt.callHook('prerender:routes', { routes })
+      expect([...routes].sort()).toEqual(expected)
+    } finally {
+      await nuxt.close()
+    }
+  })
+})

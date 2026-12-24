@@ -4,6 +4,7 @@ import { buildDiagnostics, getRouteRulesMatching, isGeneratedPayloadRouteRule, i
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
 import { resolveModulePath } from 'exsolve'
+import { withTrailingSlash } from 'ufo'
 import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
@@ -618,6 +619,15 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     }
     nitro.options.prerender.routes = Array.from(prerenderRoutes)
   })
+
+  if (nuxt.options.router.options.trailingSlash === 'always') {
+    // the paths of route rules have no trailing slash, and no page matches them without it
+    nuxt.hook('prerender:routes', ({ routes }) => {
+      for (const route of prerenderRoutes) {
+        if (routes.delete(route)) { routes.add(withTrailingSlash(route)) }
+      }
+    })
+  }
 
   nuxt.hook('imports:sources', (sources) => {
     sources.push(...pagesImportPresets)
