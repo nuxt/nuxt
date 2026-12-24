@@ -107,7 +107,7 @@ const framework: NuxtFramework = vueFramework
 const fallbackCompatibilityDate: DateString = '2025-07-15'
 
 // TODO: remove in Nuxt 6, with `NUXT_B5030` and `NUXT_B5043`
-const REMOVED_EXPERIMENTAL_OPTIONS = ['alwaysRunFetchOnKeyChange', 'asyncCallHook', 'clientFallback', 'clientNodePlaceholder', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'parseErrorData', 'pendingWhenIdle', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'viteEnvironmentApi']
+const REMOVED_EXPERIMENTAL_OPTIONS = ['alwaysRunFetchOnKeyChange', 'asyncCallHook', 'clientFallback', 'clientNodePlaceholder', 'experimentalRouter', 'externalVue', 'headNext', 'inlineErrorRendering', 'normalizeComponentNames', 'parseErrorData', 'pendingWhenIdle', 'renderJsonPayloads', 'routeTypedFetch', 'serverAppConfig', 'staticRoutes', 'typedPages', 'viteEnvironmentApi']
 const REMOVED_OPTIONS = ['generate']
 const REMOVED_APP_OPTIONS = ['rootId', 'teleportId']
 const REMOVED_UNHEAD_OPTIONS = ['legacy']
