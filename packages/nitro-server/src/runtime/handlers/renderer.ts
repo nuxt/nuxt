@@ -22,6 +22,11 @@ if (NUXT_ASYNC_CONTEXT && !('AsyncLocalStorage' in globalThis)) {
 const renderer = createNuxtRenderer(rendererInstance)
 
 async function render (event: H3Event): Promise<Response> {
+  if (import.meta.dev) {
+    // provided by `DeferredNitroAppPlugin`
+    const nitroApp = await import('nitro/app')
+    await (nitroApp as { ready?: () => Promise<void> }).ready?.()
+  }
   // the render event is built here rather than by h3's routing, so nitro's `request`
   // hook never saw it and the v2 decoration has to be applied directly
   if (legacyCompat) {

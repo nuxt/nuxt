@@ -11,6 +11,7 @@ import { parseModule } from '../../core/utils/parse.ts'
 import { hashChunkRef, toChunkRef } from './compiler/paths.ts'
 import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
+import { IslandsSsrRuntimeImportPlugin, SSR_RUNTIME_MODULE } from './compiler/ssr-runtime-import.ts'
 import { ssrVNodeBranchTransform } from './compiler/ssr-vnode-branch.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
 import { type ComponentIndex, canonicalPath, collectSfcFiles, createCanonicalPathCache, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
@@ -20,7 +21,6 @@ import { DEVICE_PREFIX_RE, type ServerOnlyFiles, canonicalize, deviceRefusal, id
 type WebpackBuildContext = Extract<NativeBuildContext, { framework: 'webpack' }>
 type WebpackCompiler = WebpackBuildContext['compiler']
 
-const SSR_RUNTIME_MODULE = '#islands-v2/ssr/ssr-runtime'
 const STYLE_QUERY_RE = /[?&]type=style/
 const MACRO_QUERY_RE = /[?&]macro=true/
 // An `import`, a `require()` and a `new URL()` each match other conditions of a package export.
@@ -338,6 +338,8 @@ export function IslandsV2Plugins (nuxt: Nuxt): Plugin[] {
         : undefined,
     }),
     ...islandsV2ServerOnlyPlugin({ registry: registryOf(nuxt), serverOnlyFiles }),
+    // a build tree-shakes the re-exports of the runtime module
+    ...nuxt.options.dev ? [IslandsSsrRuntimeImportPlugin().vite() as Plugin] : [],
   ]
 }
 

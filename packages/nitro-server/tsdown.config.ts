@@ -23,6 +23,7 @@ export default defineConfig([
     deps: {
       onlyBundle: [],
       neverBundle: [
+        '#app/entry',
         '#internal/nuxt/paths',
         '#internal/dev-server-logs-options',
         '#internal/nuxt.config.mjs',

@@ -12,7 +12,6 @@ import { glob } from 'tinyglobby'
 import { consola } from 'consola'
 import { dirname, join, normalize, relative, resolve } from 'pathe'
 import { joinURL } from 'ufo'
-import { packTar, unpackTar } from 'modern-tar'
 import type { BuildEnvironment, Plugin as VitePlugin } from 'vite'
 
 import { generateApp } from './app.ts'
@@ -1185,7 +1184,7 @@ async function readFileWithMeta (dir: string, fileName: string, count = 0): Prom
   }
 }
 
-type TarEntries = Awaited<ReturnType<typeof unpackTar>>
+type TarEntries = Awaited<ReturnType<typeof import('modern-tar').unpackTar>>
 
 /** The entries of a cache archive, or `undefined` when it is missing, unreadable or empty. */
 async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
@@ -1193,6 +1192,7 @@ async function readTar (cacheFile: string): Promise<TarEntries | undefined> {
     return
   }
   try {
+    const { unpackTar } = await import('modern-tar')
     const files = await unpackTar(await readFile(cacheFile))
     return files.length ? files : undefined
   } catch (err) {
@@ -1282,6 +1282,7 @@ async function packFiles (dir: string, names: string[]): Promise<Uint8Array> {
       entries.push(file)
     }
   }
+  const { packTar } = await import('modern-tar')
   return packTar(entries.map(({ name, data, attrs }) => ({
     header: {
       name,
