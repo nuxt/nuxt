@@ -109,7 +109,7 @@ Nuxt prepares the route rules before Nitro reads them, including any that module
 
 - On Nitro v3, `redirect.statusCode` is applied as `redirect.status`, with a warning. Nitro v2 reads `redirect.statusCode` and ignores `redirect.status`.
 - On Nitro v3, a route pattern can contain only one catch-all (`*`, `**`, or a named parameter with `*` or `+`, such as `:path+`), and the build fails otherwise.
-- With [`router.options.sensitive: false`](/docs/guide/recipes/custom-routing#route-rules-with-case-insensitive-routing), route rules also match a request whose path differs only in casing.
+- With [`router.options.caseSensitive: false`](/docs/guide/recipes/custom-routing#route-rules-with-case-insensitive-routing), route rules also match a request whose path differs only in casing.
 - With payload extraction enabled (the default), routes with caching, redirect, proxy, headers or CORS rules get a matching rule for their `_payload.json` URL. See [Payloads of Cached Pages](/docs/guide/nitro/cache#payloads-of-cached-pages).
 
 ### Prerendering
