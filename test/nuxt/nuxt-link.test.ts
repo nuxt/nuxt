@@ -524,6 +524,16 @@ describe('custom slot navigate', () => {
   })
 })
 
+describe('custom slot root', () => {
+  it.each(['/custom-root', 'https://example.com/'])('passes the attributes of a custom link to %s to a single root', async (to) => {
+    const el = await mountSuspended(defineComponent({
+      setup: () => () => h(NuxtLink, { to, custom: true, class: 'from-link' }, { default: () => [h('i', 'one')] }),
+    }))
+    expect(el.html()).toBe('<i class="from-link">one</i>')
+    el.unmount()
+  })
+})
+
 describe('custom slot route', () => {
   it('parses the query the same way the router does', async () => {
     let slotQuery: Record<string, unknown> | undefined

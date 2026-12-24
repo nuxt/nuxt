@@ -416,7 +416,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       prefetched: false,
       shouldPrefetch: () => false,
     })
-    return vnodes
+    return preferSingleRoot(vnodes)
   }
 
   const component = defineComponent({
@@ -533,7 +533,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
       // Prefetching
       const prefetched = shallowRef(false)
       const el = import.meta.server ? undefined : ref<HTMLElement | null>(null)
-      const elRef = import.meta.server ? undefined : (ref: any) => { el!.value = props.custom ? ref?.$el?.nextElementSibling : ref?.$el }
+      const elRef = import.meta.server ? undefined : (ref: any) => { el!.value = ref?.$el }
 
       function prefetchOn (mode: 'visibility' | 'interaction'): boolean | undefined {
         return typeof props.prefetchOn === 'string' ? props.prefetchOn === mode : (props.prefetchOn?.[mode] ?? options.prefetchOn?.[mode])
@@ -663,7 +663,7 @@ export function defineNuxtLink (options: NuxtLinkOptions): NuxtLinkComponent & R
             return null
           }
 
-          return slots.default(getCustomSlotProps())
+          return preferSingleRoot(slots.default(getCustomSlotProps()))
         }
 
         if (!isExternal.value && !download.value && !hasTarget.value && !isHashLinkWithoutHashMode(to.value)) {
@@ -966,6 +966,11 @@ export function guardEvent (e: MouseEvent, anchor: Element | undefined): boolean
 const routerLinkClasses = new Map<string, LinkClass>()
 
 /** The `linkClass` of the experimental `<RouterLink>` for these classes, the same function for the same classes. */
+/** A single root gets the attributes of the link, and renders without a fragment. */
+function preferSingleRoot (vnodes: VNode[] | undefined): VNode | VNode[] | undefined {
+  return vnodes?.length === 1 ? vnodes[0] : vnodes
+}
+
 function getRouterLinkClass (active: string, exact: string): LinkClass {
   const key = active + ' ' + exact
   let linkClass = routerLinkClasses.get(key)
