@@ -5,7 +5,7 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
-import { defu } from 'defu'
+import { createDefu, defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
@@ -18,12 +18,36 @@ import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
 import { resolveDeclarationPathSync } from './types.ts'
+
 import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
 import type { LayerDirectories } from './layers.ts'
+
+// TypeScript only accepts one ES lib version in `compilerOptions.lib`.
+// When a user overrides the ES version (e.g. `ES2022`), replace Nuxt's
+// default `ESNext` instead of merging both, while still merging other libs.
+const esLibVersionRE = /^es(?:next|\d{4})$/i
+const isEsLibVersion = (entry: unknown): entry is string =>
+  typeof entry === 'string' && esLibVersionRE.test(entry)
+
+const defuTsConfig = createDefu((object, key, value) => {
+  if (
+    key === 'lib'
+    && Array.isArray(value)
+    && Array.isArray(object[key])
+    && value.some(isEsLibVersion)
+  ) {
+    (object as Record<string, unknown>)[String(key)] = [
+      ...value,
+      ...object[key].filter((entry: unknown) => !isEsLibVersion(entry)),
+    ]
+    return true
+  }
+  return false
+})
 
 /**
  * Renders given template during build into the virtual file system (and optionally to disk in the project `buildDir`)
@@ -575,7 +599,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const userExclude = [...(nuxt.options.typescript?.tsConfig?.exclude ?? []), ...(nuxt.options.typescript?.appTsConfig?.exclude ?? [])]
 
   // https://www.totaltypescript.com/tsconfig-cheat-sheet
-  const baseTsConfig = defu(nuxt.options.typescript?.tsConfig, {
+  const baseTsConfig = defuTsConfig(nuxt.options.typescript?.tsConfig, {
     compilerOptions: {
       /* Base options: */
       esModuleInterop: true,
@@ -635,7 +659,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
-  const tsConfig: TSConfig = defu(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
+  const tsConfig: TSConfig = defuTsConfig(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
     compilerOptions: { tsBuildInfoFile: tsBuildInfoFile('tsconfig.app') },
   } satisfies TSConfig)
 

@@ -436,6 +436,27 @@ describe('tsConfig generation', () => {
     }
   })
 
+  it('should allow overriding the ES lib version without dropping other default libs (#37718)', async () => {
+    const perContext = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        appTsConfig: { compilerOptions: { lib: ['ES2022', 'mergedValue'] } },
+      },
+    }))
+    expect(perContext.tsConfig.compilerOptions?.lib).toContain('ES2022')
+    expect(perContext.tsConfig.compilerOptions?.lib).toContain('mergedValue')
+    expect(perContext.tsConfig.compilerOptions?.lib).toContain('dom')
+    expect(perContext.tsConfig.compilerOptions?.lib).not.toContain('ESNext')
+
+    const global = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        tsConfig: { compilerOptions: { lib: ['ES2020'] } },
+      },
+    }))
+    expect(global.tsConfig.compilerOptions?.lib).toContain('ES2020')
+    expect(global.tsConfig.compilerOptions?.lib).toContain('dom')
+    expect(global.tsConfig.compilerOptions?.lib).not.toContain('ESNext')
+  })
+
   it('should resolve the node tsconfig as nodenext so unloadable syntax is reported', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig } = await _generateTypes(mockNuxtWithOptions({
       future: { compatibilityVersion: 5 },
