@@ -200,15 +200,36 @@ function genRecordFields ({ entry, path, isMatchable }: FlatRecord): [string, st
 const ROUTES_HMR_CODE = /* js */`
 if (import.meta.hot) {
   import.meta.hot.accept((mod) => {
+    // the new module has a syntax error
+    if (!mod) { return }
     const router = import.meta.hot.data.router
     if (!router?._hmrReplaceResolver) {
       import.meta.hot.invalidate('[nuxt] Cannot replace routes because there is no active router. Reloading.')
       return
     }
-    router._hmrReplaceResolver(mod.createResolver())
-    // Resolve the current path against the new routes to get updated meta
+    const resolver = mod.createResolver()
+    if (resolver.addRoute) {
+      // keep the routes added at runtime
+      const generated = new Set(records)
+      for (const record of router.options.resolver.getRoutes()) {
+        if (generated.has(record)) { continue }
+        for (const key of ['parent', 'aliasOf']) {
+          if (generated.has(record[key])) { record[key] = resolver.getRoute(record[key].name) || record[key] }
+        }
+        resolver.addRoute(record)
+      }
+    }
+    router._hmrReplaceResolver(resolver)
+    router.options.resolver = resolver
     const route = router.currentRoute.value
     const newRoute = router.resolve(route.fullPath)
+    const locationKey = ({ name, params, matched }) => JSON.stringify([name, params, matched.map(record => record.name)], (_, value) =>
+      typeof value === 'symbol' || typeof value === 'bigint' ? typeof value + String(value) : value)
+    if (locationKey(route) !== locationKey(newRoute)) {
+      router.replace({ path: route.path, query: route.query, hash: route.hash, force: true }).catch(() => {})
+      return
+    }
+    // a navigation would mount the page again and lose its state
     for (const key of Object.keys(route.meta)) {
       delete route.meta[key]
     }
@@ -218,8 +239,7 @@ if (import.meta.hot) {
 
 export function handleHotUpdate (router) {
   if (import.meta.hot) {
-    import.meta.hot.data ||= {}
-    import.meta.hot.data.router = router
+    (import.meta.hot.data ||= {}).router = router
   }
 }
 `

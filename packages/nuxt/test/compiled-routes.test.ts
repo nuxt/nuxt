@@ -2,9 +2,11 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { createMemoryHistory } from 'vue-router'
+import { experimental_createRouter } from 'vue-router/experimental'
 import type { NuxtPage } from 'nuxt/schema'
-import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
+import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_Router, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 import { genRoutes } from '../src/pages/routes.ts'
 import { createPagesContext } from '../src/pages/context.ts'
 import { augmentPages } from '../src/pages/utils.ts'
@@ -40,7 +42,7 @@ const dir = mkdtempSync(join(tmpdir(), 'nuxt-experimental-routes-'))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 type Resolver = EXPERIMENTAL_RouterOptions['resolver']
-type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], createResolver: () => Resolver, prerenderPaths: string[], pagePaths: string[] }
+type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], createResolver: () => Resolver, prerenderPaths: string[], pagePaths: string[], handleHotUpdate: (router: EXPERIMENTAL_Router) => void }
 
 type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash' | 'resolver' | 'paramParsers'>>
 
@@ -431,6 +433,66 @@ describe('compiled routes', () => {
       { name: 'b', path: '/b', file, components: { default: file, aside: file }, props: { default: true, aside: false } as any },
     ])
     expect(records.map(record => record.props)).toEqual([{ default: true }, { default: true, aside: false }])
+  })
+
+  describe('hot updates', () => {
+    type Accept = (mod: RoutesModule) => void
+    async function setup (before: NuxtPage[], path: string, options?: MatchOptions) {
+      const hot = { data: {} as Record<string, unknown>, accept: (cb: Accept) => { accept = cb }, invalidate: vi.fn() }
+      let accept: Accept
+      vi.stubGlobal('__TEST_HOT__', hot)
+      onTestFinished(() => { vi.unstubAllGlobals() })
+      const { resolver, handleHotUpdate } = await load(before, options)
+      const router = experimental_createRouter({ history: createMemoryHistory(), resolver })
+      handleHotUpdate(router)
+      router.beforeResolve((to) => {
+        // the page files do not exist
+        for (const record of to.matched) { record.components = { default: {} } }
+      })
+      for (const record of (resolver as EXPERIMENTAL_ResolverDynamic).getRoutes()) { record.components = { default: {} } }
+      await router.push(path)
+      const navigations = vi.fn()
+      router.afterEach(navigations)
+      return {
+        router,
+        navigations,
+        async update (after: NuxtPage[]) {
+          // the new module registers its own callback, Vite calls the previous one
+          const acceptUpdate = accept
+          const mod = await load(after, options)
+          for (const record of mod.records) { record.components = { default: {} } }
+          acceptUpdate(mod)
+          expect(hot.invalidate).not.toHaveBeenCalled()
+          await new Promise(resolve => setTimeout(resolve))
+        },
+      }
+    }
+    const page = (name: string, meta?: NuxtPage['meta'], path = '/users/:id()'): NuxtPage => ({ name, path, file: '/app/pages/users/[id].vue', meta })
+
+    it('updates the name and the params of the current route', async () => {
+      const { router, update } = await setup([page('user')], '/users/1?q=a#b')
+      await update([page('member', undefined, '/users/:userId()')])
+      expect(router.currentRoute.value).toMatchObject({ name: 'member', params: { userId: '1' }, fullPath: '/users/1?q=a#b' })
+    })
+
+    it('does not navigate when only `meta` changes', async () => {
+      const { router, navigations, update } = await setup([page('user', { a: 1 })], '/users/1')
+      await update([page('user', { b: 2 })])
+      expect(router.currentRoute.value.meta).toEqual({ b: 2 })
+      expect(navigations).not.toHaveBeenCalled()
+    })
+
+    it('keeps the routes added at runtime with resolver: dynamic', async () => {
+      const { router, update } = await setup([page('user')], '/users/1', { resolver: 'dynamic' })
+      const resolver = () => router.options.resolver as EXPERIMENTAL_ResolverDynamic
+      resolver().addRoute({ name: 'runtime', path: '/runtime', components: { default: {} } })
+      await update([page('member')])
+      expect(router.resolve('/runtime').name).toBe('runtime')
+      expect(router.resolve('/users/1').name).toBe('member')
+      // routes added after the update are for the active resolver
+      resolver().addRoute({ name: 'later', path: '/later', components: { default: {} } })
+      expect(router.resolve('/later').name).toBe('later')
+    })
   })
 
   it('reports page paths that are only known at runtime', async () => {

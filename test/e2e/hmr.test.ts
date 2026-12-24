@@ -184,6 +184,26 @@ test('HMR for page meta crossing the static extraction boundary', async ({ page,
   expect(page).toHaveNoErrorsOrWarnings()
 })
 
+test('HMR for the name and the params of the current route', async ({ page, goto }) => {
+  const write = (options: string) => fixture.write('app/pages/hmr-route.vue', `<script setup lang="ts">
+definePage(${options})
+</script>
+
+<template>
+  <pre data-testid="route">{{ $route.name }} {{ JSON.stringify($route.params) }}</pre>
+</template>
+`)
+  write(`{ name: 'before' }`)
+  const route = page.getByTestId('route')
+
+  await poll(async () => (await page.request.get('/hmr-route')).status(), 20_000).toBe(200)
+  await goto('/hmr-route?n=1')
+  await expect(route).toHaveText('before {}')
+
+  write(`{ name: 'after', params: { query: { n: 'int' } } }`)
+  await expect(route).toHaveText('after {"n":1}', { timeout: 10_000 })
+})
+
 for (const block of ['template', 'script']) {
   test(`HMR on page should keep ref state when updating ${block}`, async ({ goto, page }) => {
     await goto('/state-component')
