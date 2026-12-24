@@ -1,4 +1,5 @@
-import { promises as fs, realpathSync } from 'node:fs'
+import { promises as fs, readdirSync, realpathSync } from 'node:fs'
+import { basename as nativeBasename, dirname as nativeDirname, join as nativeJoin } from 'node:path'
 import type { Component } from '@nuxt/schema'
 import { resolveFiles } from '@nuxt/kit'
 import { componentDiagnostics } from '@nuxt/kit/internal'
@@ -209,10 +210,67 @@ export function canonicalPath (path: string): string {
   path = path.split('?')[0]!
   if (!isAbsolute(path)) { return path }
   try {
-    return normalize(realpathSync.native(path))
+    return normalize(onDiskCase(realpathSync.native(path)))
   } catch {
     return normalize(path)
   }
+}
+
+// `realpath` keeps the input casing on case-insensitive Linux mounts.
+function onDiskCase (path: string): string {
+  const parent = nativeDirname(path)
+  if (parent === path) { return path }
+  const actualParent = onDiskCase(parent)
+  const name = nativeBasename(path)
+  const current = nativeJoin(actualParent, name)
+  if (!preservesInputCase(actualParent, name)) { return current }
+  let entries: string[]
+  try {
+    entries = readdirSync(actualParent)
+  } catch {
+    return current
+  }
+  if (entries.includes(name)) { return current }
+  const folded = foldCase(name)
+  let match: string | undefined
+  for (const entry of entries) {
+    if (foldCase(entry) !== folded) { continue }
+    if (match !== undefined) { return current }
+    match = entry
+  }
+  return nativeJoin(actualParent, match ?? name)
+}
+
+function preservesInputCase (parent: string, name: string): boolean {
+  const swapped = swapCase(name)
+  if (swapped === name) { return false }
+  const alt = nativeJoin(parent, swapped)
+  try {
+    return realpathSync.native(alt) === alt
+  } catch {
+    return false
+  }
+}
+
+function swapCase (name: string): string {
+  let fallback: string | undefined
+  let offset = 0
+  for (const ch of name) {
+    const next = offset + ch.length
+    const lower = ch.toLowerCase()
+    if (lower !== ch) { return name.slice(0, offset) + lower + name.slice(next) }
+    const upper = ch.toUpperCase()
+    if (upper !== ch) {
+      if (upper.length === ch.length) { return name.slice(0, offset) + upper + name.slice(next) }
+      fallback ??= name.slice(0, offset) + upper + name.slice(next)
+    }
+    offset = next
+  }
+  return fallback ?? name
+}
+
+function foldCase (name: string): string {
+  return name.normalize('NFC').toLowerCase().toUpperCase().toLowerCase().normalize('NFC')
 }
 
 // The casings Vue tries for a template tag, in its order.

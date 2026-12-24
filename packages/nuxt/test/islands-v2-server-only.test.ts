@@ -266,6 +266,34 @@ describe('islandsV2ServerOnlyPlugin', () => {
     await expect(setup({ serverOnly: [secret] }).load(lowerCased)).rejects.toThrow('`components/Secret.server.vue` is server-only')
   })
 
+  it('matches a server-only file imported with another case when `realpath` keeps the input case', async () => {
+    spyRealPathKeepingInputCase()
+    for (const id of [
+      join(components, 'secret.server.vue'),
+      join(root, 'COMPONENTS', 'secret.server.vue'),
+      `${join(root, 'COMPONENTS', 'secret.server.vue')}?raw`,
+    ]) {
+      await expect(setup({ serverOnly: [secret] }).load(id), id).rejects.toThrow('`components/Secret.server.vue` is server-only')
+    }
+  })
+
+  it.each([
+    ['different normalization and case', 'Café.server.vue'.normalize('NFD'), 'café.server.vue'.normalize('NFC')],
+    ['final sigma case alias', '\u03A3.server.vue', '\u03C2.server.vue'],
+    ['sharp s case alias', '\u00DF.server.vue', 'SS.server.vue'],
+    ['capital sharp s case alias', '\u1E9E.server.vue', '\u00DF.server.vue'],
+  ])('matches a server-only file imported through a %s when `realpath` keeps the input case', async (_, storedName, aliasName) => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const file = join(dir, storedName)
+      writeFileSync(file, SECRET_SOURCE)
+      spyRealPathKeepingInputCase()
+      await expect(setup({ serverOnly: [file] }).load(join(dir, aliasName))).rejects.toThrow(REFUSED)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('matches a server-only file imported through another name of it, as the file system resolves it', async ({ skip }) => {
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
     try {
@@ -462,6 +490,10 @@ function spyRealPath () {
     if (/^[/\\]{2}/.test(path)) { throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' }) }
     return native(path)
   }) as typeof native)
+}
+
+function spyRealPathKeepingInputCase () {
+  return vi.spyOn(realpathSync, 'native').mockImplementation(((path: string) => path) as typeof realpathSync.native)
 }
 
 function registry (targets: string[]): IslandsV2Registry {
