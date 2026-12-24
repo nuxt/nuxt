@@ -164,6 +164,9 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
           consumer: 'server',
           dev: {
             warmup: warmupEntries(nuxt, serverEntry),
+            // Vite's SSR pre-transforms can repopulate a module's transform result before the
+            // SSR runner refetches an invalidated dependency, leaving a stale evaluation.
+            preTransformRequests: false,
           },
           ...ssrEnvironment(nuxt, serverEntry, viteConfig),
         },
