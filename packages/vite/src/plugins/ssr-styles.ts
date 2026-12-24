@@ -570,6 +570,9 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
             const res = await this.resolve(id, importer, { ..._options, skipSelf: true })
             if (res) {
+              if (importer === clientEntry && IS_CSS_RE.test(res.id) && typeof options.shouldInline === 'function' && !options.shouldInline(res.id)) {
+                return res
+              }
               return {
                 ...res,
                 moduleSideEffects: false,
@@ -790,6 +793,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                 const s = rolldownString(code, id, meta)
                 for (const file of options.globalCSS) {
                   const resolved = await this.resolve(file) ?? await this.resolve(file, id)
+                  if (resolved && typeof options.shouldInline === 'function' && !options.shouldInline(resolved.id)) {
+                    s.prepend(`${genImport(file)}\n`)
+                    continue
+                  }
                   const fileInline = withInlineQuery(file)
                   const res = await this.resolve(fileInline) ?? await this.resolve(fileInline, id)
                   if (!resolved || !res) {

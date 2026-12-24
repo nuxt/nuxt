@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import process from 'node:process'
-import { rm } from 'node:fs/promises'
+import { readFile, rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -274,6 +274,30 @@ describe('ssr styles', () => {
       expect(inlined).toContain(css)
     }
     expect(html).not.toMatch(/<link[^>]+rel="stylesheet"/)
+  }, 240 * 1000)
+
+  it('keeps global CSS rejected by an inlineStyles predicate in the client stylesheet when ssr is false', async () => {
+    await writeApp({
+      'app/assets/keep-linked.css': '.keep-linked{color:#123457}',
+      'app/assets/inline-me.css': '.inline-me{color:#abcdef}',
+    })
+
+    await build({
+      ssr: false,
+      css: ['~/assets/keep-linked.css', '~/assets/inline-me.css'],
+      features: { inlineStyles: id => !!id && !id.includes('keep-linked.css') },
+    })
+
+    const html = await render()
+    const inlined = inlinedStyles(html)
+    expect(inlined).toContain('.inline-me{color:#abcdef}')
+    expect(inlined).not.toContain('.keep-linked')
+
+    const href = html.match(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/)?.[1]
+    expect(href).toBeDefined()
+    const linked = await readFile(join(testDir, '.output/public', href!.replace(/^\//, '')), 'utf-8')
+    expect(linked).toContain('.keep-linked{color:#123457}')
+    expect(linked).not.toContain('.inline-me')
   }, 240 * 1000)
 
   it('skips ssr styles plugin when ssr is false and inlineStyles is not enabled', async () => {
