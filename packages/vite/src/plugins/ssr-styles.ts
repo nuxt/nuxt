@@ -62,7 +62,7 @@ function wrapStringGenerateScopedName (
 type SavedSets = Array<[string, string[]]>
 
 export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
-  if (nuxt.options.dev) { return }
+  if (nuxt.options.dev || (!nuxt.options.ssr && !nuxt.options.features.inlineStyles)) { return }
 
   const envApi = !useServerBuild(nuxt).buildsSeparately
 
@@ -107,9 +107,12 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   // be inlined for one importer while another still relies on the link.
   // A page that is only ever rendered on the client (`ssr: false`) never needs
   // the link either: its CSS is loaded along with its chunk on navigation.
-  const isInlinedForEveryImporter = (cssId: string, spaOnlyPages: Set<string>) => {
+  const isInlinedForEveryImporter = (cssId: string, spaOnlyPages: Set<string>, entryIds: Set<string>) => {
     const consumers = inlinedCSSConsumers.get(cssId)
     if (!consumers) { return false }
+    for (const consumer of consumers) {
+      if (entryIds.has(consumer)) { return true }
+    }
     const seen = new Set<string>()
     const queue = [cssId]
     while (queue.length) {
@@ -125,11 +128,11 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     return true
   }
 
-  const isDroppableCSSFile = (file: string, spaOnlyPages: Set<string>) => {
+  const isDroppableCSSFile = (file: string, spaOnlyPages: Set<string>, entryIds: Set<string>) => {
     const sources = cssSourcesByCSSFile.get(basename(file))
     if (!sources?.size) { return false }
     for (const cssId of sources) {
-      if (!isInlinedForEveryImporter(cssId, spaOnlyPages)) { return false }
+      if (!isInlinedForEveryImporter(cssId, spaOnlyPages, entryIds)) { return false }
     }
     return true
   }
@@ -256,7 +259,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     const spaOnlyPages = new Set(nuxt.options._spaOnlyPageSources)
     for (const chunk of Object.values(manifest)) {
       if (!chunk.css?.length) { continue }
-      chunk.css = chunk.css.filter(file => !(isDroppableCSSFile(file, spaOnlyPages) && dropCSSFile(file, entryIds)))
+      chunk.css = chunk.css.filter(file => !(isDroppableCSSFile(file, spaOnlyPages, entryIds) && dropCSSFile(file, entryIds)))
     }
 
     setBuildOutput('entryIds', () => `export default ${JSON.stringify(Array.from(entryIds))}`, nuxt)
@@ -518,7 +521,6 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
     },
     applyToEnvironment (environment) {
       if (environment.name !== 'client' && environment.name !== 'ssr') { return false }
-      if (environment.name === 'ssr' && !nuxt.options.ssr && !nuxt.options.features.inlineStyles) { return false }
       return {
         name: `nuxt:ssr-styles:${environment.name}`,
         enforce: 'pre',
