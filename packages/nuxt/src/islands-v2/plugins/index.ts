@@ -200,12 +200,17 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
     return real
   }
   const findServerOnly = async (ctx: UnpluginBuildContext, candidates: string[]) => {
-    const { files, pages } = await getCanonical(ctx)
-    if (!files.size) { return }
+    let pending: ReturnType<typeof canonicalize>
+    let resolved: Awaited<ReturnType<typeof canonicalize>>
+    do {
+      pending = getCanonical(ctx)
+      resolved = await pending
+    } while (cachedCanonical?.canonical !== pending)
+    if (!resolved.files.size) { return }
     for (const candidate of candidates) {
       if (!isAbsolute(candidate)) { continue }
       const real = getRealPath(candidate)
-      if (files.has(real)) { return { file: real, page: pages.has(real) } }
+      if (resolved.files.has(real)) { return { file: real, page: resolved.pages.has(real) } }
     }
   }
 

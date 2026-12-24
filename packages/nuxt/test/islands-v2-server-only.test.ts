@@ -328,6 +328,42 @@ describe('islandsV2ServerOnlyPlugin', () => {
     }
   })
 
+  it('recomputes canonical server-only files if watchChange fires while a load is awaiting resolution', async () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const sub = join(dir, 'components')
+      mkdirSync(sub)
+      const original = join(sub, 'Secret.server.vue')
+      const renamed = join(sub, 'secret.server.vue')
+      writeFileSync(original, SECRET_SOURCE)
+      spyRealPathKeepingInputCase()
+
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let blocked = true
+      const files = { files: new Set([original]), pages: new Set<string>(), clientFiles: new Set(['pkg/Client.vue']) }
+      const [plugin] = islandsV2ServerOnlyPlugin({ registry: registry([]), serverOnlyFiles: () => files })
+      const ctx = {
+        ...context({}, {}, true),
+        resolve: async (id: string) => {
+          if (id === 'pkg/Client.vue' && blocked) {
+            await gate
+          }
+          return null
+        },
+      }
+      const loadPromise = callHook(plugin!, 'load', ctx, renamed)
+      await new Promise(resolve => setTimeout(resolve, 0))
+      renameSync(original, renamed)
+      ;(plugin!.watchChange as (this: object, id: string, change: { event: 'update' }) => void).call(ctx, renamed, { event: 'update' })
+      blocked = false
+      release()
+      await expect(loadPromise).rejects.toThrow(REFUSED)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('refreshes cached directory entries for files created after caching', () => {
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
     try {

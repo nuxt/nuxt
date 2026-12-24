@@ -155,15 +155,20 @@ export function islandsV2ServerOnlyPlugin (options: {
   const findServerOnlyFile = async (ctx: Rollup.PluginContext, candidates: string[]) => {
     const paths = candidates.filter(isAbsolute)
     if (!paths.length) { return }
-    const { files, pages } = await canonicalFiles(ctx)
-    if (!files.size) { return }
+    let pending: Promise<CanonicalFiles>
+    let resolved: CanonicalFiles
+    do {
+      pending = canonicalFiles(ctx)
+      resolved = await pending
+    } while (canonical?.files !== pending)
+    if (!resolved.files.size) { return }
     for (const path of paths) {
       let file = realPaths.get(path)
       if (file === undefined) {
         file = realPath(path, canonicalCache)
         realPaths.set(path, file)
       }
-      if (files.has(file)) { return { file, page: pages.has(file) } }
+      if (resolved.files.has(file)) { return { file, page: resolved.pages.has(file) } }
     }
   }
   const applyToEnvironment: Plugin['applyToEnvironment'] = environment => environment.config.consumer === 'client'
