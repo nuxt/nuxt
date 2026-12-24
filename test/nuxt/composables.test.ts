@@ -24,7 +24,7 @@ import { callOnce } from '#app/composables/once'
 import { useLoadingIndicator } from '#app/composables/loading-indicator'
 import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
-import { encodeRoutePath, encodeURL, resolveRouteObject, useRouter } from '#app/composables/router'
+import { encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
@@ -1936,6 +1936,73 @@ describe('routing utilities: `useRoute`', () => {
     el.unmount()
     router.removeRoute('shared-a')
     router.removeRoute('shared-b')
+  })
+})
+
+describe('routing utilities: in-component route guards', () => {
+  it('delegates onBeforeRouteLeave and onBeforeRouteUpdate to vue-router (#37715)', async () => {
+    const router = useRouter()
+    const calls: string[] = []
+    let blockLeave = false
+
+    router.addRoute({
+      name: 'guard-users-id',
+      path: '/guard-users/:id',
+      component: defineComponent({
+        setup () {
+          onBeforeRouteLeave(() => {
+            calls.push('leave')
+            return !blockLeave
+          })
+          onBeforeRouteUpdate(() => { calls.push('update') })
+          return () => h('div', 'user page')
+        },
+      }),
+    })
+    router.addRoute({
+      name: 'guard-about',
+      path: '/guard-about',
+      component: defineComponent({ setup: () => () => h('div', 'about page') }),
+    })
+
+    const el = await mountSuspended({ setup: () => () => h(NuxtPage) }, { route: '/guard-users/1?tab=overview' })
+    const removeBeforeEach = router.beforeEach(() => { calls.push('beforeEach') })
+    onTestFinished(() => {
+      removeBeforeEach()
+      el.unmount()
+      router.removeRoute('guard-users-id')
+      router.removeRoute('guard-about')
+    })
+
+    calls.length = 0
+
+    await router.push('/guard-users/1?tab=details')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach', 'update'])
+
+    calls.length = 0
+    await router.push('/guard-users/2?tab=details')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach', 'update'])
+
+    calls.length = 0
+    blockLeave = true
+    await router.push('/guard-about')
+    await flushPromises()
+    expect(calls).toEqual(['leave'])
+    expect(router.currentRoute.value.path).toBe('/guard-users/2')
+
+    calls.length = 0
+    blockLeave = false
+    await router.push('/guard-about')
+    await flushPromises()
+    expect(calls).toEqual(['leave', 'beforeEach'])
+    expect(router.currentRoute.value.path).toBe('/guard-about')
+
+    calls.length = 0
+    await router.push('/guard-about?tab=2')
+    await flushPromises()
+    expect(calls).toEqual(['beforeEach'])
   })
 })
 
