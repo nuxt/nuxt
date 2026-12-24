@@ -375,7 +375,7 @@ export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServe
 /**
  * Turn off what this build cannot render with, and report it for the builder's warning.
  */
-function disableUnsupported (nuxt: Nuxt): string[] {
+export function disableUnsupported (nuxt: Nuxt): string[] {
   const unsupported: string[] = []
 
   // TODO: the styles map is only final in the ssr environment's `generateBundle`, after

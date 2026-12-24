@@ -5,7 +5,7 @@ import { bundlerDiagnostics, createServerBuild, kServerApi } from '@nuxt/kit/int
 
 import { bundle } from '../src/index.ts'
 
-function createNuxt (options: { _prepare?: boolean, dev?: boolean, test?: boolean, misconfiguredClientBuild?: boolean, ssr?: boolean, serverHandlers?: ServerHandler[], devServerHandlers?: DevServerHandler[] } = {}): Nuxt {
+function createNuxt (options: { _prepare?: boolean, dev?: boolean, test?: boolean, misconfiguredClientBuild?: boolean, ssr?: boolean, features?: Nuxt['options']['features'], _layers?: Nuxt['options']['_layers'], serverHandlers?: ServerHandler[], devServerHandlers?: DevServerHandler[] } = {}): Nuxt {
   return {
     options: {
       _prepare: false,
@@ -101,6 +101,17 @@ describe('warnings about the build', () => {
     const portable = Object.defineProperty({ route: '/_dev/ok', handler: () => 'ok' }, kServerApi, { value: 'nuxt' })
     expect(await warningsFrom({ dev: true, devServerHandlers: [portable] })).not.toContain('dev server handlers')
     expect(await warningsFrom({ dev: true, devServerHandlers: [{ route: '/_dev/h3', handler: () => 'ok' }] })).toContain('dev server handlers')
+  })
+
+  it('disables and reports inlined styles for `ssr: false` builds', async () => {
+    const features = { inlineStyles: true } as Nuxt['options']['features']
+    const warnings = await warningsFrom({
+      ssr: false,
+      features,
+      _layers: [{ cwd: '/app', config: { rootDir: '/app', features: { inlineStyles: true } } }] as unknown as Nuxt['options']['_layers'],
+    })
+    expect(features.inlineStyles).toBe(false)
+    expect(warnings).toContain('inlined styles (stylesheets are linked instead)')
   })
 })
 
