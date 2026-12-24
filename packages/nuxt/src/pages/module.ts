@@ -631,8 +631,8 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
 
   nuxt.hook('imports:sources', (sources) => {
     sources.push(...pagesImportPresets)
-    // only pages can use `definePage()`
-    sources.push({ imports: ['definePage'], from: 'vue-router/experimental' })
+    // only pages can use `definePage()`, and `vue-router/experimental` declares its global type
+    sources.push({ imports: ['definePage'], from: 'vue-router/experimental', dtsDisabled: true })
     if (nuxt.options.experimental.inlineRouteRules) {
       sources.push(...routeRulesPresets)
     }
