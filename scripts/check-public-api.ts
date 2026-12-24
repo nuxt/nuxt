@@ -58,6 +58,8 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'cssnano',
       'vue',
       'vue-router',
+      // the router Nuxt creates, the default entry in vue-router 6
+      'vue-router/experimental',
       '@vue/compiler-core',
       '@vue/compiler-sfc',
       '@vue/language-core',
@@ -94,6 +96,8 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       // vue core
       'vue',
       'vue-router',
+      // the router Nuxt creates, the default entry in vue-router 6
+      'vue-router/experimental',
       'vue-component-type-helpers',
       // unhead
       '@unhead/vue',
