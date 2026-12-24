@@ -285,13 +285,11 @@ export async function canonicalize (source: ServerOnlyFiles, clientResolvers: Sp
     return new Set(paths.flat(2).filter(path => typeof path === 'string').map(path => realPath(absolutePath(path), cache)))
   }
   const clientFiles = source.clientFiles ?? new Set<string>()
-  // Between absolute paths, no file of `clientFiles` is in `files`.
-  const mayOverlap = [...source.files, ...clientFiles].some(file => !isAbsolute(file))
   const allResolvers = [...clientResolvers, ...serverResolvers]
   const [files, pages, client] = await Promise.all([
     canonicalFiles(source.files, allResolvers),
     canonicalFiles(source.pages, allResolvers),
-    canonicalFiles(mayOverlap ? clientFiles : new Set(), clientResolvers),
+    canonicalFiles(source.files.size ? clientFiles : new Set(), clientResolvers),
   ])
   for (const file of client) {
     files.delete(file)

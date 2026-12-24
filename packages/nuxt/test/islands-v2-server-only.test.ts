@@ -507,6 +507,14 @@ describe('IslandsV2Plugins server-only files', () => {
     for (const id of [islandAll, join(components, 'server-placeholder.js'), dual]) { await expect(load(id)).resolves.toBeUndefined() }
   })
 
+  it('leaves out a server-only file also registered for the client under another case', async () => {
+    spyRealPathKeepingInputCase()
+    const lowerSecret = join(components, 'secret.server.vue')
+    const { load } = createNuxt(true, [component('SecretClient', lowerSecret, { mode: 'client' })])
+    await expect(load(secret)).resolves.toBeUndefined()
+    await expect(load(lowerSecret)).resolves.toBeUndefined()
+  })
+
   describe('components registered by a package export', () => {
     const pkg = join(root, 'node_modules/split-pkg')
 
