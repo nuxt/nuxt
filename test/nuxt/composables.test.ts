@@ -28,7 +28,6 @@ import { encodeRoutePath, encodeURL, resolveRouteObject, useRouter } from '#app/
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
-import routerOptions from '#build/router.options.mjs'
 import { navigateToDefaults } from '#build/nuxt.config.mjs'
 import { captureConsole, withAllowedLogs, withDiagnostics } from '../capture-console.ts'
 import type { ConsoleCapture } from '../capture-console.ts'
@@ -1695,11 +1694,6 @@ describe('routing utilities: `resolveRouteObject`', () => {
     expect(resolveRouteObject({ path: '/test', query })).toBe(useRouter().resolve({ path: '/test', query }).fullPath)
     expect(resolveRouteObject({ path: 'https://example.com/test?flag&empty=&foo=old', query: { foo: 'new' } })).toBe('https://example.com/test?flag=&empty=&foo=new')
     expect(resolveRouteObject({ path: '/test', query: { '?a': '1' } })).toBe(useRouter().resolve({ path: '/test', query: { '?a': '1' } }).fullPath)
-  })
-  it('resolveRouteObject should use `stringifyQuery` from the router options', () => {
-    routerOptions.stringifyQuery = query => Object.keys(query).join(',')
-    onTestFinished(() => { delete routerOptions.stringifyQuery })
-    expect(resolveRouteObject({ path: 'https://example.com/test', query: { a: '1', b: '2' } })).toBe('https://example.com/test?a,b')
   })
 })
 

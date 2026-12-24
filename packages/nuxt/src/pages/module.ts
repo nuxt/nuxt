@@ -46,8 +46,8 @@ export const pagesImportPresets: InlinePreset[] = [
 ]
 
 /** The `router.options` keys the router does not support, in a file or in `nuxt.config`. */
-const UNSUPPORTED_ROUTER_OPTIONS = ['routes', 'sensitive', 'strict', 'end', 'parseQuery']
-const UNSUPPORTED_ROUTER_CONFIG = ['sensitive', 'strict', 'end'] as const
+const UNSUPPORTED_ROUTER_OPTIONS = ['routes', 'sensitive', 'strict', 'end', 'parseQuery', 'stringifyQuery']
+const UNSUPPORTED_ROUTER_CONFIG = ['sensitive', 'strict', 'end', 'stringifyQuery'] as const
 
 export const routeRulesPresets: InlinePreset[] = [
   { imports: ['defineRouteRules'], from: '#app/composables/pages' },

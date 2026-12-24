@@ -1,4 +1,4 @@
-import type { EXPERIMENTAL_RouterOptions, ScrollRestorationPluginOptions, _LocationQueryRaw } from 'vue-router/experimental'
+import type { EXPERIMENTAL_RouterOptions, ScrollRestorationPluginOptions } from 'vue-router/experimental'
 
 // the routes are compiled at build time, with `caseSensitive`, `trailingSlash`, `resolver` and `legacyRouteNames`
 export type RouterOptions = Partial<Omit<EXPERIMENTAL_RouterOptions, 'history' | 'resolver' | 'sensitive' | 'strict' | 'end'>> & {
@@ -26,8 +26,6 @@ export type RouterOptions = Partial<Omit<EXPERIMENTAL_RouterOptions, 'history' |
    * in the experimental router, unless `linkClass` is set.
    */
   linkExactActiveClass?: string
-  /** Stringifies a query object, without a leading `?`. */
-  stringifyQuery?: (query: _LocationQueryRaw) => string
   /**
    * Whether page paths match case-sensitively. Replaces `sensitive`. Only read from
    * `router.options` in `nuxt.config`.

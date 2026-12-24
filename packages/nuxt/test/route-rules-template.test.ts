@@ -385,6 +385,7 @@ describe('router options template', () => {
 
   it('rejects options the router does not support', async () => {
     await expect(getRouterOptionsTemplate('export default { routes: () => [] }')).rejects.toMatchObject({ code: 'NUXT_B4041' })
+    await expect(getRouterOptionsTemplate('export default { stringifyQuery: () => \'\' }')).rejects.toMatchObject({ code: 'NUXT_B4041' })
     await expect(getRouterOptionsTemplate('export default {}', { strict: true })).rejects.toMatchObject({ code: 'NUXT_B4041' })
     await expect(getRouterOptionsTemplate('export default {}', { sensitive: false })).rejects.toMatchObject({ code: 'NUXT_B4041' })
   })
