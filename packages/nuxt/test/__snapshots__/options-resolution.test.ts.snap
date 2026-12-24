@@ -307,6 +307,7 @@ exports[`options resolution > resolves defaults 1`] = `
     "_prepare": false,
     "_rendererPlugins": [],
     "_requiredModules": {},
+    "_serverHead": {},
     "_serverPlugins": [],
     "_serverTemplates": {},
     "_spaOnlyPageSources": [],

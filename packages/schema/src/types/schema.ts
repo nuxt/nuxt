@@ -2105,6 +2105,14 @@ export interface ConfigSchema {
   _rendererPlugins: RendererPluginEntry[]
 
   /**
+   * Head tags added through `setGlobalHead(head, { mode: 'server' })`, which are rendered into
+   * the document with `app.head` and left out of the client bundle.
+   *
+   * @private
+   */
+  _serverHead: Pick<NuxtAppConfig['head'], 'meta' | 'link' | 'style' | 'script' | 'noscript'>
+
+  /**
    * Virtual modules registered for the server build through `addServerTemplate()`, keyed by
    * specifier. Shared with `nitro.virtual`.
    *

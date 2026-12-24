@@ -1,3 +1,4 @@
+import { getServerAppHead } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { TemplateParamsPlugin } from 'unhead/plugins'
 import { createHead, renderSSRHead } from 'unhead/server'
@@ -25,12 +26,24 @@ function renderAttrs (attrs: Record<string, unknown>): string {
 }
 
 /**
+ * Vite adds module scripts, stylesheets and the images of `meta` tags in the document to the
+ * client build, unless they have the `vite-ignore` attribute, which it removes.
+ */
+function getDocumentHead (nuxt: Nuxt): Nuxt['options']['app']['head'] {
+  const head = getServerAppHead(nuxt)
+  const { meta = [], link = [], script = [] } = nuxt.options._serverHead || {}
+  const serverTags = new Set<unknown>([...meta, ...link, ...script])
+  const ignore = <T extends object>(tag: T): T => serverTags.has(tag) ? Object.assign({}, tag, { 'vite-ignore': true }) : tag
+  return { ...head, meta: head.meta?.map(ignore), link: head.link?.map(ignore), script: head.script?.map(ignore) }
+}
+
+/**
  * Renders the payload and the head entries configured in `app.head`. Anything registered at runtime
  * (`useHead`, `definePageMeta`) is applied by unhead once the app mounts, so it is
  * intentionally absent from the static shell.
  */
 function renderConfiguredHead (nuxt: Nuxt): SSRHeadPayload {
-  const head = nuxt.options.app.head
+  const head = getDocumentHead(nuxt)
   const unhead = createHead({ disableDefaults: true, plugins: [TemplateParamsPlugin], init: [head] })
   unhead.push({ script: [renderPayload(nuxt)] }, { tagPosition: 'bodyClose', tagPriority: 'high' })
 

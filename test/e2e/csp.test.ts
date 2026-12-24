@@ -25,6 +25,10 @@ function getViolations (page: Page): Promise<RecordedViolation[]> {
   return page.evaluate(() => (window as any).__cspViolations || [])
 }
 
+function countServerHeadScripts (page: Page): Promise<number> {
+  return page.evaluate(() => Array.from(document.scripts).filter(script => script.textContent?.includes('__serverHeadRuns')).length)
+}
+
 test.describe.configure({ mode: 'serial' })
 
 test.use({
@@ -248,6 +252,30 @@ test.describe('built-in CSP', () => {
       expect(await getViolations(page)).toEqual([])
     })
   }
+
+  for (const path of ['/', '/streaming', '/spa', '/static', '/cached']) {
+    test(`runs a head script added by a module with \`mode: 'server'\` once on ${path}`, async ({ page, goto, isDev }) => {
+      test.skip(isDev && (path === '/static' || path === '/cached'), 'prerendering and route rule caching only run in production builds')
+
+      await installViolationTracker(page)
+      await goto(path)
+
+      expect(await page.evaluate(() => (window as any).__serverHeadRuns)).toBe(1)
+      expect(await countServerHeadScripts(page)).toBe(1)
+      expect(await getViolations(page)).toEqual([])
+    })
+  }
+
+  test('keeps a head script added with `mode: \'server\'` across client-side navigation', async ({ page, goto }) => {
+    await installViolationTracker(page)
+    await goto('/')
+    await page.click('#nav-client')
+    await page.locator('#nav-heading').waitFor()
+
+    expect(await page.evaluate(() => (window as any).__serverHeadRuns)).toBe(1)
+    expect(await countServerHeadScripts(page)).toBe(1)
+    expect(await getViolations(page)).toEqual([])
+  })
 
   test('authorizes static spaLoadingTemplate inline styles and scripts on ssr: false routes', async ({ fetch, page, goto }) => {
     const res = await fetch('/spa')

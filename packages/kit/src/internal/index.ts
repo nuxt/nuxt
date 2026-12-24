@@ -85,6 +85,7 @@ export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 
 export { compileCsp, getStaticCsp, insertStaticCsp } from './csp.ts'
+export { getServerAppHead } from './head.ts'
 export { addClientBuildState, buildClientAndServer, restoreClientBuildState, saveClientBuildState, waitForClientBuild } from './client-build-state.ts'
 export type { ClientBuildState } from './client-build-state.ts'
 

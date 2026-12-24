@@ -6,6 +6,7 @@ import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
 import { compileCsp } from './csp.ts'
+import { getServerAppHead } from './head.ts'
 import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
@@ -162,7 +163,7 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_DEFER_PREFETCH_HINTS: String(!!nuxt.options.experimental.deferPrefetchHints),
     NUXT_CSP: String(!!csp),
     NUXT_CSP_POLICY: JSON.stringify(csp) ?? 'undefined',
-    appHead: JSON.stringify(app.head),
+    appHead: JSON.stringify(getServerAppHead(nuxt)),
     appRootTag: JSON.stringify(app.rootTag),
     appRootAttrs: JSON.stringify(app.rootAttrs),
     appTeleportTag: JSON.stringify(app.teleportTag),

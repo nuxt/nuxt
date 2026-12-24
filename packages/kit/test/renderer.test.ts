@@ -91,6 +91,12 @@ describe('getRendererConfig', () => {
     expect(getRendererConfig({}, nuxt({ experimental: { speculationRules: true } }))).toContain('export const NUXT_SPECULATION_RULES = true')
   })
 
+  it('renders the tags that are left out of the client bundle with `app.head`', () => {
+    const code = getRendererConfig({}, nuxt({ _serverHead: { script: [{ innerHTML: 'a()' }] } }))
+
+    expect(code).toContain('export const appHead = {"title":"app","script":[{"innerHTML":"a()"}]}')
+  })
+
   it('provides `NUXT_JSON_PAYLOADS` to a host that can render JS payloads', () => {
     expect(exportedNames(getRendererConfig({}, nuxt()))).not.toContain('NUXT_JSON_PAYLOADS')
     expect(getRendererConfig({}, nuxt({ experimental: { renderJsonPayloads: false } }))).toContain('export const NUXT_JSON_PAYLOADS = false')
