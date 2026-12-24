@@ -5,7 +5,7 @@ import { glob } from 'tinyglobby'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { fetch, useTestContext } from '@nuxt/test-utils/e2e'
 
-import { isDev, isNitropack, runsOnceInMatrix, runsOncePerBuildInMatrix, withMatrix } from './matrix'
+import { builder, isDev, isNitropack, runsOnceInMatrix, runsOncePerBuildInMatrix, serverBuilderConfig } from './matrix'
 import { buildInProcess, fixturePath, setupFixture } from './utils'
 
 const rootDir = fixturePath('csp')
@@ -32,7 +32,7 @@ async function clientFilesWithScript (publicDir: string) {
   return sources.filter(([, source]) => source.includes('__serverHeadRuns')).map(([file]) => file)
 }
 
-await setupFixture('csp', runsOncePerBuildInMatrix, { nuxtConfig: withMatrix({}) })
+await setupFixture('csp', runsOncePerBuildInMatrix, { nuxtConfig: { ...serverBuilderConfig, builder } })
 
 describe.skipIf(!runsOncePerBuildInMatrix)('head tags added by a module with `mode: \'server\'`', () => {
   it.each(['/', '/spa'])('are rendered once into %s and allowed by its policy', async (path) => {
