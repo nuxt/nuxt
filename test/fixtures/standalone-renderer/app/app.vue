@@ -19,6 +19,10 @@ if (path.startsWith('/prefetch-links')) {
 if (path.startsWith('/regexp')) {
   await useAsyncData('patterns', () => Promise.resolve([/a\/b/gi, /<\/script>/, /["'`]/u]))
 }
+if (path.startsWith('/sparse-array')) {
+  await useAsyncData('dense', () => Promise.resolve([1, undefined, 3]))
+  await useAsyncData('sparse', () => Promise.resolve({ rows: Object.assign([1], { 2: 3 }) }))
+}
 if (path.startsWith('/response-header')) {
   const header = useResponseHeader('x-written')
   const before = String(header.value)
