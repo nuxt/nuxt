@@ -20,7 +20,7 @@
 
 <script setup>
 const route = useRoute()
-const dynamicAssetName = route.query.asset === 'two' ? 'two' : 'one'
+const dynamicAssetName = route.query.asset?.[0] === 'two' ? 'two' : 'one'
 const dynamicAssetPath = `../assets/dynamic/${dynamicAssetName}.svg`
 const dynamicAsset = (await import(`../assets/dynamic/${dynamicAssetName}.svg?url&no-inline`)).default
 

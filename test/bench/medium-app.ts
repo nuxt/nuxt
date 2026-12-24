@@ -218,7 +218,7 @@ const pages: Record<string, PageOptions> = {
   'docs/index.vue': { title: 'docs', ui: 3 },
   'docs/[...slug].vue': {
     title: 'doc',
-    script: `const route = useRoute()\nconst heading = computed(() => \`doc \${route.params.slug}\`)`,
+    script: `const route = useRoute()\nconst heading = computed(() => \`doc \${[route.params.slug].flat().join('/')}\`)`,
     body: `    <aside>
       <NuxtLink to="/docs/guide/getting-started">getting started</NuxtLink>
       <NuxtLink to="/docs/guide/configuration">configuration</NuxtLink>

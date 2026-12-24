@@ -433,7 +433,6 @@ describe('nitro compatible APIs', () => {
 
 describe('aliases', () => {
   it('allows importing from path aliases', () => {
-    // the experimental router is enabled with `compatibilityVersion: 5`
     expectTypeOf(useRouter).toEqualTypeOf<() => EXPERIMENTAL_Router>()
     expectTypeOf(isVue3).toEqualTypeOf<boolean>()
   })
@@ -520,7 +519,7 @@ describe('typed router integration', () => {
     router.push({ name: 'page' })
     // @ts-expect-error this is an invalid param
     router.push({ name: 'param-id', params: { bob: 23 } })
-    router.push({ name: 'param-id', params: { id: 4 } })
+    router.push({ name: 'param-id', params: { id: '4' } })
     // @ts-expect-error this is an invalid route
     router.push({ name: 'param' })
     // @ts-expect-error this is an invalid route
@@ -529,15 +528,15 @@ describe('typed router integration', () => {
 
   it('removes the methods that change the route table', () => {
     const router = useRouter()
-    expectTypeOf(router.addRoute).toBeNever()
-    expectTypeOf(router.removeRoute).toBeNever()
-    expectTypeOf(router.clearRoutes).toBeNever()
+    expectTypeOf(router).not.toHaveProperty('addRoute')
+    expectTypeOf(router).not.toHaveProperty('removeRoute')
+    expectTypeOf(router).not.toHaveProperty('clearRoutes')
   })
 
   it('correctly reads custom names typed in `definePageMeta`', () => {
     const router = useRouter()
     router.push({ name: 'some-custom-name' })
-    router.push({ name: 'param-id-view-custom', params: { id: 4 } })
+    router.push({ name: 'param-id-view-custom', params: { id: '4' } })
   })
 
   it('allows typing useRoute', () => {
@@ -549,10 +548,10 @@ describe('typed router integration', () => {
   })
 
   it('types query values as arrays', () => {
-    expectTypeOf(useRoute().query.a).toEqualTypeOf<Array<string | null> | undefined>()
-    expectTypeOf(useRouter().currentRoute.value.query.a).toEqualTypeOf<Array<string | null> | undefined>()
+    expectTypeOf(useRoute().query.a).toEqualTypeOf<string[] | undefined>()
+    expectTypeOf(useRouter().currentRoute.value.query.a).toEqualTypeOf<string[] | undefined>()
     defineNuxtRouteMiddleware((to) => {
-      expectTypeOf(to.query.a).toEqualTypeOf<Array<string | null> | undefined>()
+      expectTypeOf(to.query.a).toEqualTypeOf<string[] | undefined>()
     })
   })
 
@@ -563,10 +562,10 @@ describe('typed router integration', () => {
     navigateTo({ name: 'page' })
     // @ts-expect-error this is an invalid param
     navigateTo({ name: 'param-id', params: { bob: 23 } })
-    navigateTo({ name: 'param-id', params: { id: 4 } })
+    navigateTo({ name: 'param-id', params: { id: '4' } })
     // @ts-expect-error this is an invalid param
     navigateTo({ name: 'param-id-view-custom', params: { bob: 23 } })
-    navigateTo({ name: 'param-id-view-custom', params: { id: 4 } })
+    navigateTo({ name: 'param-id-view-custom', params: { id: '4' } })
   })
 
   it('allows typing middleware', () => {
@@ -601,8 +600,8 @@ describe('typed router integration', () => {
     h(NuxtLink, { to: { name: 'param-id', params: { bob: 23 } } })
     // @ts-expect-error this is an invalid param
     h(NuxtLink, { href: { name: 'param-id', params: { bob: 23 } } })
-    h(NuxtLink, { to: { name: 'param-id', params: { id: 4 } } })
-    h(NuxtLink, { href: { name: 'param-id', params: { id: 4 } } })
+    h(NuxtLink, { to: { name: 'param-id', params: { id: '4' } } })
+    h(NuxtLink, { href: { name: 'param-id', params: { id: '4' } } })
 
     // doesn't throw an error when accessing properties of component
     const _props = NuxtLink.props

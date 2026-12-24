@@ -111,7 +111,7 @@ const SERVER_ROUTE_PATHS = ['count', 'k'].flatMap(route => [
 
 interface Rendered {
   name: string
-  params: Record<string, string | string[]>
+  params: Record<string, string>
 }
 
 interface Response {
@@ -136,19 +136,19 @@ function requestRaw (origin: string, path: string, headers: Record<string, strin
 }
 
 const PAGE_PATTERNS: Record<string, (params: Record<string, any>) => string> = {
-  'h-section': ({ section }) => `/h/${section}`,
-  's-section': ({ section }) => `/s/${section}`,
-  's-section-id': ({ section, id }) => `/s/${section}/${id}`,
-  't-id': ({ id }) => `/t/${id}`,
-  't-id-tab': ({ id, tab }) => `/t/${id}/${tab}`,
-  'u-id': ({ id }) => `/u/${id}`,
-  'u-id-tab': ({ id, tab }) => `/u/${id}/${tab}`,
-  'slug': ({ slug }) => `/${[slug].flat().join('/')}`,
+  '/h/[section]': ({ section }) => `/h/${section}`,
+  '/s/[section]/': ({ section }) => `/s/${section}`,
+  '/s/[section]/[id]': ({ section, id }) => `/s/${section}/${id}`,
+  '/t/[id]/': ({ id }) => `/t/${id}`,
+  '/t/[id]/[tab]': ({ id, tab }) => `/t/${id}/${tab}`,
+  '/u/[id]/': ({ id }) => `/u/${id}`,
+  '/u/[id]/[tab]': ({ id, tab }) => `/u/${id}/${tab}`,
+  '/[...slug]': ({ slug }) => `/${slug.join('/')}`,
 }
 
 /** The path of the page route that rendered, as the specification reads paths. */
 function renderedPath ({ name, params }: Rendered) {
-  const encoded = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, Array.isArray(value) ? value.map(encodePathSegment) : encodePathSegment(value)]))
+  const encoded = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, key === 'slug' ? value.split('/').map(encodePathSegment) : encodePathSegment(value)]))
   return PAGE_PATTERNS[name]!(encoded)
 }
 
@@ -291,7 +291,9 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
     it(storedOn(`${name}: keeps the cache-control server middleware sets for ${path} and does not store the response`, stored), async () => {
       const previous = await requestRaw(url('/'), path)
       const response = await requestRaw(url('/'), path)
-      expectStored(previous, response, path.replace(/\/_payload\.json$/, ''), stored)
+      // the param of the catch-all page is one decoded string, which does not tell `%2F` from `/`
+      const rendered = path.startsWith('/m/') ? path.replace('%2F', '/') : path
+      expectStored(previous, response, rendered.replace(/\/_payload\.json$/, ''), stored)
       if (!stored) {
         expect(response.headers['cache-control']).toBe('private, no-store')
       }

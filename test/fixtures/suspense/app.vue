@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
-const keepalive = useState('test-suspense-keepalive', () => route.query.ka === '1' ? true : undefined)
-const transition = useState('test-suspense-transition', () => route.query.tr === '1' ? { name: 'page', mode: 'out-in' as const } : undefined)
+const keepalive = useState('test-suspense-keepalive', () => route.query.ka?.[0] === '1' ? true : undefined)
+const transition = useState('test-suspense-transition', () => route.query.tr?.[0] === '1' ? { name: 'page', mode: 'out-in' as const } : undefined)
 </script>
 
 <template>

@@ -19,5 +19,5 @@
 </template>
 
 <script setup lang="ts">
-const wrap = useRoute().query.wrap
+const wrap = useRoute().query.wrap?.[0]
 </script>

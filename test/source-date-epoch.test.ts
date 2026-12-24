@@ -42,7 +42,7 @@ describe.skipIf(!runsOnceInMatrix)('static build with `SOURCE_DATE_EPOCH=0`', ()
     const rootDir = fileURLToPath(copyFixture('minimal', 'source-date-epoch-zero'))
     await writeFile(join(rootDir, 'app.vue'), '<template><NuxtPage /></template>')
     await mkdir(join(rootDir, 'pages'))
-    await writeFile(join(rootDir, 'pages/index.vue'), `<template><div id="query" :style="{ color: $route.query.active === 'true' ? 'red' : 'blue' }">{{ $route.query.active }}</div></template>`)
+    await writeFile(join(rootDir, 'pages/index.vue'), `<template><div id="query" :style="{ color: $route.query.active?.[0] === 'true' ? 'red' : 'blue' }">{{ $route.query.active?.[0] }}</div></template>`)
     vi.stubEnv('SOURCE_DATE_EPOCH', '0')
     try {
       await buildInProcess(rootDir, { pages: true, nitro: { static: true } })

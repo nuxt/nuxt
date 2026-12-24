@@ -3,7 +3,7 @@
  * Target page for suspense navigation test
  */
 const route = useRoute()
-const id = computed(() => route.query.id || 'default')
+const id = computed(() => route.query.id?.[0] || 'default')
 
 // Simulate async data loading
 await new Promise(resolve => setTimeout(resolve, 100))

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 const route = useRoute()
-const keepalive = useState('vapor-keepalive', () => route.query.ka === '1' ? true : undefined)
-const transition = useState('vapor-transition', () => route.query.tr === '1' ? { name: 'page', mode: 'out-in' as const } : route.query.tr === 'default' ? { name: 'page' } : undefined)
+const keepalive = useState('vapor-keepalive', () => route.query.ka?.[0] === '1' ? true : undefined)
+const transition = useState('vapor-transition', () => route.query.tr?.[0] === '1' ? { name: 'page', mode: 'out-in' as const } : route.query.tr?.[0] === 'default' ? { name: 'page' } : undefined)
 </script>
 
 <template>

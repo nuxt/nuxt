@@ -144,7 +144,7 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
         NUXT_APP_BASE_URL: '/foo/',
       },
     })
-    const { headers } = await fetch('/foo/navigate-to/', { redirect: 'manual' })
+    const { headers } = await fetch('/foo/navigate-to', { redirect: 'manual' })
 
     expect(headers.get('location')).toEqual('/foo/')
     // TODO: document as breaking change

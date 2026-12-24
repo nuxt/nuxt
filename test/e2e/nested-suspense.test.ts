@@ -42,10 +42,10 @@ test.describe('deferred app suspense resolve', () => {
 
 test.describe('nested suspense', () => {
   const navigations = ([
-    ['/suspense/sync-1/async-1/', '/suspense/sync-2/async-1/'],
-    ['/suspense/sync-1/sync-1/', '/suspense/sync-2/async-1/'],
-    ['/suspense/async-1/async-1/', '/suspense/async-2/async-1/'],
-    ['/suspense/async-1/sync-1/', '/suspense/async-2/async-1/'],
+    ['/suspense/sync-1/async-1', '/suspense/sync-2/async-1'],
+    ['/suspense/sync-1/sync-1', '/suspense/sync-2/async-1'],
+    ['/suspense/async-1/async-1', '/suspense/async-2/async-1'],
+    ['/suspense/async-1/sync-1', '/suspense/async-2/async-1'],
   ] as const).flatMap(([start, end]) => [
     [start, end],
     [start, end + '?layout=custom'],
@@ -65,8 +65,8 @@ test.describe('nested suspense', () => {
       expect(text).toContain('Async child: 2 - 1')
       expect(text).toContain('parent: 2')
 
-      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
+      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)/)!.groups!
+      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)/)!.groups!
 
       expect(filteredLogs(page).sort()).toEqual([
         // [first load] from parent
@@ -86,8 +86,8 @@ test.describe('nested suspense', () => {
   }
 
   const outwardNavigations = [
-    ['/suspense/async-2/async-1/', '/suspense/async-1/'],
-    ['/suspense/async-2/sync-1/', '/suspense/async-1/'],
+    ['/suspense/async-2/async-1', '/suspense/async-1'],
+    ['/suspense/async-2/sync-1', '/suspense/async-1'],
   ]
 
   for (const [start, nav] of outwardNavigations) {
@@ -105,8 +105,8 @@ test.describe('nested suspense', () => {
 
       expect(text).toContain('Async parent: 1')
 
-      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
-      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-\d\//)!.groups!
+      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)/)!.groups!
+      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-\d/)!.groups!
 
       await page.waitForFunction(path => window.useNuxtApp?.()._route.fullPath === path, nav)
 
@@ -125,8 +125,8 @@ test.describe('nested suspense', () => {
   }
 
   const inwardNavigations = [
-    ['/suspense/async-2/', '/suspense/async-1/async-1/'],
-    ['/suspense/async-2/', '/suspense/async-1/sync-1/'],
+    ['/suspense/async-2', '/suspense/async-1/async-1'],
+    ['/suspense/async-2', '/suspense/async-1/sync-1'],
   ]
 
   for (const [start, nav] of inwardNavigations) {
@@ -142,8 +142,8 @@ test.describe('nested suspense', () => {
 
       expect(text).toContain('Async parent: 1')
 
-      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-\d\//)!.groups!
-      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)\//)!.groups!
+      const first = start!.match(/\/suspense\/(?<parentType>a?sync)-\d/)!.groups!
+      const last = nav!.match(/\/suspense\/(?<parentType>a?sync)-(?<parentNum>\d)\/(?<childType>a?sync)-(?<childNum>\d)/)!.groups!
 
       expect(filteredLogs(page).sort()).toEqual([
         // [first load] from parent

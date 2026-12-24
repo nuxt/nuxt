@@ -179,7 +179,7 @@ describe.skipIf(!runsOnceInMatrix)('a relative build base URL', () => {
     expect(html).toContain('href="/other"')
     expect(html).not.toContain('/./')
 
-    const nested = await (await fetch(`${url}/nested/`)).text()
+    const nested = await (await fetch(`${url}/nested`)).text()
     expect(nested).toContain('href="/other"')
     expect(nested).not.toContain('/./')
 

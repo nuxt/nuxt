@@ -1,5 +1,5 @@
 export default defineNuxtPlugin((nuxtApp) => {
-  if (useRoute().query['hook-rejection'] !== (import.meta.server ? 'server' : 'client')) {
+  if (useRoute().query['hook-rejection']?.[0] !== (import.meta.server ? 'server' : 'client')) {
     return
   }
   nuxtApp.hook('app:error', () => {

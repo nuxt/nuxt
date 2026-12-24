@@ -10,7 +10,7 @@ onMounted(() => {
 
 <template>
   <div :style="{ color: String(route.query.active) === 'true' ? 'red' : 'blue' }">
-    Query: {{ route.query.active }}
+    Query: {{ route.query.active?.[0] }}
     <span id="mounted-query">{{ mountedQuery }}</span>
   </div>
 </template>

@@ -434,8 +434,8 @@ test.describe('SSR Streaming', () => {
       const text = (testId: string) => html.match(new RegExp(`data-testid="${testId}"[^>]*>([^<]*)<`))?.[1]?.trim()
       expect(html).toContain(`${options.page} type page`)
       expect(text('type-name')).toBe(options.name)
-      // the route name (`type-name-named`) or the file name (`named`), depending on the build
-      expect(text('type-__name')).toMatch(new RegExp(`(?:^|-)${options.page}$`))
+      // the route name (`/type-name/named`) or the file name (`named`), depending on the build
+      expect(text('type-__name')).toMatch(new RegExp(`(?:^|/)${options.page}$`))
       expect(text('type-inherit-attrs')).toBe(options.inheritAttrs)
       expect(html).toContain(options.inheritAttrs ? 'data-attr="from-slot"' : 'data-fallthrough="from-slot"')
 
