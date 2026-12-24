@@ -198,12 +198,12 @@ To keep a phone number tappable, wrap it in an `<a href="tel:...">` element so t
 
 ## In Summary
 
-1. **Use SSR-friendly composables**: [`useFetch`](/docs/api/composables/use-fetch), [`useAsyncData`](/docs/api/composables/use-async-data), [`useState`](/docs/api/composables/use-state)
+1. **Use SSR-friendly composables**: [`useFetch`](/docs/api/composables/use-fetch), [`useAsyncData`](/docs/api/composables/use-async-data), [`useState`](/docs/api/composables/use-state).
 2. **Wrap client-only code**: Use the [`ClientOnly`](/docs/api/components/client-only) component for browser-specific content.
 3. **Keep data consistent**: The server and client must use the same data.
 4. **Avoid side effects in setup**: Move browser-dependent code to `onMounted`.
 
-When a mismatch comes from code that must run before hydration, use [`onPrehydrate`](/docs/api/composables/on-prehydrate) to run a callback in the browser immediately before hydration. Use [`useHydration`](/docs/api/composables/use-hydration) to pass state from the server to the client during hydration.
+For advanced cases, use [`onPrehydrate`](/docs/api/composables/on-prehydrate) to run a callback in the browser immediately before hydration, or [`useHydration`](/docs/api/composables/use-hydration) to pass state from the server to the client during hydration.
 
 ::tip
 You can read the [Vue documentation on SSR hydration mismatch](https://vuejs.org/guide/scaling-up/ssr#hydration-mismatch) for a better understanding of hydration.

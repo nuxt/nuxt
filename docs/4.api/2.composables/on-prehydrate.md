@@ -29,12 +29,12 @@ export function onPrehydrate (callback: (el: HTMLElement) => void): string | und
 
 | Parameter | Type | Required | Description |
 | ---- | --- | --- | --- |
-| `callback` | `(el: HTMLElement) => void` | Yes | A function that runs before Nuxt hydrates. Nuxt stringifies it and inlines it in the HTML. It must not have external dependencies or reference variables outside the callback. It runs before Nuxt runtime initializes, so it must not rely on Nuxt or Vue context. |
+| `callback` | `(el: HTMLElement) => void` | Yes | A function that runs before Nuxt hydrates. Nuxt stringifies it and inlines it in the HTML. It must not have external dependencies or reference variables outside the callback. It runs before the Nuxt runtime initializes, so it must not rely on Nuxt or Vue context. |
 
 ## Return Values
 
-- Returns a string (the `data-prehydrate-id` value) when you call it in a component setup function and the callback accepts an `el` parameter. Use this ID to read the `data-prehydrate-id` attribute for advanced use cases.
-- Returns `undefined` in all other cases, including when the callback takes no arguments or when you call `onPrehydrate` outside a component setup function (for example, in a plugin).
+- Returns a string (the `data-prehydrate-id` attribute value) on the server when called in a component setup function and the callback accepts an `el` parameter. Use this ID to set or access the `data-prehydrate-id` attribute for advanced use cases.
+- Returns `undefined` in all other cases (on the client, when the callback takes no arguments, or when called outside a component setup function such as in a plugin).
 
 ## Example
 
@@ -64,17 +64,7 @@ const prehydrateId = onPrehydrate((el) => {})
 </template>
 ```
 
-You can also call `onPrehydrate` in a plugin:
-
-```ts [app/plugins/prehydrate.ts]
-export default defineNuxtPlugin(() => {
-  onPrehydrate(() => {
-    console.log(window)
-  })
-})
-```
-
-At build time, Nuxt stringifies and minifies the callback, then inlines it as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the component example above, the rendered HTML includes something like:
+At build time, Nuxt stringifies and minifies the callback, then inlines it as a `<script>` tag in the server-rendered HTML, just before the closing `</body>` tag. For the example above, the rendered HTML includes something like:
 
 ```html
 <div data-prehydrate-id=":b3qlvSiBeH:"> Hi there </div>
@@ -83,6 +73,16 @@ At build time, Nuxt stringifies and minifies the callback, then inlines it as a 
 ```
 
 When the callback accepts an `el` parameter, the component's root element is tagged with a `data-prehydrate-id` attribute so the inlined script can find it.
+
+You can also call `onPrehydrate` in a plugin (without an `el` parameter, since there is no component root element):
+
+```ts [app/plugins/prehydrate.ts]
+export default defineNuxtPlugin(() => {
+  onPrehydrate(() => {
+    console.log(window)
+  })
+})
+```
 
 ::read-more{to="/docs/api/composables/use-hydration"}
 Read more about passing state through the hydration cycle with `useHydration`.
@@ -93,5 +93,5 @@ Read more about the causes of hydration mismatches and how to fix them.
 ::
 
 ::read-more{to="/docs/guide/concepts/nuxt-lifecycle"}
-Read more about where this hook runs in the Nuxt lifecycle.
+Read more about the Nuxt server and client lifecycle.
 ::
