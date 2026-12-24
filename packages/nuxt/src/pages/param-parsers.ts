@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { filename } from 'pathe/utils'
 import { getLayerDirectories, resolveFiles } from '@nuxt/kit'
-import { getParamParserKind } from 'vue-router/unplugin'
 import type { ParamParserRegistry } from 'vue-router/unplugin'
 import type { Nuxt } from 'nuxt/schema'
 
@@ -20,6 +19,7 @@ export async function resolveParamParsers (nuxt: Nuxt): Promise<ParamParserRegis
   for (const dir of getParamParsersDirs(nuxt).reverse()) {
     for (const filePath of await resolveFiles(dir, PARSER_FILES)) {
       if (DECLARATION_RE.test(filePath)) { continue }
+      const { getParamParserKind } = await import('vue-router/unplugin')
       registry.set(filename(filePath)!, {
         filePath,
         kind: getParamParserKind(await readFile(filePath, 'utf8'), filePath),

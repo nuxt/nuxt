@@ -1,5 +1,4 @@
 import { createUnplugin } from 'unplugin'
-import { transformPageComponent } from 'vue-router/unplugin'
 import { isScannablePageFile } from '../page-meta-extraction.ts'
 
 interface DefinePagePluginOptions {
@@ -18,9 +17,10 @@ export const DefinePagePlugin = (options: DefinePagePluginOptions = {}) => creat
     filter: {
       code: { include: [/\bdefinePage\s*\(/] },
     },
-    handler (code, id) {
+    async handler (code, id) {
       const file = id.replace(/\?.*$/, '')
       if (!isScannablePageFile(file) || !options.isPage?.(file)) { return }
+      const { transformPageComponent } = await import('vue-router/unplugin')
       return transformPageComponent(code, file, { sourcemap: options.sourcemap })
     },
   },

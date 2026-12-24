@@ -1,5 +1,5 @@
 import { describe, test } from 'vitest'
-import { createPagesContext } from '../src/pages/utils.ts'
+import { createPagesContext } from '../src/pages/context.ts'
 
 const roots = ['pages/']
 const inPages = (paths: string[]) => paths.map(path => `pages/${path}`)

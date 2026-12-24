@@ -6,7 +6,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { NuxtPage } from 'nuxt/schema'
 import type { EXPERIMENTAL_ResolverDynamic, EXPERIMENTAL_RouteRecordNormalized_Matchable, EXPERIMENTAL_RouterOptions } from 'vue-router/experimental'
 import { genRoutes } from '../src/pages/routes.ts'
-import { createPagesContext, pageTreeNodes } from '../src/pages/utils.ts'
+import { createPagesContext } from '../src/pages/context.ts'
+import { pageTreeNodes } from '../src/pages/utils.ts'
 import type { RoutesOptions } from '../src/pages/routes.ts'
 
 vi.mock('@nuxt/kit', async (original) => {

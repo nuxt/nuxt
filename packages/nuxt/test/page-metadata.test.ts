@@ -11,7 +11,7 @@ import { captureConsole } from '../../../test/capture-console.ts'
 import { PageMetaPlugin } from '../src/pages/plugins/page-meta.ts'
 import { augmentPages } from '../src/pages/utils.ts'
 import { normalizeRoutes } from './normalize-routes-utils.ts'
-import { getRouteMeta as _getRouteMeta, defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, shouldExtractSerializablePageMeta } from '../src/pages/page-meta-extraction.ts'
+import { getRouteMeta as _getRouteMeta, defaultExtractionKeys, dynamicPageMetaCache, getDefinePageInfo, getDynamicMetaKeys, getDynamicPageMeta, shouldExtractSerializablePageMeta } from '../src/pages/page-meta-extraction.ts'
 import type { Nuxt, NuxtPage } from '../schema.ts'
 
 const filePath = '/app/pages/index.vue'
@@ -275,26 +275,31 @@ export default {
 })
 
 describe('definePage()', () => {
-  it('extracts the name', () => {
-    expect(getRouteMeta(setup(`definePage({ name: 'custom' })`), uniquePath())).toEqual({ name: 'custom' })
+  async function extract (contents: string, options?: Parameters<typeof getRouteMeta>[3]) {
+    const path = uniquePath()
+    return _getRouteMeta(contents, path, new Set(), options, await getDefinePageInfo(contents, path))
+  }
+
+  it('extracts the name', async () => {
+    expect(await extract(setup(`definePage({ name: 'custom' })`))).toEqual({ name: 'custom' })
   })
 
-  it('extracts the path', () => {
-    expect(getRouteMeta(setup(`definePage({ path: '/custom/:id' })`), uniquePath())).toEqual({ path: '/custom/:id' })
+  it('extracts the path', async () => {
+    expect(await extract(setup(`definePage({ path: '/custom/:id' })`))).toEqual({ path: '/custom/:id' })
   })
 
-  it('extracts the aliases', () => {
-    expect(getRouteMeta(setup(`definePage({ alias: ['/custom', '/other'] })`), uniquePath())).toEqual({ alias: ['/custom', '/other'] })
+  it('extracts the aliases', async () => {
+    expect(await extract(setup(`definePage({ alias: ['/custom', '/other'] })`))).toEqual({ alias: ['/custom', '/other'] })
   })
 
-  it('extracts literal props and params', () => {
-    expect(getRouteMeta(setup(`definePage({ props: true, params: { query: { q: 'len' } } })`), uniquePath())).toEqual({
+  it('extracts literal props and params', async () => {
+    expect(await extract(setup(`definePage({ props: true, params: { query: { q: 'len' } } })`))).toEqual({
       props: true,
       params: { query: { q: { parser: 'len' } } },
     })
   })
 
-  it('extracts values wrapped in TypeScript expressions', () => {
+  it('extracts values wrapped in TypeScript expressions', async () => {
     const script = `
 type PageName = 'custom'
 definePage({
@@ -302,17 +307,16 @@ definePage({
   path: '/custom' as const,
   alias: ['/other' as const] satisfies string[],
 })`
-    expect(getRouteMeta(setup(script), uniquePath())).toEqual({
+    expect(await extract(setup(script))).toEqual({
       name: 'custom',
       path: '/custom',
       alias: ['/other'],
     })
   })
 
-  it('merges the static meta with definePageMeta', () => {
-    const path = uniquePath()
+  it('merges the static meta with definePageMeta', async () => {
     const sfc = setup(`definePageMeta({ layout: 'default' })\ndefinePage({ meta: { title: 'definePage' } })`)
-    expect(getRouteMeta(sfc, path, undefined, { extractSerializable: true })).toEqual({
+    expect(await extract(sfc, { extractSerializable: true })).toEqual({
       meta: { layout: 'default', title: 'definePage' },
     })
   })

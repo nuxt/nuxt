@@ -1,7 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'pathe'
-import { EditableTreeNode, createRouteTree, generateRouteTypes } from 'vue-router/unplugin'
-import type { ParamParserRegistry } from 'vue-router/unplugin'
+import type { EditableTreeNode, ParamParserRegistry } from 'vue-router/unplugin'
 
 import { pageFiles } from './utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -80,6 +79,7 @@ export function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext) {
 
   let lastContent: string | undefined
   async function writeTypes () {
+    const { EditableTreeNode, createRouteTree, generateRouteTypes } = await import('vue-router/unplugin')
     // Nuxt page names never nest with dots
     const tree = createRouteTree({ pathParser: { dotNesting: false } })
     const root = new EditableTreeNode(tree.root)

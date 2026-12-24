@@ -7,9 +7,8 @@ import { resolveModulePath } from 'exsolve'
 import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
-import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, createPagesContext, getPagesContextOptions, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
+import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, getPagesContextOptions, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { genRoutes } from './routes.ts'
 import { collectRuntimeRoutes, dynamicPageMetaCache, resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
 import { findRouterOptionsSetting, findUnsupportedRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
@@ -95,9 +94,7 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   const pagesDirs = getLayerDirectories(nuxt).map(dirs => dirs.appPages)
 
   // Persistent route tree for incremental dev-mode updates
-  const pagesCtx: PagesContext | undefined = nuxt.options.dev
-    ? createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
-    : undefined
+  let pagesCtx: PagesContext | undefined
 
   const isPagePattern = picomatch(options.pattern)
 
@@ -178,6 +175,10 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         ...router,
         installCommand: await getAddDependencyCommand('vue-router', nuxt.options.rootDir, { dev: false }),
       }, { method: 'error' })
+    }
+    if (routerReady && nuxt.options.dev) {
+      const { createPagesContext } = await import('./context.ts')
+      pagesCtx = createPagesContext(getPagesContextOptions(nuxt, pagesDirs))
     }
   }
   if (options.enabled) {
@@ -379,6 +380,10 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   }
 
   nuxt.hooks.hookOnce('app:templates', async (app) => {
+    if (!routerReady) {
+      app.pages ||= []
+      return
+    }
     paramParsers = await resolveParamParsers(nuxt)
     app.pages ||= await resolvePagesRoutes()
   })
@@ -712,7 +717,9 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     filename: 'routes.mjs',
     // route metadata is extracted from page sources only when `scanPageMeta` is enabled
     dependsOn: nuxt.options.experimental.scanPageMeta ? ['pages'] : [],
-    getContents ({ app }) {
+    async getContents ({ app }) {
+      if (!routerReady) { return '' }
+      const { genRoutes } = await import('./routes.ts')
       return genRoutes(app.pages || [], new Set(), {
         restrictedPages: app.pages && markPagesForRouteRules(nuxt, app.pages, nitroForRouteCoverage),
         serverComponentRuntime,

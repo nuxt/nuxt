@@ -5,7 +5,6 @@ import { klona } from 'klona'
 import { joinURL } from 'ufo'
 import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
-import { extractDefinePageInfo } from 'vue-router/unplugin'
 import type { DefinePageInfo } from 'vue-router/unplugin'
 
 import { getLoader, parseModuleId } from '../core/utils/index.ts'
@@ -78,12 +77,13 @@ const HAS_DEFINE_PAGE_RE = /\bdefinePage\s*\(/
 const definePageInfoCache = new Map<string, { contents: string, info: DefinePageInfo | undefined }>()
 
 /** The static values of the `definePage()` call of a page file, cached by file contents. */
-export function getDefinePageInfo (contents: string, absolutePath: string): DefinePageInfo | undefined {
+export async function getDefinePageInfo (contents: string, absolutePath: string): Promise<DefinePageInfo | undefined> {
   const cached = definePageInfoCache.get(absolutePath)
   if (cached?.contents === contents) { return cached.info }
 
   let info: DefinePageInfo | undefined
   if (HAS_DEFINE_PAGE_RE.test(contents)) {
+    const { extractDefinePageInfo } = await import('vue-router/unplugin')
     try {
       info = extractDefinePageInfo(contents, absolutePath)
       if (info?.hasRemainingProperties || info?.runtimeMetaKeys?.length) {
@@ -296,7 +296,7 @@ export function locatePageMetaKey (contents: string, absolutePath: string, key: 
   }
 }
 
-export function getRouteMeta (contents: string, absolutePath: string, extraExtractionKeys: Set<string> = new Set(), options: ClassifyPageMetaOptions = {}): Partial<Record<keyof NuxtPage, any>> {
+export function getRouteMeta (contents: string, absolutePath: string, extraExtractionKeys: Set<string> = new Set(), options: ClassifyPageMetaOptions = {}, definePage?: DefinePageInfo): Partial<Record<keyof NuxtPage, any>> {
   const variant = getExtractVariant(extraExtractionKeys, options)
 
   if (pageContentsCache[absolutePath] !== contents) {
@@ -324,7 +324,6 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
   const scriptBlocks = loader === 'vue' ? extractScriptContent(contents) : [{ code: contents, loader, offset: 0 }]
 
   const extractedData: Partial<Record<keyof NuxtPage, any>> = {}
-  const definePage = getDefinePageInfo(contents, absolutePath)
   const fileAt = (offset: number) => linkToAlias(absolutePath, undefined, offsetToPosition(contents, offset))
 
   // Widened for lookups by a property name that may not be a route field at all.
