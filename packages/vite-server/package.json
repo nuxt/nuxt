@@ -32,7 +32,8 @@
     "rou3": "catalog:build",
     "srvx": "catalog:nitro-runtime",
     "ufo": "catalog:build",
-    "ultrahtml": "catalog:build"
+    "ultrahtml": "catalog:build",
+    "unhead": "catalog:app-runtime"
   },
   "devDependencies": {
     "@nuxt/schema": "workspace:*",

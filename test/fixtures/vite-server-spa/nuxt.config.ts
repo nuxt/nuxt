@@ -4,6 +4,13 @@ export default defineNuxtConfig({
   app: {
     head: {
       title: 'Pure Vite SPA',
+      templateParams: { siteName: 'Nuxt' },
+      meta: [{ name: 'description', content: 'A static SPA for %siteName' }],
+      script: [
+        { innerHTML: 'window.__late = true' },
+        { innerHTML: 'window.__critical = true', tagPriority: 'critical' },
+        { innerHTML: 'window.__bodyClose = true', tagPosition: 'bodyClose' },
+      ],
     },
   },
   spaLoadingTemplate: true,
