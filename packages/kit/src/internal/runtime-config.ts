@@ -830,6 +830,7 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
     env: process.env,
     prefix: 'NITRO_',
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
+    // @ts-ignore Nitro v3 removed `experimental.envExpansion` from its config type
     envExpansion: nuxt.options.nitro.experimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
     skip: getBuildTimeRuntimeConfigPaths(nuxt),
   }
