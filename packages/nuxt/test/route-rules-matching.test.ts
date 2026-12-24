@@ -200,7 +200,7 @@ describe('a server builder matching', () => {
 
   it.each(['{ path: PATH }', '{ alias: ALIAS }', '{ alias: [\'/static\', ALIAS] }'])('skips the early 404 patterns when a page sets `%s`', async (meta) => {
     const report = vi.spyOn(pageDiagnostics, 'NUXT_B4018')
-    expect(await withDiagnosticsAsync(() => early404Patterns(meta), 'NUXT_B4018')).toBeUndefined()
+    expect(await withDiagnosticsAsync(() => early404Patterns(meta), ['NUXT_B4038', 'NUXT_B4018'])).toBeUndefined()
     expect(report).toHaveBeenCalledWith({ paths: ['/parent/child'] })
   })
 
