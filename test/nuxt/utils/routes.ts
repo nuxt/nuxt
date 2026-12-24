@@ -53,18 +53,8 @@ export function removeRoute (name: RouteRecordName, update = true) {
   if (update) { apply() }
 }
 
-export function hasRoute (name: RouteRecordName) {
-  return !!findRoute(registry, name)
-}
-
 export function clearRoutes () {
   registry.length = 0
-  apply()
-}
-
-/** Restores the routes the app starts with. */
-export function resetRoutes () {
-  registry.splice(0, registry.length, ...baseRoutes)
   apply()
 }
 

@@ -42,7 +42,9 @@
         "test/mocks/app-config.ts",
         "test/mocks/app-manifest.ts",
         "test/mocks/fetch.ts",
-        "test/mocks/paths.ts"
+        "test/mocks/paths.ts",
+        "test/mocks/routes.ts",
+        "test/nuxt/utils/routes.ts"
       ]
     },
     "test/fixtures/*": {
