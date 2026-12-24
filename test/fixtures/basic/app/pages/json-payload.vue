@@ -16,6 +16,9 @@ if (import.meta.server) {
   nonDisplayedState.value.bigint = 0n
   nonDisplayedState.value.bigintRef = ref(0n)
   nonDisplayedState.value.regexp = pattern
+  const tree = reactive({ children: [] as unknown[] })
+  tree.children.push({ parent: tree })
+  nonDisplayedState.value.tree = tree
 }
 </script>
 
@@ -33,5 +36,6 @@ if (import.meta.server) {
     Reactive: {{ isReactive(state.reactive) }} <br>
     Ref: {{ isRef(state.ref) }} <hr>
     Recursive objects: {{ state.ref === state.shallowReactive.nested.ref }} <br>
+    Cyclic objects: {{ nonDisplayedState.tree.children[0].parent === nonDisplayedState.tree }} <br>
   </div>
 </template>

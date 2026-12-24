@@ -1107,6 +1107,7 @@ describe.skipIf(!once)('rich payloads', () => {
       'Reactive: true',
       'Ref: true',
       'Recursive objects: true',
+      'Cyclic objects: true',
     ]) {
       expect(html).toContain(test)
       expect(text).toContain(test)
