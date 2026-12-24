@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -282,25 +282,57 @@ export function islandsV2ServerOnlyPlugin (options: {
  * Resolve server-only files to real paths. A specifier is resolved as the client build and the server build do.
  */
 export async function canonicalize (source: ServerOnlyFiles, clientResolvers: SpecifierResolver[], serverResolvers: SpecifierResolver[], cache = createCanonicalPathCache()): Promise<CanonicalFiles> {
-  const canonicalFiles = async (files: ReadonlySet<string>, resolvers: SpecifierResolver[]) => {
+  const canonicalPaths = async (files: ReadonlySet<string>, resolvers: SpecifierResolver[]) => {
     const paths = await Promise.all([...files].map(file => isAbsolute(absolutePath(file))
       ? [file]
       // An import that the bundler cannot resolve fails the build by itself.
       : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
-    return new Set(paths.flat(2).filter(path => typeof path === 'string').map(path => realPath(absolutePath(path), cache)))
+    const byKey = new Map<string, Set<string>>()
+    for (const path of paths.flat(2)) {
+      if (typeof path !== 'string') { continue }
+      const raw = rawRealPath(absolutePath(path), cache)
+      const key = raw.normalize('NFC')
+      let rawSet = byKey.get(key)
+      if (!rawSet) { byKey.set(key, rawSet = new Set()) }
+      rawSet.add(raw)
+    }
+    return byKey
   }
   const clientFiles = source.clientFiles ?? new Set<string>()
   const allResolvers = [...clientResolvers, ...serverResolvers]
-  const [files, pages, client] = await Promise.all([
-    canonicalFiles(source.files, allResolvers),
-    canonicalFiles(source.pages, allResolvers),
-    canonicalFiles(source.files.size ? clientFiles : new Set(), clientResolvers),
+  const [filesByKey, pagesByKey, clientByKey] = await Promise.all([
+    canonicalPaths(source.files, allResolvers),
+    canonicalPaths(source.pages, allResolvers),
+    canonicalPaths(source.files.size ? clientFiles : new Set(), clientResolvers),
   ])
-  for (const file of client) {
-    files.delete(file)
-    pages.delete(file)
+  const files = new Set(filesByKey.keys())
+  const pages = new Set(pagesByKey.keys())
+  const client = new Set<string>()
+  for (const [key, clientRaw] of clientByKey) {
+    const serverRaw = filesByKey.get(key)
+    const serverDistinct = serverRaw && [...serverRaw].some(s => ![...clientRaw].some(c => isSameFile(s, c)))
+    if (!serverDistinct) {
+      files.delete(key)
+      client.add(key)
+    }
+    const pageRaw = pagesByKey.get(key)
+    const pageDistinct = pageRaw && [...pageRaw].some(p => ![...clientRaw].some(c => isSameFile(p, c)))
+    if (!pageDistinct) {
+      pages.delete(key)
+    }
   }
   return { files, pages, client }
+}
+
+function isSameFile (a: string, b: string): boolean {
+  if (a === b) { return true }
+  try {
+    const statA = statSync(a, { bigint: true })
+    const statB = statSync(b, { bigint: true })
+    return statA.dev === statB.dev && statA.ino === statB.ino
+  } catch {
+    return false
+  }
 }
 
 function applyAlias (id: string, aliases: readonly Alias[]): string {
@@ -396,9 +428,13 @@ function absolutePath (path: string): string {
   return DRIVE_RELATIVE_RE.test(path) ? normalize(resolve(path)) : path
 }
 
+function rawRealPath (path: string, cache?: CanonicalPathCache): string {
+  return canonicalPath(process.platform === 'win32' ? win32Path(path.split('?')[0]!) : path, cache)
+}
+
 export function realPath (path: string, cache?: CanonicalPathCache): string {
   // Compared in one Unicode form, for file systems that take NFC and NFD names as the same file.
-  return canonicalPath(process.platform === 'win32' ? win32Path(path.split('?')[0]!) : path, cache).normalize('NFC')
+  return rawRealPath(path, cache).normalize('NFC')
 }
 
 function win32Path (path: string): string {

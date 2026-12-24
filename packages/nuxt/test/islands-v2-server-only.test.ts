@@ -551,6 +551,24 @@ describe('IslandsV2Plugins server-only files', () => {
     await expect(load(lowerSecret)).resolves.toBeUndefined()
   })
 
+  it('keeps a distinct NFD server-only file guarded when an NFC client file shares its normalized path', async ({ skip }) => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const nfd = join(dir, 'Café.server.vue'.normalize('NFD'))
+      const nfc = join(dir, 'Café.server.vue'.normalize('NFC'))
+      writeFileSync(nfd, SECRET_SOURCE)
+      if (existsSync(nfc)) { skip() }
+      writeFileSync(nfc, '')
+      const { load } = createNuxt(true, [
+        component('CafeServer', nfd, { mode: 'server' }),
+        component('CafeClient', nfc, { mode: 'client' }),
+      ])
+      await expect(load(nfd)).rejects.toThrow(REFUSED)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   describe('components registered by a package export', () => {
     const pkg = join(root, 'node_modules/split-pkg')
 
