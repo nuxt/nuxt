@@ -1,14 +1,14 @@
 import { onScopeDispose } from 'vue'
 import { joinURL } from 'ufo'
 import { NavigationFailureType, isNavigationFailure } from 'vue-router'
-import type { RouteLocationGeneric, RouteLocationNormalized } from 'vue-router'
+import type { RouteLocationNormalized } from 'vue-router'
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 import { addRouteMiddleware, useRouter } from '../composables/router'
 import { reloadNuxtApp } from '../composables/chunk'
 import { baseURL } from '#internal/nuxt/paths'
 
-function navigationKey (to: RouteLocationNormalized): RouteLocationGeneric {
+function navigationKey (to: RouteLocationNormalized): object {
   return to.redirectedFrom ?? to
 }
 
@@ -18,8 +18,8 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     const router = useRouter()
 
     const chunkErrors = new Set<Error>()
-    const startedNavigations = new WeakSet<RouteLocationGeneric>()
-    const activeNavigations = new Set<RouteLocationGeneric>()
+    const startedNavigations = new WeakSet<object>()
+    const activeNavigations = new Set<object>()
     let isLeaving = false
     let isTrackingUnload = false
 
