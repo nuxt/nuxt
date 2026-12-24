@@ -97,13 +97,13 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4018: {
-      why: (p: { paths: string[] }) => `Some page routes could not be analysed statically, so \`experimental.early404\` has been disabled: ${p.paths.map(path => `\`${path}\``).join(', ')}.`,
-      fix: 'Set `path` and `alias` to string literals in `definePageMeta` and simplify the affected page paths, or disable `experimental.early404`.',
+      why: (p: { paths: string[] }) => `The paths of some pages could not be converted to server route patterns, so \`experimental.early404\` has been disabled: ${p.paths.map(path => `\`${path}\``).join(', ')}.`,
+      fix: 'Simplify the affected page paths, or disable `experimental.early404`.',
       docs: false,
     },
     NUXT_B4019: {
-      why: 'A root-level catch-all page matches every path, so `experimental.early404` has no effect and has been disabled.',
-      fix: 'Remove the root-level catch-all page, or disable `experimental.early404`.',
+      why: (p: { paths: string[] }) => `The server cannot tell which paths these pages match before it loads the app, so \`experimental.early404\` has been disabled: ${p.paths.map(path => `\`${path}\``).join(', ')}. A root-level catch-all param, or a param next to other text in the first segment, can match every path.`,
+      fix: 'Start the page paths with a static segment, or disable `experimental.early404`.',
       docs: false,
     },
     NUXT_B4021: {
@@ -186,7 +186,7 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
       docs: false,
     },
     NUXT_B4038: {
-      why: (p: { key: string, file: string }) => `\`definePageMeta\` sets \`${p.key}\` to a value that is only known at runtime (reading \`${p.file}\`). Route rules, prerendering and early 404 responses are set up when the app is built, so they cannot take it into account.`,
+      why: (p: { key: string, file: string }) => `\`definePageMeta\` sets \`${p.key}\` to a value that is only known at runtime (reading \`${p.file}\`). Nuxt compiles the routes when the app is built, so it ignores this value and uses the path of the page file.`,
       fix: (p: { key: string }) => `Use only quoted strings in \`${p.key}\` and put it after any spread, or set it with the \`pages:extend\` hook.`,
       docs: false,
     },
@@ -203,11 +203,6 @@ export const pageDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B4041: {
       why: (p: { source: string, keys: string[] }) => `\`${p.source}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')}, which the router does not support.`,
       fix: 'Remove these options: add routes with the `pages:extend` hook, use `caseSensitive` instead of `sensitive` and `trailingSlash` instead of `strict` in `router.options` of `nuxt.config`, and parse the query in your components.',
-      docs: false,
-    },
-    NUXT_B4042: {
-      why: (p: { file: string, keys: string[] }) => `\`definePageMeta()\` in \`${p.file}\` sets ${p.keys.map(key => `\`${key}\``).join(', ')} with a value that cannot be read at build time, so the router ignores it.`,
-      fix: 'Use a string literal in `definePage()`, or set the route path with the `pages:extend` hook.',
       docs: false,
     },
   },

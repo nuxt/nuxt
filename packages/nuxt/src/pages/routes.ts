@@ -18,8 +18,6 @@ export interface RoutesOptions extends NormalizeRoutesOptions {
   resolver?: 'fixed' | 'dynamic'
   /** The custom param parsers, e.g. `date` for `[when=date].vue`. */
   paramParsers?: ParamParserRegistry
-  /** Called for a page whose `definePageMeta` sets `path` or `alias` with a value unknown at build time. */
-  onRuntimePath?: (page: NuxtPage, keys: string[]) => void
 }
 
 /** A record of the resolver: a page at one of its full paths (the page path or an alias). */
@@ -40,15 +38,8 @@ interface FlatRecord {
  */
 export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: RoutesOptions): string {
   const entries = normalizeRouteEntries(pages, imports, options)
-  const reported = new Set<NormalizedRouteEntry>()
   const matchable: FlatRecord[] = []
-  flattenEntries(entries, undefined, undefined, matchable, (entry) => {
-    const runtimeKeys = ['path', 'alias'].filter(key => entry.dynamic.has(key))
-    if (runtimeKeys.length && !reported.has(entry)) {
-      reported.add(entry)
-      options.onRuntimePath?.(entry.page, runtimeKeys)
-    }
-  })
+  flattenEntries(entries, undefined, undefined, matchable)
 
   const pageSources = pageSourcesCache()
   const compiled = new Map<string, CompiledPathMatcher & { id: string }>()
@@ -148,9 +139,8 @@ export function genRoutes (pages: NuxtPage[], imports: Set<string>, options: Rou
  * parent gets a copy of each child, aliased to the original child. Matchable records are pushed
  * after their children.
  */
-function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | undefined, originals: FlatRecord[] | undefined, matchable: FlatRecord[], visit: (entry: NormalizedRouteEntry) => void): FlatRecord[] {
+function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | undefined, originals: FlatRecord[] | undefined, matchable: FlatRecord[]): FlatRecord[] {
   return entries.map((entry, i) => {
-    visit(entry)
     const { page, route } = entry
     const hasView = !!(route.component || route.components) || route.redirect !== undefined
     const isRoute = !!page.name || (hasView && !isParentOnlyPage(page))
@@ -160,7 +150,7 @@ function flattenEntries (entries: NormalizedRouteEntry[], parent: FlatRecord | u
       const record: FlatRecord = { entry, path: path[0] === '/' ? path : joinPath(parent?.path ?? '/', path), parent, aliasOf: original ?? main }
       main ??= record
       if (entry.children) {
-        record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable, visit)
+        record.children = flattenEntries(entry.children, record, original ? original.children : record === main ? undefined : main.children, matchable)
       }
       record.isCovered = record.children?.some(child => child.path === record.path && (child.isMatchable || child.isCovered))
       // vue-router does not match a record without a name, and an index child owns the name of its parent

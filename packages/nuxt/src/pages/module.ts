@@ -10,7 +10,7 @@ import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, collectStaticPagePaths, getPagesContextOptions, invalidatePageSymlink, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { collectRuntimeRoutes, dynamicPageMetaCache, resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
 import { findRouterOptionsSetting, findUnsupportedRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
 import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.ts'
@@ -506,11 +506,11 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     // a dynamic resolver can get routes at runtime that the server does not know
     if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode || nuxt.options.router.options.resolver === 'dynamic') { return }
     if (await findRouterOptionsSetting(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
-    // without `scanPageMeta`, the router reads `path` and `alias` from the page metadata at runtime
+    // without `scanPageMeta`, the pages have no metadata yet: `definePageMeta` can still change their paths
     if (!nuxt.options.experimental.scanPageMeta) { return }
 
     const pages = nuxt.apps.default?.pages || []
-    const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
+    const blockedRoutes = new Set<string>()
     const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
     if (!patterns || blockedRoutes.size) {
       pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })
@@ -518,7 +518,8 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
     }
 
     if (patterns.some(pattern => ROOT_CATCHALL_PATTERN_RE.test(pattern))) {
-      pageDiagnostics.NUXT_B4019({})
+      const paths = pages.filter(page => collectRou3PagePatterns([page])?.some(pattern => ROOT_CATCHALL_PATTERN_RE.test(pattern))).map(page => page.path)
+      pageDiagnostics.NUXT_B4019({ paths })
       return
     }
 
@@ -712,7 +713,6 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
   const resolveRuntimePath = async (path: string) => await findPath(path) ?? path
   const serverComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/server-component'))
   const clientComponentRuntime = await resolveRuntimePath(join(distDir, 'components/runtime/client-component'))
-  const reportedRuntimePaths = new Set<string>()
 
   addTemplate({
     filename: 'routes.mjs',
@@ -730,13 +730,6 @@ async function setupPages (_options: NuxtOptions['pages'], nuxt: Nuxt) {
         trailingSlash: nuxt.options.router.options.trailingSlash!,
         resolver: nuxt.options.router.options.resolver,
         paramParsers,
-        onRuntimePath (page, keys) {
-          const file = linkToAlias(page.file!, nuxt)
-          const id = `${file}:${keys}`
-          if (reportedRuntimePaths.has(id)) { return }
-          reportedRuntimePaths.add(id)
-          pageDiagnostics.NUXT_B4042({ file, keys })
-        },
       })
     },
   })

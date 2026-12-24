@@ -2,7 +2,6 @@ import { extname, normalize } from 'pathe'
 import { tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
-import { joinURL } from 'ufo'
 import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 import type { DefinePageInfo } from 'vue-router/unplugin'
@@ -108,17 +107,6 @@ export function getDynamicPageMeta (page: NuxtPage, cache = dynamicPageMetaCache
 }
 
 /** The routes of the pages in `pages` whose `path` or `alias` is only known at runtime, as named by their files. */
-export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), prefix = '/'): string[] {
-  return pages.flatMap((page) => {
-    const route = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
-    const dynamicMeta = getDynamicPageMeta(page, cache)
-    return [
-      ...dynamicMeta.has('path') || dynamicMeta.has('alias') ? [route] : [],
-      ...collectRuntimeRoutes(page.children || [], cache, route),
-    ]
-  })
-}
-
 function isPlainProperty (property: ESTree.ObjectPropertyKind): property is ESTree.ObjectProperty {
   return property.type === 'Property' && !property.computed && property.kind === 'init' && !property.method
 }

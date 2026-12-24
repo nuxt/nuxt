@@ -363,8 +363,6 @@ export interface NormalizedRouteEntry {
   page: NuxtPage
   route: NormalizedRoute
   children?: NormalizedRouteEntry[]
-  /** The `definePageMeta` keys whose value is only known at runtime. */
-  dynamic: ReadonlySet<string>
 }
 export interface NormalizeRoutesOptions {
   overrideMeta?: boolean
@@ -459,7 +457,7 @@ export function normalizeRouteEntries (routes: NuxtPage[], metaImports: Set<stri
 
     // Without a file, we can't use `definePageMeta` to extract route-level meta from the file
     if (!page.file) {
-      return { page, route, children, dynamic: markedDynamic }
+      return { page, route, children }
     }
 
     const file = normalize(page.file)
@@ -584,7 +582,7 @@ async function createClientPage(loader) {
       metaImports.add(metaImport)
     }
 
-    return { page, route: metaRoute, children, dynamic: markedDynamic }
+    return { page, route: metaRoute, children }
   })
 }
 

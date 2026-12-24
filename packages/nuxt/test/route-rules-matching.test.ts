@@ -198,10 +198,17 @@ describe('a server builder matching', () => {
     return (nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns
   }
 
-  it.each(['{ path: PATH }', '{ alias: ALIAS }', '{ alias: [\'/static\', ALIAS] }'])('skips the early 404 patterns when a page sets `%s`', async (meta) => {
-    const report = vi.spyOn(pageDiagnostics, 'NUXT_B4018')
-    expect(await withDiagnosticsAsync(() => early404Patterns(meta), ['NUXT_B4038', 'NUXT_B4018'])).toBeUndefined()
-    expect(report).toHaveBeenCalledWith({ paths: ['/parent/child'] })
+  it.each(['{ path: PATH }', '{ alias: ALIAS }', '{ alias: [\'/static\', ALIAS] }'])('uses the file path of a page in the early 404 patterns when it sets `%s`', async (meta) => {
+    expect(await withDiagnosticsAsync(() => early404Patterns(meta), 'NUXT_B4038')).toEqual(expect.arrayContaining(['/parent', '/parent/child']))
+  })
+
+  it('names the pages that match every path when it skips the early 404 patterns', async () => {
+    const report = vi.spyOn(pageDiagnostics, 'NUXT_B4019')
+    const { nuxt, nitro } = await loadWithMatching(undefined, { experimental: { early404: true } })
+    nuxt.apps.default = createApp(nuxt, { pages: [{ path: '/about' }, { path: '/u-:id' }] })
+    await withDiagnosticsAsync(async () => { await nuxt.callHook('nitro:build:before', nitro) }, 'NUXT_B4019')
+    expect((nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns).toBeUndefined()
+    expect(report).toHaveBeenCalledWith({ paths: ['/u-:id'] })
   })
 
   it('skips the early 404 patterns without `scanPageMeta`', async () => {

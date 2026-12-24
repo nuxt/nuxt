@@ -65,10 +65,9 @@ Old tip: `76ffd9abf`. New tip of the rebased commits: `985845892` (plus 4 fix co
 | Code | Owner | Meaning |
 |---|---|---|
 | `NUXT_B4037` | upstream | `strict` in the router options file. Removed with the classic router. |
-| `NUXT_B4038` | upstream | Runtime-only `path` or `alias` in `definePageMeta`. Kept. |
+| `NUXT_B4038` | upstream | Runtime-only `path` or `alias` in `definePageMeta`. The branch changes the text: the value is ignored. |
 | `NUXT_B4039`, `NUXT_B4040` | branch | Not changed. |
 | `NUXT_B4041` | branch (was 4037) | Unsupported router options. |
-| `NUXT_B4042` | branch (was 4038) | Runtime `path` or `alias` is ignored. |
 
 If upstream takes one of the branch codes, move the branch code to the next free number. Change the source, tests and docs.
 

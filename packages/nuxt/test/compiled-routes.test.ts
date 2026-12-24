@@ -46,7 +46,7 @@ type RoutesModule = { records: EXPERIMENTAL_RouteRecordNormalized_Matchable[], c
 
 type MatchOptions = Partial<Pick<RoutesOptions, 'caseSensitive' | 'trailingSlash' | 'resolver' | 'paramParsers'>>
 
-function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore', resolver, paramParsers }: MatchOptions = {}, onRuntimePath?: (page: NuxtPage, keys: string[]) => void): string {
+function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = 'ignore', resolver, paramParsers }: MatchOptions = {}): string {
   return genRoutes(pages, new Set(), {
     caseSensitive,
     trailingSlash,
@@ -55,7 +55,6 @@ function generate (pages: NuxtPage[], { caseSensitive = false, trailingSlash = '
     clientComponentRuntime: '/client',
     serverComponentRuntime: '/server',
     overrideMeta: true,
-    onRuntimePath,
   })
 }
 
@@ -495,14 +494,11 @@ describe('compiled routes', () => {
     })
   })
 
-  it('reports page paths that are only known at runtime', async () => {
+  it('uses the path of the page file when `path` is only known at runtime', async () => {
     const { dynamicPageMetaCache } = await import('../src/pages/page-meta-extraction.ts')
     const { useNuxt } = await import('@nuxt/kit')
     dynamicPageMetaCache(useNuxt()).set('/app/pages/dynamic.vue', new Set(['path']))
-    const reported: [string | undefined, string[]][] = []
-    const code = generate([{ name: 'dynamic', path: '/dynamic', file: '/app/pages/dynamic.vue' }], {}, (page, keys) => reported.push([page.file, keys]))
-    expect(reported).toEqual([['/app/pages/dynamic.vue', ['path']]])
-    // the path scanned from the file is compiled instead of the runtime value
+    const code = generate([{ name: 'dynamic', path: '/dynamic', file: '/app/pages/dynamic.vue' }])
     expect(code).toContain(`new MatcherPatternPathStatic('/dynamic', true, null)`)
   })
 
