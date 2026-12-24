@@ -2,7 +2,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { stringify } from 'devalue'
-import { useNuxtApp } from '#app/nuxt'
+import { useNuxtApp, useRuntimeConfig } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
 import payloadPlugin from '#app/plugins/payload.client'
 import { createClientHead } from '#build/unhead-client.mjs'
@@ -28,12 +28,14 @@ describe('forwarded payload prefetch hints', () => {
   beforeAll(() => {
     nuxtApp = useNuxtApp()
     router = useRouter()
+    const { buildId } = useRuntimeConfig().app
     vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
       const name = new URL(String(input), 'http://localhost').pathname.split('/')[2]!
-      return Promise.resolve(new Response(stringify({
+      const payload = stringify({
         data: {},
         prefetchLinks: [hintLinks[name] ?? { rel: 'preload', as: 'fetch', href: `/${name}.txt` }],
-      })))
+      })
+      return Promise.resolve(new Response(`{"buildId":"${buildId}","payload":${payload}}`))
     })
     nuxtApp.runWithContext(() => payloadPlugin.setup!(nuxtApp))
   })

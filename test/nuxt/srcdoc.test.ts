@@ -53,7 +53,7 @@ describe('app in an `<iframe srcdoc>` document', () => {
   })
 
   it('should prefetch the payload of a same-origin link', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{"payload":[{"data":1},{}]}')))
     mockSrcdocDocument()
     await useNuxtApp().hooks.callHook('link:prefetch', '/pre/srcdoc')
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith(expect.stringContaining('/pre/srcdoc/_payload.json'), expect.anything()))

@@ -1,6 +1,7 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { stringify } from 'devalue'
 import { useNuxtApp, useRuntimeConfig } from '#app/nuxt'
 import { useRouter } from '#app/composables/router'
 import payloadPlugin from '#app/plugins/payload.client'
@@ -15,12 +16,7 @@ function mockPayloads (payloads: Record<string, Record<string, string>>) {
   const buildId = useRuntimeConfig().app.buildId
   return vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
     const path = new URL(String(input), 'http://localhost').pathname.replace(/\/_payload\.json$/, '')
-    const entries = Object.entries(payloads[path] ?? {})
-    const flat: unknown[] = [{ data: 1, buildId: 2 }, {}, buildId]
-    for (const [key, value] of entries) {
-      (flat[1] as Record<string, number>)[key] = flat.push(value) - 1
-    }
-    return Promise.resolve(new Response(JSON.stringify(flat)))
+    return Promise.resolve(new Response(`{"buildId":"${buildId}","payload":${stringify({ data: payloads[path] ?? {} })}}`))
   })
 }
 

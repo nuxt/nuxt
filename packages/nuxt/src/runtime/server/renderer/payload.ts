@@ -12,7 +12,7 @@ import { NUXT_NO_SSR, appId, multiApp } from 'nuxt/internal/renderer-config'
 
 export function renderPayloadResponse (ssrContext: NuxtSSRContext, event: RendererEvent): CachedResponse {
   return {
-    body: serialisePayload(splitPayload(ssrContext).payload, ssrContext),
+    body: `{"buildId":${JSON.stringify(buildId)},"payload":${serialisePayload(splitPayload(ssrContext).payload, ssrContext)}}`,
     status: event.res.status || 200,
     statusText: event.res.statusText || '',
     headers: {
@@ -165,13 +165,12 @@ interface SplitPayload {
     data?: NuxtPayload['data']
     prerenderedAt?: NuxtPayload['prerenderedAt']
     prefetchLinks?: NuxtPayload['prefetchLinks']
-    buildId?: NuxtPayload['buildId']
   }
 }
 
 export function splitPayload (ssrContext: NuxtSSRContext): SplitPayload {
   const { data, prerenderedAt, prefetchLinks, ...initial } = ssrContext.payload
-  const payload: SplitPayload['payload'] = { data, prerenderedAt, buildId }
+  const payload: SplitPayload['payload'] = { data, prerenderedAt }
   if (prefetchLinks?.length) {
     payload.prefetchLinks = prefetchLinks
   }

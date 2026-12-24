@@ -177,7 +177,7 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
       return null
     }
     const text = await res.text()
-    return checkBuild ? await _parseCurrentBuildPayload(text) : await parsePayload(text)
+    return await _parsePayloadFile(text, checkBuild)
   } catch (err) {
     if (!signal?.aborted) {
       stateDiagnostics.NUXT_E7002({ url: payloadURL, cause: err })
@@ -186,15 +186,26 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
   return null
 }
 
+/** The contents of a `_payload.json`, whose build id is read before anything in the payload is revived. */
+interface PayloadFile {
+  buildId: string
+  payload: any[]
+}
+
+/** The build id given to a payload with no envelope, which only older versions of Nuxt write. */
+const UNKNOWN_BUILD_ID = 'unknown'
+
 /** A payload from another build is returned as `{ buildId }`, as its types may have no reviver in this build. */
-async function _parseCurrentBuildPayload (text: string) {
-  const flat = JSON.parse(text)
-  const index = Array.isArray(flat) ? flat[0]?.buildId : undefined
-  const buildId = typeof index === 'number' ? flat[index] : undefined
-  if (typeof buildId === 'string' && isOutdatedPayload({ buildId })) {
+async function _parsePayloadFile (text: string, checkBuild?: boolean): Promise<Record<string, any>> {
+  const file: PayloadFile | unknown[] = JSON.parse(text)
+  if (Array.isArray(file)) {
+    return { buildId: UNKNOWN_BUILD_ID }
+  }
+  const { buildId, payload } = file
+  if (checkBuild && isOutdatedPayload({ buildId })) {
     return { buildId }
   }
-  return await unflatten(flat, useNuxtApp()._payloadRevivers)
+  return { ...await unflatten(payload, useNuxtApp()._payloadRevivers), buildId }
 }
 
 function _shouldLoadPrerenderedPayload (rules: Record<string, any>) {
@@ -304,6 +315,7 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   return payloadCache
 }
 
+/** Parse the payload inlined in a document. */
 export async function parsePayload (payload: string): Promise<any> {
   return await parse(payload, useNuxtApp()._payloadRevivers)
 }

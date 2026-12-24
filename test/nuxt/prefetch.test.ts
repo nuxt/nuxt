@@ -128,7 +128,7 @@ describe('prefetch scheduler connection state', () => {
 })
 
 describe('payload prefetch deduplication', () => {
-  const payloadResponse = () => new Response('[{"data":1},{}]')
+  const payloadResponse = () => new Response('{"payload":[{"data":1},{}]}')
 
   it('should join a payload request that is already in flight', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(payloadResponse()))
@@ -174,7 +174,7 @@ describe('payload prefetch deduplication', () => {
       // the caller aborts between the response arriving and the payload being handed back
       text: () => {
         controller.abort()
-        return Promise.resolve('[{"data":1},{}]')
+        return Promise.resolve('{"payload":[{"data":1},{}]}')
       },
     } as unknown as Response))
     try {

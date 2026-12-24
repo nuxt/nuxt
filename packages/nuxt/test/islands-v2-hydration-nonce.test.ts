@@ -230,7 +230,7 @@ async function clientPayload (inline: Record<string, unknown>, external: Record<
   vi.resetModules()
   nuxtApp._payloadRevivers = {}
   document.body.innerHTML = `<script type="application/json" id="__NUXT_DATA__" data-src="/_payload.json">${stringify({ serverRendered: true, ...inline })}</script>`
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(stringify(external)))))
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(`{"buildId":"test","payload":${stringify(external)}}`))))
   const { getNuxtClientPayload } = await import('../src/app/composables/payload.ts')
   return { data: {}, ...await getNuxtClientPayload() }
 }
