@@ -1,16 +1,17 @@
 import { Buffer } from 'node:buffer'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { clearResolveCache } from 'exsolve'
-import { join, relative } from 'pathe'
+import { join, normalize, relative } from 'pathe'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Component, Nuxt, NuxtPage } from '@nuxt/schema'
 import { parseSync } from 'rolldown/utils'
 import type { Plugin } from 'vite'
 import { IslandsV2Plugins } from '../src/islands-v2/plugins'
 import type { IslandsV2Registry } from '../src/islands-v2/plugins/manifest'
+import { canonicalPath, createCanonicalPathCache } from '../src/islands-v2/plugins/scan'
 import { islandsV2ServerOnlyPlugin } from '../src/islands-v2/plugins/server-only'
 
 type Graph = Record<string, string[]>
@@ -294,6 +295,88 @@ describe('islandsV2ServerOnlyPlugin', () => {
     }
   })
 
+  it('reuses ancestor case checks across files and clears them on watchChange', async () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const sub = join(dir, 'components')
+      mkdirSync(sub)
+      const fileA = join(sub, 'Secret.server.vue')
+      const fileB = join(sub, 'OtherA.vue')
+      const fileC = join(sub, 'OtherB.vue')
+      for (const file of [fileA, fileB, fileC]) { writeFileSync(file, SECRET_SOURCE) }
+      const spy = spyRealPathKeepingInputCase()
+      const { load, watchChange } = setup({ serverOnly: [fileA] })
+      await expect(load(fileB)).resolves.toBeUndefined()
+      const callsAfterFirst = spy.mock.calls.length
+      await expect(load(fileC)).resolves.toBeUndefined()
+      expect(spy.mock.calls.length - callsAfterFirst).toBe(1)
+      await expect(load(join(sub, 'secret.server.vue'))).rejects.toThrow(REFUSED)
+
+      renameSync(fileC, join(sub, 'otherb.vue'))
+      watchChange()
+      const callsAfterWatch = spy.mock.calls.length
+      await expect(load(fileB)).resolves.toBeUndefined()
+      expect(spy.mock.calls.length - callsAfterWatch).toBeGreaterThan(1)
+      await expect(load(join(sub, 'SECRET.server.vue'))).rejects.toThrow(REFUSED)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refreshes cached directory entries for files created after caching', () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const first = join(dir, 'First.vue')
+      writeFileSync(first, '')
+      spyRealPathKeepingInputCase()
+      const cache = createCanonicalPathCache()
+      expect(canonicalPath(join(dir, 'first.vue'), cache)).toBe(normalize(first))
+
+      const second = join(dir, 'Second.vue')
+      writeFileSync(second, '')
+      expect(canonicalPath(join(dir, 'second.vue'), cache)).toBe(normalize(second))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('probes ASCII case before non-ASCII letters when checking directory case sensitivity', async () => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const file = join(dir, '\u03A3.server.vue')
+      writeFileSync(file, SECRET_SOURCE)
+      vi.spyOn(realpathSync, 'native').mockImplementation(((path: string) => {
+        if (path.startsWith(join(dir, '\u03C3.'))) {
+          throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' })
+        }
+        return path
+      }) as typeof realpathSync.native)
+      await expect(setup({ serverOnly: [file] }).load(join(dir, '\u03A3.SERVER.vue'))).rejects.toThrow(REFUSED)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a newly generated case-distinct file distinct with a populated cache', ({ skip }) => {
+    const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
+    try {
+      const upper = join(dir, 'A.vue')
+      const lower = join(dir, 'a.vue')
+      writeFileSync(upper, '')
+      if (existsSync(lower)) { skip() }
+      writeFileSync(lower, '')
+      const secretFile = join(dir, 'Secret.server.vue')
+      const generated = join(dir, 'secret.server.vue')
+      writeFileSync(secretFile, SECRET_SOURCE)
+      const cache = createCanonicalPathCache()
+      canonicalPath(upper, cache)
+      writeFileSync(generated, '')
+      expect(canonicalPath(generated, cache)).toBe(normalize(generated))
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('matches a server-only file imported through another name of it, as the file system resolves it', async ({ skip }) => {
     const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'nuxt-server-only-')))
     try {
@@ -509,6 +592,7 @@ function setup (options: SetupOptions) {
     transform: (id: string, code: string) => callHook(plugin!, 'transform', ctx, code, id),
     transformStyle: (id: string, code: string) => callHook(stylePlugin!, 'transform', ctx, code, id),
     generateBundle: (bundle: object) => callHook(plugin!, 'generateBundle', ctx, {}, bundle),
+    watchChange: () => (plugin!.watchChange as (this: object, id: string, change: { event: 'update' }) => void).call(ctx, '', { event: 'update' }),
   }
 }
 

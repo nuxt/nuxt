@@ -13,7 +13,7 @@ import { createSsrLoadClientTransform } from './compiler/ssr-load-client.ts'
 import { ssrSlotFallbackTransform } from './compiler/ssr-slot-fallback.ts'
 import { ssrVNodeBranchTransform } from './compiler/ssr-vnode-branch.ts'
 import { type IslandsV2Registry, genUniversalManifest, islandsV2ManifestPlugin, pruneTargets } from './manifest.ts'
-import { type ComponentIndex, canonicalPath, collectSfcFiles, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
+import { type ComponentIndex, canonicalPath, collectSfcFiles, createCanonicalPathCache, indexComponents, scanClientTargets, scanSfcSource } from './scan.ts'
 import { islandsV2ScanPlugin } from './scan-plugin.ts'
 import { DEVICE_PREFIX_RE, type ServerOnlyFiles, canonicalize, deviceRefusal, idPaths, isPageMetaModule, islandsV2ServerOnlyPlugin, noCodeQuery, realPath, resolveExportFiles } from './server-only.ts'
 
@@ -168,10 +168,12 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
   const root = nuxt.options.srcDir
   let cachedCanonical: { source: ServerOnlyFiles, canonical: ReturnType<typeof canonicalize> } | undefined
   const realPaths = new Map<string, string>()
+  const canonicalCache = createCanonicalPathCache()
   const getCanonical = (ctx: UnpluginBuildContext) => {
     const source = serverOnlyFiles()
     if (cachedCanonical?.source !== source) {
       realPaths.clear()
+      canonicalCache.clear()
       // Only the bundler's resolver applies its aliases, export conditions and module directories.
       const { loaderContext } = ctx.getNativeBuildContext!() as WebpackBuildContext
       const clientResolvers = DEPENDENCY_TYPES.map((dependencyType) => {
@@ -185,14 +187,14 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
             return (id: string) => new Promise(resolve => resolver.resolve({}, nuxt.options.rootDir, id, {}, (_, path) => resolve(path)))
           })
         : []
-      cachedCanonical = { source, canonical: canonicalize(source, clientResolvers, serverResolvers) }
+      cachedCanonical = { source, canonical: canonicalize(source, clientResolvers, serverResolvers, canonicalCache) }
     }
     return cachedCanonical.canonical
   }
   const getRealPath = (path: string) => {
     let real = realPaths.get(path)
     if (real === undefined) {
-      real = realPath(path)
+      real = realPath(path, canonicalCache)
       realPaths.set(path, real)
     }
     return real
@@ -213,6 +215,7 @@ export function islandsV2NonViteServerOnlyPlugins (nuxt: Nuxt, serverOnlyFiles: 
       enforce: 'pre',
       watchChange () {
         realPaths.clear()
+        canonicalCache.clear()
       },
       async load (id) {
         if (id.startsWith('\0')) { return }

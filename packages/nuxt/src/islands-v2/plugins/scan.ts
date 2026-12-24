@@ -81,8 +81,32 @@ type ScriptImports = NonNullable<SFCScriptBlock['imports']>
 const MARKER = 'v-load-client'
 const ALIAS_MARKER = 'nuxt-client'
 const SCAN_CONCURRENCY = 32
+const ASCII_LETTER_RE = /[a-z]/i
 // Relative to each scanned dir, so a layer living in `node_modules` is still scanned.
 const NESTED_NODE_MODULES = ['**/node_modules/**']
+
+export interface CanonicalPathCache {
+  paths: Map<string, string>
+  preservesCase: Map<string, boolean>
+  entries: Map<string, Set<string> | null>
+  clear: () => void
+}
+
+export function createCanonicalPathCache (): CanonicalPathCache {
+  const paths = new Map<string, string>()
+  const preservesCase = new Map<string, boolean>()
+  const entries = new Map<string, Set<string> | null>()
+  return {
+    paths,
+    preservesCase,
+    entries,
+    clear () {
+      paths.clear()
+      preservesCase.clear()
+      entries.clear()
+    },
+  }
+}
 
 /**
  * Register every `v-load-client` target in `files` before any environment builds.
@@ -91,6 +115,7 @@ const NESTED_NODE_MODULES = ['**/node_modules/**']
 export async function scanClientTargets (files: Iterable<string>, options: ScanSfcOptions): Promise<void> {
   const queue = [...files]
   if (queue.length === 0) { return }
+  const cache = createCanonicalPathCache()
   let index = 0
   const workers = Math.min(SCAN_CONCURRENCY, queue.length)
   await Promise.all(Array.from({ length: workers }, async () => {
@@ -99,7 +124,7 @@ export async function scanClientTargets (files: Iterable<string>, options: ScanS
       const source = await fs.readFile(file, 'utf8').catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') { throw error }
       })
-      if (source !== undefined) { await scanSfcSource(source, file, options) }
+      if (source !== undefined) { await scanSfcSourceWithCache(source, file, options, cache) }
     }
   }))
 }
@@ -116,7 +141,11 @@ export async function collectSfcFiles (dirs: readonly string[]): Promise<Set<str
 /**
  * Register the `v-load-client` targets of one SFC source.
  */
-export async function scanSfcSource (source: string, filePath: string, options: ScanSfcOptions): Promise<void> {
+export function scanSfcSource (source: string, filePath: string, options: ScanSfcOptions): Promise<void> {
+  return scanSfcSourceWithCache(source, filePath, options, createCanonicalPathCache())
+}
+
+async function scanSfcSourceWithCache (source: string, filePath: string, options: ScanSfcOptions, cache: CanonicalPathCache): Promise<void> {
   if (!source.includes(MARKER) && !source.includes(ALIAS_MARKER)) { return }
 
   const { parse: parseSfc, compileScript } = await getCompilerSfc()
@@ -155,7 +184,7 @@ export async function scanSfcSource (source: string, filePath: string, options: 
     const target = await lookupTag(tag, importMap, additionalImports, resolve)
     if (!target) {
       warn(`NUXT_B3017\0${relFile}\0${tag}`, () => componentDiagnostics.NUXT_B3017({ file: relFile, tag }))
-    } else if (await isServerOnly(target.path, serverOnlyFiles, resolve)) {
+    } else if (await isServerOnly(target.path, serverOnlyFiles, resolve, cache)) {
       warn(`NUXT_B3018\0${relFile}\0${tag}`, () => componentDiagnostics.NUXT_B3018({ file: relFile, tag }))
     } else {
       registerTarget(sfcFile, tag, target)
@@ -174,11 +203,12 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
   const serverOnlyFiles = new Set<string>()
   const clientFiles = new Set<string>()
   const serverNames = new Set<string>()
+  const cache = createCanonicalPathCache()
   for (const component of components) {
     // `_raw` server entries are the placeholders Nuxt registers for client-only components.
     if (!component.filePath || component._raw) { continue }
     const serverOnly = component.mode === 'server'
-    const file = canonicalPath(component.filePath)
+    const file = canonicalPath(component.filePath, cache)
     if (serverOnly) {
       serverOnlyFiles.add(file)
       if (component.pascalName) { serverNames.add(component.pascalName) }
@@ -206,67 +236,100 @@ export function indexComponents (components: Iterable<Component>): ComponentInde
  * Symlinks are resolved, and case-insensitive systems get the case on disk.
  * Specifiers and missing files keep their path.
  */
-export function canonicalPath (path: string): string {
+export function canonicalPath (path: string, cache?: CanonicalPathCache): string {
   path = path.split('?')[0]!
   if (!isAbsolute(path)) { return path }
   try {
-    return normalize(onDiskCase(realpathSync.native(path)))
+    return normalize(onDiskCase(realpathSync.native(path), cache))
   } catch {
     return normalize(path)
   }
 }
 
 // `realpath` keeps the input casing on case-insensitive Linux mounts.
-function onDiskCase (path: string): string {
+function onDiskCase (path: string, cache?: CanonicalPathCache): string {
+  const cached = cache?.paths.get(path)
+  if (cached !== undefined) { return cached }
   const parent = nativeDirname(path)
   if (parent === path) { return path }
-  const actualParent = onDiskCase(parent)
+  const actualParent = onDiskCase(parent, cache)
   const name = nativeBasename(path)
   const current = nativeJoin(actualParent, name)
-  if (!preservesInputCase(actualParent, name)) { return current }
-  let entries: string[]
-  try {
-    entries = readdirSync(actualParent)
-  } catch {
+  if (!preservesInputCase(actualParent, name, cache)) {
+    cache?.paths.set(path, current)
     return current
   }
-  if (entries.includes(name)) { return current }
+  const match = findOnDiskEntry(actualParent, name, cache)
+  const result = match === undefined ? current : nativeJoin(actualParent, match)
+  cache?.paths.set(path, result)
+  return result
+}
+
+function findOnDiskEntry (dir: string, name: string, cache?: CanonicalPathCache): string | undefined {
+  let entries = cache?.entries.get(dir)
+  if (entries === null) { return undefined }
+  if (entries?.has(name)) { return name }
+  entries = readDirectoryEntries(dir)
+  cache?.entries.set(dir, entries)
+  if (!entries) { return undefined }
+  if (entries.has(name)) { return name }
   const folded = foldCase(name)
   let match: string | undefined
   for (const entry of entries) {
     if (foldCase(entry) !== folded) { continue }
-    if (match !== undefined) { return current }
+    if (match !== undefined) { return undefined }
     match = entry
   }
-  return nativeJoin(actualParent, match ?? name)
+  return match
 }
 
-function preservesInputCase (parent: string, name: string): boolean {
-  const swapped = swapCase(name)
-  if (swapped === name) { return false }
-  const alt = nativeJoin(parent, swapped)
+function readDirectoryEntries (dir: string): Set<string> | null {
   try {
-    return realpathSync.native(alt) === alt
+    return new Set(readdirSync(dir))
   } catch {
-    return false
+    return null
   }
 }
 
-function swapCase (name: string): string {
+function preservesInputCase (parent: string, name: string, cache?: CanonicalPathCache): boolean {
+  const cached = cache?.preservesCase.get(parent)
+  if (cached !== undefined) { return cached }
+  const swapped = swapCase(name)
+  if (!swapped) { return false }
+  const alt = nativeJoin(parent, swapped.value)
+  let preserves: boolean
+  try {
+    preserves = realpathSync.native(alt) === alt
+  } catch {
+    preserves = false
+  }
+  if (cache && (preserves || swapped.ascii)) {
+    cache.preservesCase.set(parent, preserves)
+  }
+  return preserves
+}
+
+function swapCase (name: string): { value: string, ascii: boolean } | undefined {
+  const asciiMatch = ASCII_LETTER_RE.exec(name)
+  if (asciiMatch) {
+    const ch = asciiMatch[0]
+    const swapped = ch >= 'a' ? ch.toUpperCase() : ch.toLowerCase()
+    return { value: name.slice(0, asciiMatch.index) + swapped + name.slice(asciiMatch.index + 1), ascii: true }
+  }
   let fallback: string | undefined
   let offset = 0
   for (const ch of name) {
     const next = offset + ch.length
     const lower = ch.toLowerCase()
-    if (lower !== ch) { return name.slice(0, offset) + lower + name.slice(next) }
+    if (lower !== ch) { return { value: name.slice(0, offset) + lower + name.slice(next), ascii: false } }
     const upper = ch.toUpperCase()
     if (upper !== ch) {
-      if (upper.length === ch.length) { return name.slice(0, offset) + upper + name.slice(next) }
+      if (upper.length === ch.length) { return { value: name.slice(0, offset) + upper + name.slice(next), ascii: false } }
       fallback ??= name.slice(0, offset) + upper + name.slice(next)
     }
     offset = next
   }
-  return fallback ?? name
+  return fallback ? { value: fallback, ascii: false } : undefined
 }
 
 function foldCase (name: string): string {
@@ -345,14 +408,15 @@ async function isServerOnly (
   path: string,
   serverOnlyFiles: ReadonlySet<string>,
   resolve: (source: string) => Promise<string | undefined>,
+  cache?: CanonicalPathCache,
 ): Promise<boolean> {
-  const file = canonicalPath(path)
+  const file = canonicalPath(path, cache)
   if (serverOnlyFiles.has(file)) { return true }
   // Components registered by a package specifier only match once resolved.
   for (const serverOnlyFile of serverOnlyFiles) {
     if (isAbsolute(serverOnlyFile)) { continue }
     const resolved = await resolve(serverOnlyFile)
-    if (resolved && canonicalPath(resolved) === file) { return true }
+    if (resolved && canonicalPath(resolved, cache) === file) { return true }
   }
   return false
 }
