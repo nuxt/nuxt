@@ -1,3 +1,4 @@
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import { consola } from 'consola'
@@ -56,11 +57,11 @@ describe('dev server logs plugin', () => {
   it('writes a logged regular expression as its source and flags when no app was rendered', async () => {
     const bodyAppend: string[] = []
     await collectLogs(['setup (file:///app/app/app.vue:2:9)'], 'log', async (reporter) => {
-      reporter.log({ type: 'log', level: 2, args: [/a\/b/gi] })
+      reporter.log({ type: 'log', level: 2, args: [/a\/b/gi, runInNewContext('/foo/gi')] })
       await hooks.callHook('render:html', { bodyAppend }, { streaming: false })
     })
     const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!, { RegExp: data => ({ reduced: data }) })
-    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }])
+    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }, { reduced: ['foo', 'gi'] }])
   })
 
   it('omits the vite server hmr summary logged while a request renders', async () => {

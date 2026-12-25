@@ -105,9 +105,9 @@ describe('dev server logs plugin', () => {
 
   it('writes a logged regular expression as its source and flags when no app was rendered', async () => {
     const bodyAppend: string[] = []
-    await collectLogs(['setup (file:///app/app/pages/index.vue:2:9)'], { args: [/a\/b/gi], bodyAppend })
+    await collectLogs(['setup (file:///app/app/pages/index.vue:2:9)'], { args: [/a\/b/gi, runInNewContext('/foo/gi')], bodyAppend })
     const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!, { RegExp: data => ({ reduced: data }) })
-    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }])
+    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }, { reduced: ['foo', 'gi'] }])
   })
 
   it('omits nuxt server runtime frames from a log trace', async () => {
