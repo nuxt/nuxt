@@ -1495,6 +1495,29 @@ describe('routing utilities: `navigateTo`', () => {
   it('reloadNuxtApp should allow same-origin paths', () => {
     expect(() => reloadNuxtApp({ path: '/legit/path' })).not.toThrow()
   })
+  it('reloadNuxtApp should reload when only the hash differs', () => {
+    const reload = vi.fn()
+    const location = window.location
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: {
+        ...location,
+        href: 'http://localhost:3000/#/first',
+        origin: 'http://localhost:3000',
+        pathname: '/',
+        search: '',
+        hash: '#/first',
+        reload,
+      },
+    })
+    try {
+      reloadNuxtApp({ path: '#/second', force: true })
+      expect(window.location.href).toBe('#/second')
+      expect(reload).toHaveBeenCalledTimes(1)
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: location })
+    }
+  })
   it('navigateTo should replace current navigation state if called within middleware', () => {
     const nuxtApp = useNuxtApp()
     nuxtApp._processingMiddleware = true

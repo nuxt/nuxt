@@ -175,5 +175,10 @@ export const configDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Declare the schema in the `appConfig` option of `nuxt.config`, or pass it to `updateAppConfig()`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#nuxtschema-files-are-removed`.',
       docs: false,
     },
+    NUXT_B5057: {
+      why: '`experimental.routeChunkHints` has no effect in this build because client chunk-loading metadata is unavailable. Layouts and pages use standard prefetching.',
+      fix: 'With webpack, Rspack or Rsbuild, configure the client build with `output.chunkLoading` set to `jsonp` or `import`, and leave `output.crossOriginLoading` unset. With a builder that does not support the option, disable `experimental.routeChunkHints`.',
+      docs: false,
+    },
   },
 })
