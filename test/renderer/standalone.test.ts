@@ -115,6 +115,7 @@ describe('renderer without a server builder', () => {
     ['data', {}, { key: 'value' }],
     ['state', {}, { key: 'value' }],
     ['once', new Set<string>(), new Set(['key'])],
+    ['onceNav', new Set<string>(), new Set(['key'])],
     ['_errors', {}, { key: 'value' }],
   ] as const)('omits only empty %s payload containers, without mutating the payload', (key, empty, populated) => {
     for (const value of [empty, populated]) {
@@ -130,12 +131,12 @@ describe('renderer without a server builder', () => {
   })
 
   it('omits all empty payload containers at once', () => {
-    const payload = { data: {}, state: {}, once: new Set(), _errors: {}, serverRendered: true }
+    const payload = { data: {}, state: {}, once: new Set(), onceNav: new Set(), _errors: {}, serverRendered: true }
     const ssrContext = { config: {}, payload } as unknown as NuxtSSRContext
     const [script] = renderPayloadJsonScript({ ssrContext, data: payload })
 
     expect(parse(script!.innerHTML as string)).toEqual({ serverRendered: true })
-    expect(payload).toEqual({ data: {}, state: {}, once: new Set(), _errors: {}, serverRendered: true })
+    expect(payload).toEqual({ data: {}, state: {}, once: new Set(), onceNav: new Set(), _errors: {}, serverRendered: true })
   })
 
   it.each([

@@ -32,8 +32,8 @@ export async function callOnce (...args: any[]): Promise<void> {
   nuxtApp._once ||= {}
 
   if (options?.mode === 'navigation') {
-    nuxtApp._onceNav ||= new Set()
-    nuxtApp._onceNav.add(_key)
+    nuxtApp.payload.onceNav ||= new Set()
+    nuxtApp.payload.onceNav.add(_key)
   }
 
   // If key already ran
@@ -61,11 +61,15 @@ export async function callOnce (...args: any[]): Promise<void> {
 
 /** @internal */
 export function resetCallOnceNavigationKeys (nuxtApp: NuxtApp) {
-  // Hydration reuses the SSR navigation, so those keys must stay in the payload.
-  if (import.meta.client && nuxtApp.isHydrating) {
+  // The initial server navigation, including internal redirects, reuses plugin keys.
+  if (import.meta.server) {
     return
   }
-  const keys = nuxtApp._onceNav
+  // Hydration reuses the SSR navigation, so those keys must stay in the payload.
+  if (nuxtApp.isHydrating) {
+    return
+  }
+  const keys = nuxtApp.payload.onceNav
   if (!keys?.size) {
     return
   }
@@ -75,6 +79,7 @@ export function resetCallOnceNavigationKeys (nuxtApp: NuxtApp) {
       delete nuxtApp._once[key]
     }
   }
+  keys.clear()
 }
 
 if (import.meta.hot) {

@@ -152,6 +152,7 @@ describe('universal router', () => {
     } finally {
       removeMiddleware()
       nuxtApp.payload.once.delete('universal-call-once-mw')
+      nuxtApp.payload.onceNav?.delete('universal-call-once-mw')
     }
   })
 })

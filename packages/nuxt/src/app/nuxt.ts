@@ -145,9 +145,6 @@ interface _NuxtApp {
   }
 
   /** @internal */
-  '_onceNav'?: Set<string>
-
-  /** @internal */
   '_observer'?: { observe: (element: Element, callback: () => void, whenReady?: boolean) => () => void }
 
   /** @internal */
@@ -277,6 +274,7 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
       data: shallowReactive({}),
       state: reactive({}),
       once: new Set<string>(),
+      onceNav: new Set<string>(),
       _errors: shallowReactive({}),
     }),
     static: {

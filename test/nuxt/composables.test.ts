@@ -2199,6 +2199,7 @@ describe('callOnce', () => {
     })
     afterEach(() => {
       nuxtApp.payload.once.clear()
+      nuxtApp.payload.onceNav?.clear()
     })
     it('should only call composable once', async () => {
       const fn = vi.fn()
@@ -2261,6 +2262,16 @@ describe('callOnce', () => {
 
       await navigateTo('/call-once-mw-2')
       expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation')('should drop tracked navigation keys after they expire', async () => {
+      const fn = vi.fn()
+      await callOnce('nav-clear', fn, { mode: 'navigation' })
+      expect(nuxtApp.payload.onceNav?.has('nav-clear')).toBe(true)
+
+      await navigateTo('/nav-clear-away')
+      expect(nuxtApp.payload.once.has('nav-clear')).toBe(false)
+      expect(nuxtApp.payload.onceNav?.has('nav-clear')).toBe(false)
     })
 
     it.runIf(options?.mode === 'navigation')('should rerun on every consecutive navigation', async () => {

@@ -1810,6 +1810,35 @@ describe('composables', () => {
     await page.close()
   })
 
+  it.skipIf(!once)('`callOnce` navigation mode should reuse a plugin key in middleware on the initial server navigation', async () => {
+    const html = await $fetch<string>('/once-nav-plugin')
+
+    expect(html).toContain('once-nav-plugin.vue')
+    expect(html).toContain('once-plugin-mw: 1')
+  })
+
+  it.skipIf(!once)('`callOnce` navigation mode should keep a middleware key across an internal server redirect', async () => {
+    const html = await $fetch<string>('/navigate-once-redir')
+
+    expect(html).toContain('navigate-once-redir-dest.vue')
+    expect(html).toContain('once-redir: 1')
+  })
+
+  it.skipIf(!once)('`callOnce` navigation mode should expire a skipped hydration key on the next client navigation', async () => {
+    const html = await $fetch<string>('/once-nav-skip')
+
+    expect(html).toContain('once-nav-skip.vue')
+    expect(html).toContain('once-mw-skip: 1')
+
+    const { page } = await renderPage('/once-nav-skip')
+    expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 1')
+
+    await page.click('#once-nav-skip-next')
+    await page.waitForFunction(() => window.useNuxtApp?.()?._route.fullPath === '/once-nav-skip?n=1')
+    expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 2')
+    await page.close()
+  })
+
   it.skipIf(!oncePerBuild)('`useId` should generate unique ids', async () => {
     // TODO: work around interesting Vue bug where async components are loaded in a different order on first import
     await $fetch<string>('/use-id')
