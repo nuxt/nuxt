@@ -13,7 +13,7 @@ links:
 Compared to the native `fetch`, `$fetch` serializes JSON request bodies, parses the response body, throws on `4xx` and `5xx` responses, and retries failed requests.
 
 ::tip{icon="i-lucide-rocket"}
-During server-side rendering, calling `$fetch` to fetch your internal [API routes](/docs/directory-structure/server/api) will directly call the relevant function (emulating the request), **saving an additional API call**.
+During server-side rendering, calling `$fetch` with a path starting with `/` can invoke the matching [API route](/docs/directory-structure/server/api) in-process (emulating the request), **saving an additional network call**. A `Request` object goes through `globalThis.fetch` instead.
 ::
 
 ::note{color="blue" icon="i-lucide-info"}
@@ -26,7 +26,7 @@ Using `$fetch` in components without wrapping it with [`useAsyncData`](/docs/api
 
 ## Usage
 
-We recommend using [`useFetch`](/docs/api/composables/use-fetch) or [`useAsyncData`](/docs/api/composables/use-async-data) + `$fetch` to prevent double data fetching when fetching the component data.
+Use [`useFetch`](/docs/api/composables/use-fetch) or [`useAsyncData`](/docs/api/composables/use-async-data) + `$fetch` to fetch component data without fetching twice.
 
 ```vue [app/app.vue]
 <script setup lang="ts">
@@ -43,7 +43,7 @@ const { data } = await useFetch('/api/item')
 
 :read-more{to="/docs/getting-started/data-fetching"}
 
-You can use `$fetch` in any methods that are executed only on client-side.
+Use `$fetch` in methods that run only on the client.
 
 ```vue [app/pages/contact.vue]
 <script setup lang="ts">
@@ -67,22 +67,26 @@ async function contactForm () {
 ::
 
 ::note
-If you use `$fetch` to call an (external) HTTPS URL with a self-signed certificate in development, you will need to set `NODE_TLS_REJECT_UNAUTHORIZED=0` in your environment.
+If you use `$fetch` to call an (external) HTTPS URL with a self-signed certificate in development, set `NODE_TLS_REJECT_UNAUTHORIZED=0` in your environment.
 ::
 
 ## Type
 
+`$fetch` is typed as `TypedFetch` (also exported as `$Fetch` from `nuxt/app`). When you omit the type argument `T`, the resolved type is inferred from the matching server route (`TypedServerResponse`), or `unknown` if no route matches. Passing `T` overrides the inferred response type.
+
+Options for a typed call use `TypedFetchOptions`. For requests to external URLs or paths the app does not serve, `nuxt/app` exports `FetchOptions` (`TypedFetchOptions<string, AnyServerRouteMethod>`).
+
 ```ts
-function $fetch<T> (request: string | Request, options?: FetchOptions): Promise<T>
+const $fetch: TypedFetch
 ```
 
 ## Options
 
-`$fetch` accepts every option of the native [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit), such as `signal`, `cache` or `credentials`, plus the following:
+`$fetch` accepts every option of the native [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit), such as `signal`, `cache` or `credentials`, plus the following. Defaults configured under `experimental.defaults.useFetch` (`timeout`, `retry`, `retryDelay`, `retryStatusCodes`) apply to [`useFetch`](/docs/api/composables/use-fetch), not to a bare `$fetch` call.
 
 | Option              | Type                                                         | Default                                          | Description                                                                                                                                                                              |
 | ------------------- | ------------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `method`            | `string`                                                     | `'GET'`                                          | HTTP method. Uppercased before the request is sent. For a route of your app, it is checked against the methods the route handles.                                                         |
+| `method`            | `AnyServerRouteMethod`                                       | `'GET'`                                          | HTTP method. Uppercased before the request is sent. With [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes), a method the matching route does not handle is a type error. By default the flag is `false`, so any valid HTTP method in `AnyServerRouteMethod` is accepted even when no matching route handles it. |
 | `query`             | `Record<string, any>`                                        | -                                                | Query parameters added to the URL. A single value replaces the same key already in the URL, an array adds one entry per item and keeps the entries already there, and `undefined` removes the key. Objects are JSON-encoded. |
 | `body`              | `BodyInit \| Record<string, any> \| any[]`                   | -                                                | Request body. See [Request Body](#request-body).                                                                                                                                         |
 | `headers`           | `Record<string, string> \| [string, string][] \| Headers`    | -                                                | Request headers.                                                                                                                                                                         |
@@ -144,7 +148,7 @@ export async function download (id: string) {
 
 `baseURL` is prepended to a string request, unless the request already starts with it.
 
-When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl), so `$fetch('/api/hello')` reaches your server route when the app is served from a sub-path. Absolute URLs and paths that already start with `app.baseURL` are left as they are. Passing `baseURL` turns this off for that call. The `app.baseURL` prefix is added when the request is sent, so `options.baseURL` stays `undefined` in interceptors.
+When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl), so `$fetch('/api/hello')` reaches your server route when the app is served from a sub-path. Absolute URLs and paths that already begin with `app.baseURL` as a full path segment (for example `/app/api`, not `/application`, when `app.baseURL` is `/app`) are left as they are. Passing `baseURL` turns this off for that call. The `app.baseURL` prefix is added when the request is sent, so `options.baseURL` stays `undefined` in interceptors.
 
 ### Retries
 
@@ -270,10 +274,9 @@ Read more about creating a custom fetcher for an external API.
 
 ## Typed Requests
 
-`$fetch` is typed from the routes your server serves, so a response is typed by the handler that
-answers it, and a body, query or headers the handler validates are enforced on the call. A path
-built at runtime, an absolute URL or a `Request` object resolves to `unknown`; naming the response
-type (`$fetch<Todo[]>(url)`) overrides whatever Nuxt resolved.
+`$fetch` is typed from the routes your server serves, so a response is typed by the handler that answers it, and a body, query or headers the handler validates are enforced on the call. A path built at runtime, an absolute URL or a `Request` object resolves to `unknown`. Naming the response type (`$fetch<Todo[]>(url)`) overrides whatever Nuxt resolved.
+
+By default, [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes) is `false`, so `$fetch` accepts a path or method no route answers and resolves to `unknown`. Enable it (`true` or `'isomorphic'`) to make that a type error whenever Nuxt can infer the path and method. Naming the response type explicitly (such as `$fetch<Todo[]>(...)`) turns off path inference, so the call is still accepted even for an unregistered route.
 
 ::read-more{to="/docs/getting-started/data-fetching#typed-routes"}
 Read more about typed routes, including how to declare a route Nuxt cannot see and how to reject a
@@ -282,9 +285,9 @@ path no route answers.
 
 ## Passing Headers and Cookies
 
-When we call `$fetch` in the browser, user headers like `cookie` will be directly sent to the API.
+In the browser, `$fetch` sends user headers such as `cookie` directly to the API.
 
-However, during Server-Side Rendering, due to security risks such as **Server-Side Request Forgery (SSRF)** or **Authentication Misuse**, the `$fetch` wouldn't include the user's browser cookies, nor pass on cookies from the fetch response.
+During server-side rendering, `$fetch` does not include the user's browser cookies and does not pass on cookies from the fetch response. The reason is security risks such as Server-Side Request Forgery (SSRF) and Authentication Misuse.
 
 ::code-group
 
@@ -315,4 +318,4 @@ const { data } = await useAsyncData(() => requestFetch('/api/cookies'))
 </script>
 ```
 
-However, when calling `useFetch` with a relative URL on the server, Nuxt will use [`useRequestFetch`](/docs/api/composables/use-request-fetch) to proxy headers and cookies (with the exception of headers not meant to be forwarded, like `host`).
+By default on the server, [`useFetch`](/docs/api/composables/use-fetch) uses [`useRequestFetch`](/docs/api/composables/use-request-fetch), which forwards incoming headers and cookies when the request URL is a string starting with `/` (excluding headers not meant to be forwarded, like `host`).
