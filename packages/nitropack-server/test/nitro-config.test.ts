@@ -174,6 +174,26 @@ describe('nitro config', () => {
     })
   }, 60_000)
 
+  it('keeps `null` runtime config defaults when a reload fails', async () => {
+    let fail = true
+    const failOnce = () => {
+      if (fail) {
+        fail = false
+        throw new Error('reload failed')
+      }
+    }
+    await withNitro({
+      nitro: { hooks: { 'rollup:reload': failOnce } } as never,
+      runtimeConfig: { nullable: null } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro) => {
+      await expect(nitro.updateConfig({})).rejects.toThrow('reload failed')
+      expect(nitro.options.runtimeConfig).toHaveProperty('nullable', null)
+
+      await nitro.updateConfig({})
+      expect(nitro.options.runtimeConfig).toHaveProperty('nullable', null)
+    })
+  }, 60_000)
+
   it('keeps what modules set in place of a `null` runtime config default', async () => {
     const setValues = (_options: unknown, nuxt: Nuxt) => {
       nuxt.hook('nitro:init', (nitro) => {

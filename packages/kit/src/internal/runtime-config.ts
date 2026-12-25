@@ -915,15 +915,21 @@ export function keepRuntimeConfigNulls (nitro: NitroRuntimeConfigHost, runtimeCo
   restoreRuntimeConfigNulls(nitro.options.runtimeConfig, runtimeConfig)
 
   let updated: object | undefined
-  const updateConfig = nitro.updateConfig
-  nitro.updateConfig = (config) => {
-    updated = klona(config.runtimeConfig || nitro.options.runtimeConfig)
-    return updateConfig(config)
-  }
-  nitro.hooks.hook(reloadHook, () => {
+  const restoreUpdated = () => {
     restoreRuntimeConfigNulls(nitro.options.runtimeConfig, updated)
     updated = undefined
-  })
+  }
+  const updateConfig = nitro.updateConfig
+  nitro.updateConfig = async (config) => {
+    updated = klona(config.runtimeConfig || nitro.options.runtimeConfig)
+    try {
+      await updateConfig(config)
+    } finally {
+      // an earlier `reloadHook` listener that throws keeps the one below from running
+      restoreUpdated()
+    }
+  }
+  nitro.hooks.hook(reloadHook, restoreUpdated)
 }
 
 /** Arrays whose length changed are left as they are, as their items no longer line up. */
