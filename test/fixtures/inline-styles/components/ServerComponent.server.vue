@@ -1,6 +1,11 @@
+<script setup lang="ts">
+import { LazyServerLazyChild } from '#components'
+</script>
+
 <template>
   <div class="island-parent">
     <NormalComponent />
+    <LazyServerLazyChild />
   </div>
 </template>
 

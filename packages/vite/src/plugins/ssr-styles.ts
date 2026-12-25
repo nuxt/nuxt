@@ -628,7 +628,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                     importers.add(importerId)
                   }
                 }
-                if (isVue(id) || id === clientEntry) {
+                if (!NUXT_COMPONENT_QUERY_RE.test(moduleId) && (isVue(id) || id === clientEntry)) {
                   const rel = relativeToSrcDir(id)
                   if (isCSS(moduleId) || !moduleOwnerChunk.has(rel)) {
                     moduleOwnerChunk.set(rel, chunk.fileName)
@@ -660,7 +660,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
               const seen = new Set<string>()
               for (const moduleId of chunk.moduleIds) {
                 const id = stripQuery(moduleId)
-                if (!isVue(id) && id !== clientEntry) { continue }
+                if (NUXT_COMPONENT_QUERY_RE.test(moduleId) || (!isVue(id) && id !== clientEntry)) { continue }
                 const rel = relativeToSrcDir(id)
                 if (moduleOwnerChunk.get(rel) !== chunk.fileName) { continue }
                 if (seen.has(rel)) {
@@ -861,13 +861,17 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           const importerId = stripQuery(info.id)
           const imports = ssrImports.get(importerId) ?? new Set()
           ssrImports.set(importerId, imports)
-          const staticImports = ssrStaticImports.get(importerId) ?? new Set()
-          ssrStaticImports.set(importerId, staticImports)
+          const staticImporterId = NUXT_COMPONENT_QUERY_RE.test(info.id) ? info.id : importerId
+          const staticImports = ssrStaticImports.get(staticImporterId) ?? new Set()
+          ssrStaticImports.set(staticImporterId, staticImports)
           for (const imported of info.importedIds) {
             const id = stripQuery(imported)
             if (id !== importerId) {
               imports.add(id)
-              staticImports.add(id)
+            }
+            const staticId = NUXT_COMPONENT_QUERY_RE.test(imported) ? imported : id
+            if (staticId !== staticImporterId) {
+              staticImports.add(staticId)
             }
           }
           for (const imported of info.dynamicallyImportedIds) {

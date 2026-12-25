@@ -132,13 +132,15 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
   })
 
   // https://github.com/nuxt/nuxt/issues/31558
-  it('inlines CSS for a non-island child of a server component before the server component itself', async () => {
+  it('inlines static child styles before a server component and keeps lazy child styles after it', async () => {
     const html = await readFile(join(outputDir, 'public', 'index.html'), 'utf-8')
     const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
     const childIndex = inlinedStyles.indexOf('--island-child-token:child')
     const parentIndex = inlinedStyles.indexOf('--island-parent-token:parent')
+    const lazyChildIndex = inlinedStyles.indexOf('--island-lazy-child-token:lazy-child')
     expect(childIndex).toBeGreaterThan(-1)
     expect(parentIndex).toBeGreaterThan(childIndex)
+    expect(lazyChildIndex).toBeGreaterThan(parentIndex)
   })
 
   // https://github.com/nuxt/nuxt/issues/35188
