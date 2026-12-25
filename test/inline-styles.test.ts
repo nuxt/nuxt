@@ -224,6 +224,49 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
     expect(parentIndex).toBeGreaterThan(childIndex)
   })
 
+  it('renders stylesheet links child before parent when inline styles are off', async () => {
+    const buildDir = join(rootDir, `.nuxt-no-inline-${projectSuffix}`)
+    const noInlineOutputDir = join(rootDir, `.output-no-inline-${projectSuffix}`)
+    await buildInProcess(rootDir, {
+      features: { inlineStyles: false },
+      buildDir,
+      nitro: { output: { dir: noInlineOutputDir } },
+      prerender: { routes: ['/shared-a', '/shared-diamond', '/with-layout'] },
+    })
+
+    const readLinkedCSS = async (route: string) => {
+      const html = await readFile(join(noInlineOutputDir, 'public', route, 'index.html'), 'utf-8')
+      const cssLinks = stylesheetLinks(html)
+      const files = await Promise.all(cssLinks.map(href => readFile(join(noInlineOutputDir, 'public', href.replace(/^\//, '')), 'utf-8')))
+      return files.join('\n')
+    }
+
+    const sharedA = await readLinkedCSS('shared-a')
+    const childIndex = sharedA.indexOf('--inline-shared-box-token:shared-box')
+    const parentIndex = sharedA.indexOf('--inline-shared-a-token:shared-a')
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentIndex).toBeGreaterThan(childIndex)
+
+    const diamond = await readLinkedCSS('shared-diamond')
+    const dChild = diamond.indexOf('--inline-shared-box-token:shared-box')
+    const dParentA = diamond.indexOf('--inline-shared-parent-a-token:parent-a')
+    const dParentB = diamond.indexOf('--inline-shared-parent-b-token:parent-b')
+    const dPage = diamond.indexOf('--inline-shared-diamond-token:diamond')
+    expect(dChild).toBeGreaterThan(-1)
+    expect(dParentA).toBeGreaterThan(dChild)
+    expect(dParentB).toBeGreaterThan(dParentA)
+    expect(dPage).toBeGreaterThan(dParentB)
+
+    const withLayout = await readLinkedCSS('with-layout')
+    const lLayout = withLayout.indexOf('--inline-layout-token:layout')
+    const lChild = withLayout.indexOf('--inline-shared-box-token:shared-box')
+    const lPage = withLayout.indexOf('--inline-with-layout-token:with-layout')
+    expect(lLayout).toBeGreaterThan(-1)
+    expect(lChild).toBeGreaterThan(-1)
+    expect(lPage).toBeGreaterThan(lLayout)
+    expect(lPage).toBeGreaterThan(lChild)
+  }, 120 * 1000)
+
   it('inlines diamond shared child styles before every parent and preserves sibling order', async () => {
     const html = await readFile(join(outputDir, 'public', 'shared-diamond', 'index.html'), 'utf-8')
     const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
