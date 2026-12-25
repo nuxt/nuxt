@@ -1798,6 +1798,17 @@ describe('composables', () => {
     await page.close()
   })
 
+  it.skipIf(!once)('`callOnce` navigation mode in middleware should not rerun on hydration', async () => {
+    expect(await $fetch<string>('/once-nav-middleware')).toContain('once-middleware: 1')
+
+    const { page } = await renderPage('/once-nav-middleware')
+    expect(await page.getByText('once-middleware:').textContent()).toBe('once-middleware: 1')
+
+    await page.getByText('next').click()
+    await page.getByText('once-middleware: 2').waitFor()
+    await page.close()
+  })
+
   it.skipIf(!oncePerBuild)('`useId` should generate unique ids', async () => {
     // TODO: work around interesting Vue bug where async components are loaded in a different order on first import
     await $fetch<string>('/use-id')

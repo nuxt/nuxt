@@ -31,7 +31,8 @@ export async function callOnce (...args: any[]): Promise<void> {
   const nuxtApp = useNuxtApp()
   nuxtApp._once ||= {}
 
-  if (options?.mode === 'navigation') {
+  // on the server, the key has to stay in the payload for hydration
+  if (import.meta.client && options?.mode === 'navigation') {
     const removeGuard = useRouter().beforeResolve(() => {
       nuxtApp.payload.once.delete(_key)
       delete nuxtApp._once[_key]
