@@ -178,6 +178,9 @@ function withRequestURL (event: RendererEvent, url: URL): NonNullable<RendererEv
 
 const VITE_NODE_ENTRY_RE = /[\\/]vite-node-entry\.(?:mjs|ts)(?:$|[?#])/
 
+/** Whether the app has a payload reviver for `RegExp`, and so needs it written by a matching reducer. */
+export const revivesRegExp: boolean = false
+
 /** Whether a dev server log record belongs to the host runtime and should not be forwarded to the client. */
 export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObject, 'type'>): boolean {
   // the vite-node entry logs its hmr summary, but consola re-reports throttled

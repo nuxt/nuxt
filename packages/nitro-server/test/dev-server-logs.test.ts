@@ -110,6 +110,13 @@ describe('dev server logs plugin', () => {
     expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }, { reduced: ['foo', 'gi'] }])
   })
 
+  it('leaves a logged regular expression to devalue on a nuxt 4 host, whose app has no reviver for it', async () => {
+    const bodyAppend: string[] = []
+    await collectLogs(['setup (file:///app/app/pages/index.vue:2:9)'], { args: [/a\/b/gi], bodyAppend, host: 'nuxt4' })
+    const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!)
+    expect(log.args).toEqual([/a\/b/gi])
+  })
+
   it('omits nuxt server runtime frames from a log trace', async () => {
     const [log] = await collectLogs([
       'warn (file:///app/node_modules/.pnpm/@nuxt+nitro-server@5.0.0/node_modules/@nuxt/nitro-server/dist/runtime/utils/renderer/options.mjs:1:1)',

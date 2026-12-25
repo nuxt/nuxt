@@ -63,6 +63,9 @@ export function renderPage (renderer: PageRenderer, event: RendererEvent): Promi
   return renderer.fetch(event)
 }
 
+/** Whether the app has a payload reviver for `RegExp`, and so needs it written by a matching reducer. */
+export const revivesRegExp: boolean = true
+
 /** Whether a dev server log record belongs to the host runtime and should not be forwarded to the client. */
 export function shouldIgnoreDevLog (_caller: string | undefined, _log: Pick<LogObject, 'type'>): boolean {
   return false
