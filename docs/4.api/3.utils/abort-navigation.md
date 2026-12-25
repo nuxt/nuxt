@@ -40,7 +40,7 @@ If the error object has `fatal: true`, Nuxt calls `showError` before throwing, w
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
-  const user = useState<{ isAuthorized: boolean }>('user')
+  const user = useState('user', () => ({ isAuthorized: false }))
 
   if (!user.value.isAuthorized) {
     return abortNavigation()
@@ -56,7 +56,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
-  const user = useState<{ isAuthorized: boolean }>('user')
+  const user = useState('user', () => ({ isAuthorized: false }))
 
   if (!user.value.isAuthorized) {
     abortNavigation('Insufficient permissions.')
@@ -68,7 +68,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware(() => {
-  const user = useState<{ isAuthorized: boolean }>('user')
+  const user = useState('user', () => ({ isAuthorized: false }))
 
   if (!user.value.isAuthorized) {
     abortNavigation({
