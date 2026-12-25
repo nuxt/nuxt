@@ -32,7 +32,7 @@ const websiteConfig = useState('config')
 
 await callOnce(async () => {
   console.log('This will only be logged once')
-  websiteConfig.value = await $fetch('https://api.nuxtjs.dev/config')
+  websiteConfig.value = await $fetch('https://my-cms.com/api/website-config')
 })
 </script>
 ```
@@ -45,7 +45,7 @@ const websiteConfig = useState('config')
 
 await callOnce(async () => {
   console.log('This will only be logged once and then on later visits to this page')
-  websiteConfig.value = await $fetch('https://api.nuxtjs.dev/config')
+  websiteConfig.value = await $fetch('https://my-cms.com/api/website-config')
 }, { mode: 'navigation' })
 </script>
 ```
@@ -70,7 +70,7 @@ await callOnce(async () => {
 
 If `fn` throws, Nuxt does not store the key. The next `callOnce` call with that key can run `fn` again.
 
-If you omit `fn` for a new key, Nuxt raises a `TypeError`. Any other non-function `fn` raises [`NUXT_E7008`](/docs/errors/e7008). If you omit `key` in source, the compiler injects one. If the runtime still receives a missing, empty, or non-string key, Nuxt throws [`NUXT_E7010`](/docs/errors/e7010).
+Passing a non-function `fn` throws [`NUXT_E7008`](/docs/errors/e7008). If you omit `key` in source code, Nuxt injects one at build time. Passing an empty or non-string `key` at runtime throws [`NUXT_E7010`](/docs/errors/e7010).
 
 ## Type
 
@@ -91,12 +91,12 @@ type CallOnceOptions = {
 
 | Name | Description |
 | --- | --- |
-| `key` | Unique key that ensures the code runs once. If you do not provide a key, Nuxt generates one from the file path and a shared counter of injected keys in that file. The counter includes `useState` and other keyed functions. Adding an unkeyed keyed-function call earlier in the file can change the generated `callOnce` key. |
+| `key` | Unique key that ensures the code runs once. If you omit it, Nuxt generates a key from the file path and the order of unkeyed composable calls (such as `useState`, `useAsyncData`, and `callOnce`) in that file. Pass an explicit key if it needs to remain stable across edits. |
 | `fn` | Function to run once. It can be asynchronous. |
 | `options` | Sets the mode: `navigation` to re-execute on navigation, or `render` to run once for the lifetime of the app. Defaults to `render`. |
 
 - `render`: Runs once during the initial render (SSR or CSR). Default mode.
-- `navigation`: Runs once during the initial render. After the next navigation, a later `callOnce` call with the same key can run `fn` again. The call site must run again for that to happen.
+- `navigation`: Runs once during the initial render and again on subsequent client-side navigations whenever the call site re-executes (for example, when entering a page component).
 
 ## Return Values
 
