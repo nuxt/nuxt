@@ -133,16 +133,80 @@ describe('useRuntimeConfig', () => {
   })
 
   it.each([
-    ['Nitro v3', 3, 4],
-    ['`compatibilityVersion: 5`', 2, 5],
-  ])('should apply only `NUXT_` and no env expansion with %s', (_label, nitroMajor, compatibilityVersion) => {
-    const runtimeConfig = { apiUrl: '', url: '{{HOST}}/api', nitro: { envPrefix: 'APP_', envExpansion: true } }
+    [2, 4],
+    [2, 5],
+    [3, 4],
+    [3, 5],
+  ])('should apply every Nitro prefix and env expansion on Nuxt 4 with Nitro v%s and `compatibilityVersion: %s`', (nitroMajor, compatibilityVersion) => {
+    const runtimeConfig = { apiUrl: '', url: '{{HOST}}/api', plain: '', session: { maxAge: 0, name: '', url: '{{HOST}}/session' }, nitro: { envPrefix: 'APP_' } }
     vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
       options: {
         _nitroMajor: nitroMajor,
         runtimeConfig,
         nitro: { runtimeConfig, experimental: { envExpansion: true } },
         future: { compatibilityVersion },
+        _runtimeConfigSchemas: [
+          { path: ['apiUrl'], node: 's', required: true },
+          { path: ['url'], node: 's', required: false },
+          { path: ['token'], node: 's', required: true },
+          { path: ['session', 'maxAge'], node: 'i', required: false },
+          { path: ['session', 'url'], node: 's', required: false },
+        ],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    vi.stubEnv('HOST', 'example.com')
+    vi.stubEnv('APP_API_URL', 'app')
+    vi.stubEnv('NITRO_API_URL', 'nitro')
+    vi.stubEnv('NUXT_API_URL', 'nuxt')
+    vi.stubEnv('APP_TOKEN', '{{HOST}}')
+    vi.stubEnv('APP_PLAIN', 'plain')
+    vi.stubEnv('APP_SESSION_MAX_AGE', '60')
+    vi.stubEnv('NITRO_SESSION_NAME', 'session')
+
+    expect(resolveRuntimeConfig(context.useNuxt())).toEqual({
+      config: {
+        apiUrl: 'nitro',
+        url: 'example.com/api',
+        plain: 'plain',
+        token: 'example.com',
+        session: { maxAge: 60, name: 'session', url: 'example.com/session' },
+        nitro: runtimeConfig.nitro,
+      },
+      issues: [],
+    })
+  })
+
+  it('should report the environment variable that was read on Nuxt 4', () => {
+    const runtimeConfig = { port: 1, size: 1 }
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
+      options: {
+        runtimeConfig,
+        future: { compatibilityVersion: 4 },
+        _runtimeConfigSchemas: [{ path: ['port'], node: 'n', required: false }, { path: ['size'], node: 'n', required: false }],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    vi.stubEnv('NITRO_PORT', 'abc')
+    vi.stubEnv('NUXT_SIZE', 'abc')
+
+    expect(resolveRuntimeConfig(context.useNuxt()).issues).toMatchObject([
+      { path: 'port', env: 'NITRO_PORT' },
+      { path: 'size', env: 'NUXT_SIZE' },
+    ])
+  })
+
+  it.each([2, 3])('should apply only `NUXT_` and no env expansion on Nuxt 5 with Nitro v%s', (nitroMajor) => {
+    const runtimeConfig = { apiUrl: '', url: '{{HOST}}/api', nitro: { envPrefix: 'APP_', envExpansion: true } }
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '5.0.0',
+      options: {
+        _nitroMajor: nitroMajor,
+        runtimeConfig,
+        nitro: { runtimeConfig, experimental: { envExpansion: true } },
+        future: { compatibilityVersion: 5 },
         _runtimeConfigSchemas: [],
       },
     } as any)
@@ -555,6 +619,20 @@ describe('resolveServerRuntimeConfig', () => {
       nested: { url: null, onlyInBuilder: 'nitro', onlyInNuxt: 'yes' },
       addedLate: { k: 1 },
       nitro: { openAPI: { route: '/_openapi.json' } },
+    })
+  })
+
+  it('should restore `null` within arrays the builder did not resize', () => {
+    mockKlona.mockImplementation(value => structuredClone(value))
+
+    expect(resolveServerRuntimeConfig(
+      { list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [null, 'a'], replaced: [null] },
+      { list: ['', 'a', ''], ports: [{ port: '', tags: [''] }], resized: [''], replaced: ['b'] },
+    )).toEqual({
+      list: [null, 'a', ''],
+      ports: [{ port: null, tags: [null] }],
+      resized: [''],
+      replaced: ['b'],
     })
   })
 })

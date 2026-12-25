@@ -9,7 +9,7 @@ import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchem
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import { resolveAppBaseURL } from './base-url.ts'
-import { getNitroVersion } from '../compatibility.ts'
+import { readNuxtVersion } from '../compatibility.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
@@ -828,13 +828,24 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
   const runtimeConfig = (nuxt.options.runtimeConfig ?? (nuxt.options.nitro as NitroConfig | undefined)?.runtimeConfig) as Record<string, unknown>
   const config = klona(runtimeConfig)
   const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
-  const legacy = !infer && getNitroVersion(nuxt) !== 3
+  const legacy = Number.parseInt(readNuxtVersion(nuxt) ?? '', 10) < 5
   const options = runtimeConfigEnvOptions(nuxt, runtimeConfig, getBuildTimeRuntimeConfigPaths(nuxt), legacy)
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
   }
   const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas, { infer })
-  const issues = applyRuntimeConfigSchema(config, schema, options)
+  if (options.envExpansion) {
+    expandDescribedValues(config, schema)
+  }
+  const issues = applyRuntimeConfigSchema(config, schema, legacy ? singlePrefixOptions(options) : options)
+  if (legacy) {
+    for (const issue of issues) {
+      const nitroEnv = options.prefix + issue.env.slice(options.altPrefix.length)
+      if (process.env[nitroEnv] !== undefined) {
+        issue.env = nitroEnv
+      }
+    }
+  }
   if (!infer) {
     applyEnv(config, options, schema)
   }
@@ -858,6 +869,34 @@ function runtimeConfigEnvOptions (nuxt: Nuxt, runtimeConfig: Record<string, unkn
     altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
     envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
     skip,
+  }
+}
+
+/** Options that give the same values as `options` when only `altPrefix` is read, without expansion. */
+function singlePrefixOptions (options: ReturnType<typeof runtimeConfigEnvOptions>): ReturnType<typeof runtimeConfigEnvOptions> {
+  const env: Record<string, string | undefined> = {}
+  for (const prefix of [options.altPrefix, options.prefix]) {
+    for (const name in process.env) {
+      const value = process.env[name]
+      if (name.startsWith(prefix) && value !== undefined) {
+        env[options.altPrefix + name.slice(prefix.length)] = options.envExpansion ? expandEnv(value) : value
+      }
+    }
+  }
+  return { ...options, env, prefix: options.altPrefix, envExpansion: false }
+}
+
+function expandDescribedValues (config: Record<string, unknown>, node: RuntimeConfigSchemaObject): void {
+  for (const key in node.p) {
+    const value = config[key]
+    const child = node.p[key]
+    if (isObjectNode(child)) {
+      if (isPlainRecord(value)) {
+        expandDescribedValues(value, child)
+      }
+    } else if (typeof value === 'string') {
+      config[key] = expandEnv(value)
+    }
   }
 }
 
@@ -887,8 +926,29 @@ function fillMissingAndNulls (target: Record<string, unknown>, source: Record<st
       target[key] = klona(sourceValue)
     } else if (sourceValue === null && target[key] === '') {
       target[key] = null
+    } else if (Array.isArray(target[key]) && Array.isArray(sourceValue)) {
+      restoreNestedNulls(target[key], sourceValue)
     } else if (isPlainRecord(target[key]) && isPlainRecord(sourceValue)) {
       fillMissingAndNulls(target[key], sourceValue)
+    }
+  }
+}
+
+/** Restore the `null` values within an array, unless its length changed and its items no longer line up. */
+function restoreNestedNulls (target: unknown, source: unknown): void {
+  if (Array.isArray(target) && Array.isArray(source)) {
+    if (target.length !== source.length) {
+      return
+    }
+  } else if (!isPlainRecord(target) || !isPlainRecord(source)) {
+    return
+  }
+  const values = target as Record<string, unknown>
+  for (const [key, value] of Object.entries(source)) {
+    if (value === null && values[key] === '') {
+      values[key] = null
+    } else {
+      restoreNestedNulls(values[key], value)
     }
   }
 }
@@ -982,13 +1042,17 @@ function applyEnv (obj: Record<string, any>, opts: EnvOptions, schema?: RuntimeC
       obj[key] = envValue ?? obj[key]
     }
     if (opts.envExpansion && typeof obj[key] === 'string') {
-      obj[key] = obj[key].replace(ENV_EXPANSION_RE, (match: string, name: string) => process.env[name] || match)
+      obj[key] = expandEnv(obj[key])
     }
   }
   return obj
 }
 
 const ENV_EXPANSION_RE = /\{\{([^{}]*)\}\}/g
+
+function expandEnv (value: string): string {
+  return value.replace(ENV_EXPANSION_RE, (match, name: string) => process.env[name] || match)
+}
 
 function isObject (value: unknown): value is Record<string, any> {
   return typeof value === 'object' && !Array.isArray(value)

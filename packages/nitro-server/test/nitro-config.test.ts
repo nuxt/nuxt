@@ -838,6 +838,7 @@ describe('nitro config from nuxt options', () => {
     await withNitro({
       runtimeConfig: {
         nullable: z.number().nullable().default(null),
+        ports: z.array(z.object({ port: z.number().nullable() })).default([{ port: null }]),
         plainNull: null,
         nested: { value: null, tags: ['a'] },
       } as NuxtConfig['runtimeConfig'],
@@ -851,6 +852,7 @@ describe('nitro config from nuxt options', () => {
       const { default: schema, runtimeConfig } = await loadSchemaModule(nitro)
       expect(runtimeConfig).toMatchObject({
         nullable: null,
+        ports: [{ port: null }],
         plainNull: null,
         nested: { value: null, tags: ['a'] },
       })

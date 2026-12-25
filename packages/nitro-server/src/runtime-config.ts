@@ -1,7 +1,6 @@
 import type { Nuxt } from '@nuxt/schema'
 import { isNuxtMajorVersion } from '@nuxt/kit'
 import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveServerRuntimeConfig } from '@nuxt/kit/internal'
-import { normalize } from 'pathe'
 import type { Nitro, NitroConfig } from 'nitro/types'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
@@ -63,8 +62,6 @@ function isSerialisable (value: unknown): boolean {
  * With `strict`, the build fails if no module was replaced.
  */
 export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false } = {}) {
-  const ownPath = normalize(runtimeConfigPath)
-  const isOwnModule = (id: string) => normalize(id).startsWith(ownPath)
   let replaced = false
   return {
     name: 'nuxt:runtime-config',
@@ -79,7 +76,7 @@ export function runtimeConfigPlugin (runtimeConfigPath: string, { strict = false
     transform: {
       filter: { code: NITRO_RUNTIME_CONFIG_ID },
       handler (code: string, id: string) {
-        if (isOwnModule(id) || id.includes(NITRO_RUNTIME_CONFIG_ID) || !USE_RUNTIME_CONFIG_EXPORT_RE.test(code)) {
+        if (id.includes(NITRO_RUNTIME_CONFIG_ID) || !USE_RUNTIME_CONFIG_EXPORT_RE.test(code)) {
           return
         }
         replaced = true

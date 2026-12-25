@@ -91,5 +91,10 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Remove `nitro.experimental.envExpansion` from your `nuxt.config` and override runtime config values with `NUXT_` environment variables instead. See `https://nuxt.com/docs/5.x/getting-started/upgrade#runtime-config-environment-variables`.',
       docs: false,
     },
+    NUXT_B5056: {
+      why: (p: { prefix: string }) => `\`runtimeConfig.nitro.envPrefix\` was set to \`${p.prefix}\`, but only \`NUXT_\` environment variables override \`runtimeConfig\` values.`,
+      fix: 'Remove `runtimeConfig.nitro.envPrefix` from your `nuxt.config` and rename the environment variables to use the `NUXT_` prefix. See `https://nuxt.com/docs/5.x/getting-started/upgrade#runtime-config-environment-variables`.',
+      docs: false,
+    },
   },
 })

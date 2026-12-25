@@ -153,12 +153,14 @@ describe('nitro config', () => {
     await withNitro({
       runtimeConfig: {
         nullable: z.number().nullable().default(null),
+        ports: z.array(z.object({ port: z.number().nullable() })).default([{ port: null }]),
         plainNull: null,
         nested: { value: null, tags: ['a'] },
       } as NuxtConfig['runtimeConfig'],
     }, async (nitro, _nitroConfig, nuxt) => {
       const expected = {
         nullable: null,
+        ports: [{ port: null }],
         plainNull: null,
         nested: { value: null, tags: ['a'] },
       }

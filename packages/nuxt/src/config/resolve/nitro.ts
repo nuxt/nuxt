@@ -27,6 +27,10 @@ export function resolveNitro (input: RawConfig, resolved: Pick<NuxtOptions, 'run
   const runtimeConfig = isObject(nitro.runtimeConfig) && Object.keys(nitro.runtimeConfig).length > 0
     ? mergeRuntimeConfig(nitro.runtimeConfig, resolved.runtimeConfig)
     : resolved.runtimeConfig
+  const { envPrefix } = objectOrEmpty(runtimeConfig.nitro)
+  if (envPrefix !== undefined && envPrefix !== 'NUXT_') {
+    optionsDiagnostics.NUXT_B5056({ prefix: String(envPrefix) })
+  }
 
   return {
     routeRules,
