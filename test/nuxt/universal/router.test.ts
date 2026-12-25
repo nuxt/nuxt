@@ -129,6 +129,31 @@ describe('universal router', () => {
     await router.push('/after-unmount')
     expect(calls).toEqual([])
   })
+
+  it('keeps a navigation-mode callOnce key when middleware runs', async () => {
+    const nuxtApp = useNuxtApp()
+    let calls = 0
+    const removeMiddleware = addRouteMiddleware(async (to) => {
+      if (!to.path.startsWith('/call-once-mw')) {
+        return
+      }
+      await callOnce('universal-call-once-mw', () => {
+        calls++
+      }, { mode: 'navigation' })
+    })
+
+    try {
+      await navigateTo('/call-once-mw-1')
+      expect(calls).toBe(1)
+      expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(true)
+
+      await navigateTo('/call-once-mw-2')
+      expect(calls).toBe(2)
+    } finally {
+      removeMiddleware()
+      nuxtApp.payload.once.delete('universal-call-once-mw')
+    }
+  })
 })
 
 const Probe = defineComponent({

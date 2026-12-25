@@ -7,6 +7,7 @@ import { getRouteRules } from '../composables/manifest'
 import { _clearErrorAfterNavigation, createError, showError } from '../composables/error'
 import { encodeRoutePath, navigateTo } from '../composables/router'
 import type { RouteMiddleware } from '../composables/router'
+import { resetCallOnceNavigationKeys } from '../composables/once'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 
@@ -352,6 +353,10 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
           }
         }
       }
+
+      router.beforeEach(() => {
+        resetCallOnceNavigationKeys(nuxtApp)
+      })
 
       router.beforeEach(async (to, from) => {
         if (import.meta.server) {

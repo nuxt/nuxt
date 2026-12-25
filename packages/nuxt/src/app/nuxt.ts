@@ -145,6 +145,9 @@ interface _NuxtApp {
   }
 
   /** @internal */
+  '_onceNav'?: Set<string>
+
+  /** @internal */
   '_observer'?: { observe: (element: Element, callback: () => void, whenReady?: boolean) => () => void }
 
   /** @internal */

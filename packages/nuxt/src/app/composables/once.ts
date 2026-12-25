@@ -1,5 +1,5 @@
-import { useRouter } from './router'
 import { useNuxtApp } from '../nuxt'
+import type { NuxtApp } from '../nuxt'
 import { stateDiagnostics } from '../diagnostics/state'
 
 type CallOnceOptions = {
@@ -32,11 +32,8 @@ export async function callOnce (...args: any[]): Promise<void> {
   nuxtApp._once ||= {}
 
   if (options?.mode === 'navigation') {
-    const removeGuard = useRouter().beforeResolve(() => {
-      nuxtApp.payload.once.delete(_key)
-      delete nuxtApp._once[_key]
-      removeGuard()
-    })
+    nuxtApp._onceNav ||= new Set()
+    nuxtApp._onceNav.add(_key)
   }
 
   // If key already ran
@@ -59,6 +56,24 @@ export async function callOnce (...args: any[]): Promise<void> {
   if (nuxtApp._once[_key] === promise) {
     nuxtApp.payload.once.add(_key)
     delete nuxtApp._once[_key]
+  }
+}
+
+/** @internal */
+export function resetCallOnceNavigationKeys (nuxtApp: NuxtApp) {
+  // Hydration reuses the SSR navigation, so those keys must stay in the payload.
+  if (import.meta.client && nuxtApp.isHydrating) {
+    return
+  }
+  const keys = nuxtApp._onceNav
+  if (!keys?.size) {
+    return
+  }
+  for (const key of keys) {
+    nuxtApp.payload.once.delete(key)
+    if (nuxtApp._once) {
+      delete nuxtApp._once[key]
+    }
   }
 }
 

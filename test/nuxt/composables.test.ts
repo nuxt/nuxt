@@ -24,7 +24,7 @@ import { callOnce } from '#app/composables/once'
 import { useLoadingIndicator } from '#app/composables/loading-indicator'
 import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
-import { encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
+import { addRouteMiddleware, encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
@@ -2238,6 +2238,28 @@ describe('callOnce', () => {
 
       await navigateTo('/test')
       await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    // https://github.com/nuxt/nuxt/issues/31483
+    it.runIf(options?.mode === 'navigation')('should keep the key when called from route middleware', async () => {
+      const fn = vi.fn()
+      const removeMiddleware = addRouteMiddleware(async (to) => {
+        if (!to.path.startsWith('/call-once-mw')) {
+          return
+        }
+        await callOnce('call-once-mw-key', fn, { mode: 'navigation' })
+      })
+      onTestFinished(() => {
+        removeMiddleware()
+        nuxtApp.payload.once.delete('call-once-mw-key')
+      })
+
+      await navigateTo('/call-once-mw-1')
+      expect(fn).toHaveBeenCalledTimes(1)
+      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(true)
+
+      await navigateTo('/call-once-mw-2')
       expect(fn).toHaveBeenCalledTimes(2)
     })
 

@@ -13,6 +13,7 @@ import { getRouteRules } from '#app/composables/manifest'
 import { defineNuxtPlugin } from '#app/nuxt'
 import { _clearErrorAfterNavigation, _showErrorUnlessCrawler, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
+import { resetCallOnceNavigationKeys } from '#app/composables/once'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
 import _routes, { handleHotUpdate } from '#build/routes'
@@ -308,6 +309,9 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const initialLayout = nuxtApp.payload.state._layout
+    router.beforeEach(() => {
+      resetCallOnceNavigationKeys(nuxtApp)
+    })
     let runningMiddleware = 0
     router.beforeEach(async (to, from) => {
       if (import.meta.server) {
