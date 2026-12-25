@@ -364,7 +364,7 @@ test.describe('nuxt built-ins with vapor children', () => {
 
       await vaporClient.click()
       await expect(vaporClient).toHaveText('pong fetched slot')
-      await expect(container.getByTestId('exposed')).toHaveText('exposed-ok')
+      await expect(container.getByTestId('vapor-client-exposed')).toHaveText('count is 4')
 
       expect(page).toHaveNoErrorsOrWarnings()
     })

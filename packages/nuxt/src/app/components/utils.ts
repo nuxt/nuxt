@@ -1,4 +1,4 @@
-import { Transition, createStaticVNode, h, shallowRef } from 'vue'
+import { Transition, createStaticVNode, getCurrentInstance, h, onMounted } from 'vue'
 import type { ComponentInternalInstance, ComponentOptions, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
 import type { RouteLocationNormalized } from 'vue-router'
@@ -110,13 +110,18 @@ export function wrapVaporComponent (component: ComponentOptions): ComponentOptio
     name: component.name || component.__name,
     inheritAttrs: false,
     setup (_props, { attrs, slots, expose }) {
-      const child = shallowRef<Record<PropertyKey, unknown>>()
+      const instance = getCurrentInstance()!
+      const exposed = (target: object) => instance.subTree?.component?.exposed ?? target
       expose(new Proxy({}, {
-        get: (_, key) => child.value?.[key],
-        has: (_, key) => !!child.value && key in child.value,
-        set: (_, key, value) => !!child.value && Reflect.set(child.value, key, value),
+        get: (target, key) => Reflect.get(exposed(target), key),
+        has: (target, key) => Reflect.has(exposed(target), key),
+        set: (target, key, value) => Reflect.set(exposed(target), key, value),
       }))
-      return () => h(component, { ...attrs, ref: child }, slots)
+      // replace a placeholder before the parent is mounted, so it can use the template ref in `onMounted`
+      onMounted(() => {
+        if (!instance.subTree.component) { instance.update() }
+      })
+      return () => h(component, attrs, slots)
     },
   }
 }

@@ -1,20 +1,22 @@
 <script setup lang="ts">
 const label = ref('label')
 const child = ref()
-const exposed = ref()
+onMounted(() => {
+  child.value.count = 2
+  child.value.double()
+})
 </script>
 
 <template>
   <div data-testid="vdom-parent">
     <VaporClient
-      ref="child"
       :label="label"
       class="from-parent"
-      @ping="label = $event; exposed = child.exposed"
+      @ping="label = $event"
     >
       slot
     </VaporClient>
+    <VaporClientExposed ref="child" />
     <VdomClient class="from-parent" />
-    <span data-testid="exposed">{{ exposed }}</span>
   </div>
 </template>
