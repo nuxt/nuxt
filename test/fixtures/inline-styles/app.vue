@@ -1,7 +1,9 @@
 <template>
   <div class="dedupe-app">
     <SomeComponent v-if="visible" />
-    <NuxtPage />
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
   </div>
 </template>
 

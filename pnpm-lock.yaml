@@ -244,8 +244,8 @@ catalogs:
       specifier: ^3.5.5
       version: 3.5.5
     vue-bundle-renderer:
-      specifier: ^2.5.0
-      version: 2.5.0
+      specifier: ^2.5.1
+      version: 2.5.1
     vue-router:
       specifier: ^5.7.6
       version: 5.7.6
@@ -431,8 +431,8 @@ catalogs:
       specifier: ^0.5.0
       version: 0.5.0
     vue-bundle-renderer:
-      specifier: ^2.5.0
-      version: 2.5.0
+      specifier: ^2.5.1
+      version: 2.5.1
   dev:
     '@arethetypeswrong/core':
       specifier: 0.18.5
@@ -1339,7 +1339,7 @@ importers:
         version: 2.0.0-beta.0
       vue-bundle-renderer:
         specifier: catalog:app-runtime
-        version: 2.5.0
+        version: 2.5.1
       vue-devtools-stub:
         specifier: catalog:vue
         version: 0.1.0
@@ -1466,7 +1466,7 @@ importers:
         version: 1.17.6(@netlify/blobs@11.1.9(supports-color@10.2.2))(db0@0.3.4(@electric-sql/pglite@0.3.16))
       vue-bundle-renderer:
         specifier: catalog:app-runtime
-        version: 2.5.0
+        version: 2.5.1
       vue-devtools-stub:
         specifier: catalog:vue
         version: 0.1.0
@@ -1677,7 +1677,7 @@ importers:
         version: 0.5.0
       vue-bundle-renderer:
         specifier: catalog:app-runtime
-        version: 2.5.0
+        version: 2.5.1
       vue-component-type-helpers:
         specifier: catalog:vue
         version: 3.4.4
@@ -1792,7 +1792,7 @@ importers:
         version: 2.0.0-rc.25
       vue-bundle-renderer:
         specifier: catalog:build
-        version: 2.5.0
+        version: 2.5.1
     devDependencies:
       '@nuxt/schema':
         specifier: workspace:*
@@ -1922,7 +1922,7 @@ importers:
         version: 4.1.1(file-loader@6.2.0(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       vue-bundle-renderer:
         specifier: catalog:build
-        version: 2.5.0
+        version: 2.5.1
       webpack-bundle-analyzer:
         specifier: catalog:webpack
         version: 5.4.3
@@ -2047,7 +2047,7 @@ importers:
         version: 3.5.48(typescript@6.0.3)
       vue-bundle-renderer:
         specifier: catalog:build
-        version: 2.5.0
+        version: 2.5.1
       vue-loader:
         specifier: catalog:vue
         version: 17.4.2(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -2179,7 +2179,7 @@ importers:
         version: 1.1.0(eslint@10.17.0(jiti@2.7.0)(supports-color@10.2.2))(optionator@0.9.4)(typescript@6.0.3)(vite@8.4.5)(vue-tsc@3.4.4(typescript@6.0.3))
       vue-bundle-renderer:
         specifier: catalog:build
-        version: 2.5.0
+        version: 2.5.1
     devDependencies:
       '@babel/plugin-proposal-decorators':
         specifier: catalog:dev
@@ -2376,7 +2376,7 @@ importers:
         version: 4.1.1(file-loader@6.2.0(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0)))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       vue-bundle-renderer:
         specifier: catalog:build
-        version: 2.5.0
+        version: 2.5.1
       vue-loader:
         specifier: catalog:vue
         version: 17.4.2(@vue/compiler-sfc@3.5.48)(vue@3.5.48(typescript@6.0.3))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
@@ -11307,8 +11307,8 @@ packages:
     resolution: {integrity: sha512-7hN0aj0p45FTJG2r0zaOurWLtpxhkG299MmtQ3xxpW4Lw9TGnM89PJU2aADQPB/lNUfgF2Qatoon2+acSedQnA==}
     peerDependencies:
       '@rspack/core': ^1.0.0 || ^2.0.0
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.48
+      vue: 3.5.48
     peerDependenciesMeta:
       '@rspack/core':
         optional: true
@@ -11430,7 +11430,7 @@ packages:
     resolution: {integrity: sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@types/node': '*'
+      '@types/node': 24.19.5
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -12497,8 +12497,8 @@ packages:
   vscode-uri@3.2.0:
     resolution: {integrity: sha512-m2gXo3bn0G1kT9InzMf07fTbqMbGtyckj3bH5ktLO+1Ssv+yiATZ4dhwaQv9UZWxJh6E9IFGnQyjgWVDWVBDrg==}
 
-  vue-bundle-renderer@2.5.0:
-    resolution: {integrity: sha512-1dFEyECSjbpSXjblL5b7T/JWtxsABoSgmYaCrxih5Khuy67AOjd7YZnaaqQTzggy12glZl85zSjJ2utuJa8/nA==}
+  vue-bundle-renderer@2.5.1:
+    resolution: {integrity: sha512-rQWz9mq4OGb6CFOa+omANjEdzjLBMOoNmOoP3+j+5D8ZTbAAE5m9kbWQAYs5dSxG1kFGknO9bxZD29IR/rISIQ==}
 
   vue-component-type-helpers@3.4.4:
     resolution: {integrity: sha512-+UnAbTiMIaUl9WftpaJo9AcoZFinI6WDFH095S/CaSlbcP/fuPtKWEfk3V62CiK07m/hz5ZwT+5GA2cn95Yn7g==}
@@ -12515,8 +12515,8 @@ packages:
   vue-loader@17.4.2:
     resolution: {integrity: sha512-yTKOA4R/VN4jqjw4y5HrynFL8AK0Z3/Jt7eOJXEitsm0GMRHDBjCfCiuTiLP7OESvsZYo2pATCWhDqxC5ZrM6w==}
     peerDependencies:
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.48
+      vue: 3.5.48
       webpack: ^4.1.0 || ^5.0.0-0
     peerDependenciesMeta:
       '@vue/compiler-sfc':
@@ -23106,7 +23106,7 @@ snapshots:
 
   vscode-uri@3.2.0: {}
 
-  vue-bundle-renderer@2.5.0:
+  vue-bundle-renderer@2.5.1:
     dependencies:
       ufo: 1.6.4
 

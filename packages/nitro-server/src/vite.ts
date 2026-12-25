@@ -199,7 +199,7 @@ const DEFERRED_WHILE_PENDING = new Set<keyof NuxtBuildOutputs>(['entryChunkName'
  */
 const DEFERRED_NAMED_EXPORTS: Partial<Record<keyof NuxtBuildOutputs, readonly string[]>> = {
   entryChunkName: ['entryFileName'],
-  ssrStyles: ['inlinedCSS'],
+  ssrStyles: ['inlinedCSS', 'styleDeps'],
 }
 
 /**
