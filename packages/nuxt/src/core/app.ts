@@ -98,7 +98,9 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = fal
   const changedTemplates: Array<ResolvedNuxtTemplate<any>> = []
   const errors: unknown[] = []
   const FORWARD_SLASH_RE = /\//g
-  const debugTemplates = !!(nuxt.options.debug && nuxt.options.debug.templates)
+  const debug = nuxt.options.debug && nuxt.options.debug.templates
+  const writeTemplates = debug === 'write'
+  const debugTemplates = !!debug && !writeTemplates
   async function processTemplate (template: ResolvedNuxtTemplate) {
     const fullPath = template.dst || resolve(nuxt.options.buildDir, template.filename!)
     const start = performance.now()
@@ -130,7 +132,7 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = fal
       logger.info(`Compiled \`${linkToAlias(fullPath, nuxt)}\` in ${Math.round((performance.now() - start) * 100) / 100}ms`)
     }
 
-    if (template.modified && template.write && !matchesDisk(fullPath, contents)) {
+    if (template.modified && (template.write || writeTemplates) && !matchesDisk(fullPath, contents)) {
       dirs.add(dirname(fullPath))
       writes.push(() => writeFileSync(fullPath, contents, 'utf8'))
       if (debugTemplates) {
