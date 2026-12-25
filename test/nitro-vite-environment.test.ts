@@ -122,6 +122,34 @@ describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment noV
   })
 })
 
+describe.skipIf(!runsOncePerEnvInMatrix || !isBuilt)('nitro/vite environment noVueServer prerender', () => {
+  const outputDir = join(rootDir, 'node_modules/.cache/nuxt/.output-no-vue-server-prerender')
+
+  beforeAll(async () => {
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      ready: true,
+      overrides: {
+        buildDir: join(rootDir, 'node_modules/.cache/nuxt/.nuxt-no-vue-server-prerender'),
+        experimental: { noVueServer: true },
+        nitro: {
+          preset: 'standard',
+          output: { dir: outputDir },
+        },
+        prerender: { routes: ['/'] },
+      },
+    })
+    await buildNuxt(nuxt)
+    await nuxt.close()
+  }, 240 * 1000)
+
+  it('prerenders pages without bundling the Vue server renderer', async () => {
+    expect(await readFile(join(outputDir, 'public/index.html'), 'utf-8')).toContain('<div>nitro-vite-environment</div>')
+    await expect(access(join(outputDir, 'server/index.mjs'))).resolves.toBeUndefined()
+    await expect(access(join(outputDir, 'server/_ssr'))).rejects.toThrow()
+  })
+})
+
 describe.skipIf(!runsOncePerEnvInMatrix || isBuilt)('nitro/vite environment dev middleware', () => {
   let nuxt: Awaited<ReturnType<typeof import('@nuxt/kit').loadNuxt>>
   let server: http.Server
