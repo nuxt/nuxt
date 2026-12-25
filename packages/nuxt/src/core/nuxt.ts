@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir, mergeTsConfig } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -17,7 +17,6 @@ import { formatDate } from 'compatx'
 import type { DateString } from 'compatx'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash, withoutLeadingSlash } from 'ufo'
-import { defu } from 'defu'
 import { hasTTY, isCI } from 'std-env'
 import { link } from 'clickable-path'
 import type { DevServerHandler, NitroConfig, Nuxt, NuxtHooks, NuxtOptions, ServerHandler } from 'nuxt/schema'
@@ -455,7 +454,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
   }
   createPortalProperties(options.devServerHandlers, options, ['nitro.devHandlers', 'devServerHandlers'])
   createPortalProperties(nitroOptions.virtual ?? options._serverTemplates, options, ['nitro.virtual', '_serverTemplates'])
-  const serverTsConfig = defu(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
+  const serverTsConfig = mergeTsConfig(options.typescript.serverTsConfig, nitroOptions.typescript?.tsConfig)
   createPortalProperties(serverTsConfig, options, ['nitro.typescript.tsConfig', 'typescript.serverTsConfig'])
 
   // must follow the `runtimeConfig` portal, which repoints `options.runtimeConfig`

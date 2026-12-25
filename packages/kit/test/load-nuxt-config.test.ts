@@ -99,6 +99,32 @@ describe('loadNuxtConfig', () => {
     })
   }))
 
+  it('should replace a layer ES lib with the project ES lib', () => withTempDir({
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      extends: ['./layers/base'],
+      typescript: { tsConfig: { compilerOptions: { lib: ['ES2023', 'DOM'] } } },
+    })\n`,
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({
+      typescript: { tsConfig: { compilerOptions: { lib: ['ESNext', 'dom', 'esnext.decorators'] } } },
+    })\n`,
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config.typescript?.tsConfig?.compilerOptions?.lib).toEqual(['ES2023', 'DOM', 'esnext.decorators'])
+  }))
+
+  it('should merge plain non-string arrays under appConfig as before', () => withTempDir({
+    'nuxt.config.ts': `export default defineNuxtConfig({
+      extends: ['./layers/base'],
+      appConfig: { compilerOptions: { lib: [2] } },
+    })\n`,
+    'layers/base/nuxt.config.ts': `export default defineNuxtConfig({
+      appConfig: { compilerOptions: { lib: [1] } },
+    })\n`,
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config.appConfig).toMatchObject({ compilerOptions: { lib: [1, 2] } })
+  }))
+
   it('should keep configured plugins as they are, in a copy of their array', () => withTempDir({
     'nuxt.config.ts': `export default defineNuxtConfig({
       vite: { plugins: [{ name: 'marked-plugin', [Symbol.for('marker')]: true }, [{ name: 'nested-plugin' }]] },

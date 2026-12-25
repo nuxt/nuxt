@@ -17,6 +17,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS } from './constants.ts'
 import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
+import { APP_ONLY_COMPILER_OPTIONS, mergeTsConfig } from './internal/tsconfig.ts'
 import { resolveDeclarationPathSync } from './types.ts'
 import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
@@ -575,7 +576,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   const userExclude = [...(nuxt.options.typescript?.tsConfig?.exclude ?? []), ...(nuxt.options.typescript?.appTsConfig?.exclude ?? [])]
 
   // https://www.totaltypescript.com/tsconfig-cheat-sheet
-  const baseTsConfig = defu(nuxt.options.typescript?.tsConfig, {
+  const baseTsConfig = mergeTsConfig(nuxt.options.typescript?.tsConfig, {
     compilerOptions: {
       /* Base options: */
       esModuleInterop: true,
@@ -635,7 +636,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
-  const tsConfig: TSConfig = defu(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
+  const tsConfig: TSConfig = mergeTsConfig(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
     compilerOptions: { tsBuildInfoFile: tsBuildInfoFile('tsconfig.app') },
   } satisfies TSConfig)
 
@@ -643,17 +644,16 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   // Nuxt's defaults. The `node` and `shared` environments load `nuxt.config` and modules, so
   // they inherit that baseline minus the app-only (DOM/Vue) options, and always emit nothing,
   // scan no ambient types, and start from empty `paths` (filled in below).
-  const appOnlyCompilerOptions = ['lib', 'libReplacement', 'jsx', 'jsxImportSource', 'noUncheckedSideEffectImports', 'experimentalDecorators'] as const
   const nonAppCompilerOptions = (configName: string): NonNullable<TSConfig['compilerOptions']> => {
     const compilerOptions = { tsBuildInfoFile: tsBuildInfoFile(configName), ...baseTsConfig.compilerOptions }
-    for (const key of appOnlyCompilerOptions) {
+    for (const key of APP_ONLY_COMPILER_OPTIONS) {
       delete compilerOptions[key]
     }
     return { ...compilerOptions, noEmit: true, types: [], paths: {} }
   }
 
   // This describes the environment where we load `nuxt.config.ts` (and modules).
-  const nodeTsConfig: TSConfig = defu(nuxt.options.typescript?.nodeTsConfig, {
+  const nodeTsConfig: TSConfig = mergeTsConfig(nuxt.options.typescript?.nodeTsConfig, {
     compilerOptions: {
       ...nonAppCompilerOptions('tsconfig.node'),
       ...isV5OrHigher
@@ -669,7 +669,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   } satisfies TSConfig)
 
   // This describes the environment where we load `nuxt.config.ts` (and modules)
-  const sharedTsConfig: TSConfig = defu(nuxt.options.typescript?.sharedTsConfig, {
+  const sharedTsConfig: TSConfig = mergeTsConfig(nuxt.options.typescript?.sharedTsConfig, {
     compilerOptions: nonAppCompilerOptions('tsconfig.shared'),
     include: [...sharedInclude],
     exclude: [...sharedExclude],
@@ -677,7 +677,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
 
   // The environment the configured `server.builder` bundles for, in the parts holding for any
   // server runtime. The builder contributes what its own needs through `prepare:types`.
-  const serverTsConfig = defu(nuxt.options.typescript?.serverTsConfig, {
+  const serverTsConfig = mergeTsConfig(nuxt.options.typescript?.serverTsConfig, {
     compilerOptions: {
       ...nonAppCompilerOptions('tsconfig.server'),
       // bundled and web-standard rather than DOM-bound
