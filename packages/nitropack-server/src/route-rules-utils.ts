@@ -2,7 +2,7 @@ import { defu } from 'defu'
 import { addRoute, compareRoutes, createRouter, findAllRoutes } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { tryUseNitro } from '@nuxt/kit'
-import { decodeRoutePath, foldRouteCase, mergeAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
+import { createRankedRouteRulesSerializer, decodeRoutePath, foldRouteCase, mergeAllRouteRules, normalizeAppMiddlewareRules, rankRouteRulePatterns } from '@nuxt/kit/internal'
 import type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from '@nuxt/kit/internal'
 import type { Nuxt, RouteRuleConfig } from '@nuxt/schema'
 
@@ -298,7 +298,7 @@ export function createRouteRulesRouter (routes: RouteRulesRoute[], baseURL: stri
     matchAllRanked,
     compileToString ({ filter, serialize = JSON.stringify } = {}) {
       const compiledRoutes = filter ? routes.filter(route => filter(route.data)) : routes
-      const serializeRanked = ({ rank, data }: RankedRouteRules) => `{rank:${rank},data:${serialize(data)}}`
+      const serializeRanked = createRankedRouteRulesSerializer(serialize)
       // a lone catch-all under no base matches every path, so it compiles to its rules rather
       // than a lookup; under a base the router compiles the prefix check itself
       if (!base && compiledRoutes.length === 1 && compiledRoutes[0]!.route === '/**' && !compiledRoutes[0]!.method) {

@@ -13,7 +13,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
@@ -578,7 +578,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   )
 
   // only the runtime matchers need unified names; presets and modules read the keys as written
-  nuxt.hook('nitro:init', unifyRuntimeRouteRules)
+  nuxt.hook('nitro:init', nitro => unifyRuntimeRouteRules(nuxt, nitro))
 
   if (nuxt.options.experimental.payloadExtraction) {
     setupPayloadRouteRules(nuxt)
@@ -884,7 +884,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitro.hooks.hook('prerender:init', (prerenderer) => {
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
     prerenderer.options.virtual[ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, prerenderer)
-    unifyRuntimeRouteRules(prerenderer)
+    unifyRuntimeRouteRules(nuxt, prerenderer)
     prerenderer.options.plugins.unshift(fetchPlugin)
   })
 
@@ -1298,14 +1298,14 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 }
 
 /** Give the route rules in the runtime config of `nitro` the unified keys its runtime matcher returns. */
-function unifyRuntimeRouteRules (nitro: Nitro) {
+function unifyRuntimeRouteRules (nuxt: Nuxt, nitro: Nitro) {
   nitro.hooks.hook('rollup:before', (nitro, rollupConfig) => {
     const plugins = rollupConfig.plugins as Plugin[]
     plugins.push({
       name: 'nuxt:unify-route-rules',
       buildStart () {
         const routeRules = { ...nitro.options.routeRules }
-        unifyDynamicRouteRuleSegments(routeRules)
+        unifyDynamicRouteRuleSegments(routeRules, !nuxt.options.router.options.sensitive, dynamicGeneratedPayloadKeys(nuxt.options._payloadRouteRuleKeys, nuxt.options._dynamicPayloadRouteRuleKeys))
         nitro.options.runtimeConfig.nitro.routeRules = routeRules
       },
     })

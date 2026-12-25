@@ -795,6 +795,17 @@ describe('createNormalizedRouteRulesRouter', () => {
     expect(compile(router.compileToString())('', '/b/a').map(route => route.data)).toEqual([{}, { layout: 'catch-all' }, { layout: 'nested' }])
   })
 
+  it('keeps the position of each route of equal rank with the same rules in a compiled router', () => {
+    const router = createNormalizedRouteRulesRouter([
+      { route: '/:p/a', data: { ssr: false } },
+      { route: '/:q/a', data: { ssr: true } },
+      { route: '/:r/a', data: { ssr: false } },
+    ], '', true)
+    const matched = compile(router.compileToString())('', '/b/a')
+    expect(matched.map(route => route.data)).toEqual([{ ssr: false }, { ssr: true }, { ssr: false }])
+    expect(new Set(matched).size).toBe(3)
+  })
+
   it('ranks the patterns a filter leaves out of a compiled router', () => {
     const router = createNormalizedRouteRulesRouter(routes, '', true)
     const matcher = compile(router.compileToString({ filter: data => !!data.layout }))
