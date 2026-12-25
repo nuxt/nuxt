@@ -1,5 +1,5 @@
-import { Transition, createStaticVNode, h } from 'vue'
-import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
+import { Transition, createStaticVNode, h, shallowRef } from 'vue'
+import type { ComponentInternalInstance, ComponentOptions, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
 import type { RouteLocationNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
@@ -99,6 +99,26 @@ export function isChangingPage (to: RouteLocationNormalized, from: RouteLocation
  */
 export function isVaporSlot (slot: ((...args: any[]) => any) | undefined | null): boolean {
   return !!rawVaporSlotKey && !!slot && !!(slot as any)[rawVaporSlotKey]
+}
+
+/**
+ * Wrap a vapor component, whose setup and render return DOM nodes, in a vdom component that renders
+ * vnodes. A template ref on the wrapper resolves to what the vapor component exposes.
+ */
+export function wrapVaporComponent (component: ComponentOptions): ComponentOptions {
+  return {
+    name: component.name || component.__name,
+    inheritAttrs: false,
+    setup (_props, { attrs, slots, expose }) {
+      const child = shallowRef<Record<PropertyKey, unknown>>()
+      expose(new Proxy({}, {
+        get: (_, key) => child.value?.[key],
+        has: (_, key) => !!child.value && key in child.value,
+        set: (_, key, value) => !!child.value && Reflect.set(child.value, key, value),
+      }))
+      return () => h(component, { ...attrs, ref: child }, slots)
+    },
+  }
 }
 
 const VALID_TAG_RE = /^[a-z][a-z0-9-]*$/i

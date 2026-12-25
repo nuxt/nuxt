@@ -231,6 +231,33 @@ describe('createClientOnly - placeholder during hydration', () => {
   })
 })
 
+describe('createClientOnly - attrs during hydration', () => {
+  it('should expose attrs in setup and apply them once mounted', async () => {
+    const nuxtApp = useNuxtApp()
+    nuxtApp.isHydrating = true
+
+    try {
+      let setupAttrs: Record<string, unknown> | undefined
+      const ClientComp = createClientOnly(defineComponent({
+        setup () {
+          setupAttrs = { ...useAttrs() }
+          return {}
+        },
+        render: () => h('div', 'content'),
+      }) as ComponentOptions)
+      const wrapper = mount(ClientComp, { attrs: { id: 'client' } })
+
+      expect(setupAttrs).toEqual({ id: 'client' })
+      expect(wrapper.html()).toBe('<!--placeholder-->')
+
+      await flushPromises()
+      expect(wrapper.html()).toBe('<div id="client">content</div>')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+})
+
 describe('createClientOnly - useAsyncData during hydration', () => {
   it('should immediately fetch awaited useAsyncData with server: false during hydration', async () => {
     const nuxtApp = useNuxtApp()
