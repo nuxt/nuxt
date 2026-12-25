@@ -837,7 +837,8 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
   if (options.envExpansion) {
     expandDescribedValues(config, schema)
   }
-  const issues = applyRuntimeConfigSchema(config, schema, legacy ? singlePrefixOptions(options) : options)
+  const envSchema = options.envExpansion ? expandSchemaDefaults(schema) as RuntimeConfigSchemaObject : schema
+  const issues = applyRuntimeConfigSchema(config, envSchema, legacy ? singlePrefixOptions(options) : options)
   if (legacy) {
     for (const issue of issues) {
       const nitroEnv = options.prefix + issue.env.slice(options.altPrefix.length)
@@ -920,6 +921,15 @@ function expandDescribedValues (config: Record<string, unknown>, node: RuntimeCo
       config[key] = expandStrings(value)
     }
   }
+}
+
+/** A copy of `node` with the strings in its object defaults expanded. */
+function expandSchemaDefaults (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaNode {
+  if (isObjectNode(node)) {
+    const p = Object.fromEntries(Object.entries(node.p).map(([key, child]) => [key, expandSchemaDefaults(child)]))
+    return node.d ? { ...node, p, d: expandStrings(node.d) as Record<string, unknown> } : { ...node, p }
+  }
+  return typeof node === 'object' && 'o' in node ? { o: node.o.map(expandSchemaDefaults) } : node
 }
 
 /**

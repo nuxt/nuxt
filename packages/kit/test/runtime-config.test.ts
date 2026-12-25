@@ -210,6 +210,19 @@ describe('useRuntimeConfig', () => {
     )).toEqual({ config: { session: { url: 'example.com/api', nested: { url: 'example.com' }, tags: ['{{HOST}}'] } }, issues: [] })
   })
 
+  it.each([
+    ['a present object', { session: {} }, { p: { url: 's' }, d: { url: '{{HOST}}/api' } }, {}],
+    ['a nested object', { session: { nested: {} } }, { p: { nested: { p: { url: 's' }, d: { url: '{{HOST}}/api' } } } }, {}],
+    ['a nullable object set by an override', { session: null }, { o: [{ p: { url: 's' }, d: { url: '{{HOST}}/api' } }, 'z'] }, { NUXT_SESSION: '{}' }],
+  ])('should expand schema defaults that fill %s on Nuxt 4', (_label, runtimeConfig, node, env) => {
+    const original = structuredClone(node)
+    const { config, issues } = resolveWithExpansion(runtimeConfig, node, { HOST: 'example.com', ...env })
+
+    expect(config.session.nested ?? config.session).toEqual({ url: 'example.com/api' })
+    expect(issues).toEqual([])
+    expect(node).toEqual(original)
+  })
+
   it('should report the environment variable that was read on Nuxt 4', () => {
     const runtimeConfig = { port: 1, size: 1 }
     vi.spyOn(context, 'useNuxt').mockReturnValue({
