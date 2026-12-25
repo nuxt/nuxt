@@ -4,7 +4,7 @@ const ES_VERSION_LIB_RE = /^es(?:\d+|next)$/i
 
 export const APP_ONLY_COMPILER_OPTIONS = ['lib', 'libReplacement', 'jsx', 'jsxImportSource', 'noUncheckedSideEffectImports', 'experimentalDecorators'] as const
 
-export function isCompilerOptionsNamespace (namespace: string) {
+function isCompilerOptionsNamespace (namespace: string) {
   return namespace === 'compilerOptions' || namespace.endsWith('.compilerOptions')
 }
 

@@ -14,7 +14,7 @@ import { describeMissingPackage, describeNativeImportFailure, getMissingCjsGloba
 import type { Jiti } from '../internal/jiti.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 import { extractAppConfigSchemas, extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
-import { isCompilerOptionsNamespace, mergeCompilerOptionsLib } from '../internal/tsconfig.ts'
+import { mergeCompilerOptionsLib } from '../internal/tsconfig.ts'
 import { ensureDependencyInstalled, getAddDependencyCommand } from '../dependency.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
 import { applyDefaults } from './apply-defaults.ts'
@@ -273,6 +273,7 @@ function isMissingConfbox (error: unknown): boolean {
 }
 
 const SCHEMA_NAMESPACE_RE = /^(?:runtimeConfig|appConfig)(?:\.|$)/
+const TS_CONFIG_COMPILER_OPTIONS_NAMESPACE_RE = /^(?:typescript\.(?:tsConfig|appTsConfig|nodeTsConfig|serverTsConfig|sharedTsConfig)|nitro\.typescript\.tsConfig)\.compilerOptions$/
 
 const merger = createDefu((obj, key, value, namespace) => {
   if (namespace ? SCHEMA_NAMESPACE_RE.test(namespace) : key === 'runtimeConfig' || key === 'appConfig') {
@@ -283,7 +284,7 @@ const merger = createDefu((obj, key, value, namespace) => {
     }
   }
   if (Array.isArray(obj[key]) && Array.isArray(value)) {
-    obj[key] = (key === 'lib' && isCompilerOptionsNamespace(namespace)
+    obj[key] = (key === 'lib' && TS_CONFIG_COMPILER_OPTIONS_NAMESPACE_RE.test(namespace)
       ? mergeCompilerOptionsLib(value, obj[key])
       : obj[key].concat(value)) as typeof obj[typeof key]
     return true
