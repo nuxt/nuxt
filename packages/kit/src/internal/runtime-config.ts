@@ -901,18 +901,33 @@ function isScalarNode (node: RuntimeConfigSchemaNode): boolean {
 }
 
 interface NitroRuntimeConfigHost {
-  options: { runtimeConfig: object }
+  options: { runtimeConfig: object, _config: { runtimeConfig?: object } }
   updateConfig: (config: any) => void | Promise<void>
-  hooks: { hook: (name: any, handler: () => void) => unknown }
+  hooks: {
+    hook: (name: any, handler: (argument: any) => void) => unknown
+    afterEach: (handler: (event: { name: string, args: any[] }) => void) => unknown
+  }
 }
 
 /**
  * Keep the `null` values of the runtime config passed to Nitro, which drops them or replaces them
- * with `''` when it is created and in `updateConfig`. Call this before any other code can change
- * `nitro.options.runtimeConfig` or listen to `reloadHook`, so that later changes are kept.
+ * with `''` when it is created, in `updateConfig` and when it creates the prerenderer. Call this
+ * before any other code can change `nitro.options` or listen to its hooks, so that later changes
+ * are kept.
  */
 export function keepRuntimeConfigNulls (nitro: NitroRuntimeConfigHost, runtimeConfig: object | undefined, reloadHook: 'build:reload' | 'rollup:reload'): void {
   restoreRuntimeConfigNulls(nitro.options.runtimeConfig, runtimeConfig)
+  restoreRuntimeConfigNulls(nitro.options._config.runtimeConfig, runtimeConfig)
+
+  let prerendererConfig: object | undefined
+  nitro.hooks.afterEach(({ name, args }) => {
+    if (name === 'prerender:config') {
+      prerendererConfig = klona(args[0].runtimeConfig)
+    }
+  })
+  nitro.hooks.hook('prerender:init', (prerenderer: NitroRuntimeConfigHost) => {
+    restoreRuntimeConfigNulls(prerenderer.options.runtimeConfig, prerendererConfig)
+  })
 
   let updated: object | undefined
   const restoreUpdated = () => {

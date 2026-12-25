@@ -908,6 +908,34 @@ describe('nitro config from nuxt options', () => {
     })
   }, 60_000)
 
+  it('keeps what modules set for the prerenderer in place of a `null` runtime config default', async () => {
+    const customise = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:init', (nitro) => {
+        nitro.hooks.hook('prerender:config', async (config) => {
+          await Promise.resolve()
+          const { removed: _removed, ...runtimeConfig } = config.runtimeConfig as Record<string, any>
+          config.runtimeConfig = { ...runtimeConfig, empty: '', nested: { ...runtimeConfig.nested, empty: '' } } as never
+        })
+      })
+    }
+    await withNitro({
+      modules: [customise],
+      runtimeConfig: { empty: null, kept: null, removed: null, nested: { empty: null, kept: null } } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro) => {
+      const config = { ...nitro.options._config, rootDir: nitro.options.rootDir, preset: 'nitro-prerender' }
+      await nitro.hooks.callHook('prerender:config', config)
+      const prerenderer = await createNitro(config)
+      try {
+        await nitro.hooks.callHook('prerender:init', prerenderer)
+        const { runtimeConfig } = await loadSchemaModule(prerenderer)
+        expect(runtimeConfig).toMatchObject({ empty: '', kept: null, nested: { empty: '', kept: null } })
+        expect(runtimeConfig).not.toHaveProperty('removed')
+      } finally {
+        await prerenderer.close()
+      }
+    })
+  }, 60_000)
+
   it('keeps what modules set in place of a `null` runtime config default', async () => {
     const setValues = (_options: unknown, nuxt: Nuxt) => {
       nuxt.hook('nitro:init', (nitro) => {

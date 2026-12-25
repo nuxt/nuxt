@@ -13,7 +13,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, keepRuntimeConfigNulls, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, restoreRuntimeConfigNulls, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, keepRuntimeConfigNulls, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { klona } from 'klona'
@@ -886,7 +886,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // the prerenderer copies `virtual` from the server, but its runtime config and plugins come from `_config`
   nitro.hooks.hook('prerender:init', (prerenderer) => {
-    restoreRuntimeConfigNulls(prerenderer.options.runtimeConfig, runtimeConfig)
     prerenderer.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, prerenderer)
     prerenderer.options.virtual[ROUTE_RULES_ID] = () => getRouteRulesModule(nuxt, prerenderer)
     unifyRuntimeRouteRules(nuxt, prerenderer)
