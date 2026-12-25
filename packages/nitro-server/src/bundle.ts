@@ -1083,6 +1083,15 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       nitro.options.renderer = undefined
     })
+    if (viteEnvironment) {
+      // Nitro registers the ssr service renderer after `build:config`, so clear it once prerendering is done
+      nitro.hooks.hook('vite:compile:before', (nitro) => {
+        if (nitro.options.preset === 'nitro-prerender') { return }
+        delete nitro.options.services.ssr
+        nitro.options.renderer = undefined
+        nitro.routing.sync()
+      })
+    }
   }
 
   // Nitro discovers file-based handlers by scanning, so they are only visible to Nuxt's typed
