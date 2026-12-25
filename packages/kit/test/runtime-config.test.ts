@@ -236,15 +236,17 @@ describe('useRuntimeConfig', () => {
   })
 
   it.each([
-    ['by the union member that is selected', { kind: 'array', value: [] }, { o: [
+    ['by the union member that is selected', [4, 5], { kind: 'array', value: [] }, { o: [
       { p: { kind: { e: ['array'] }, value: { a: 's' } } },
       { p: { kind: { e: ['string'] }, value: 's' } },
     ] }, { NUXT_SESSION_VALUE: '["{{HOST}}"]' }, { kind: 'array', value: ['{{HOST}}'] }],
-    ['within JSON a placeholder is replaced with', { url: '' }, { p: { url: 's' } }, { NUXT_SESSION: '{{SESSION}}', SESSION: '{"url":"{{HOST}}"}' }, { url: 'example.com' }],
-    ['when an array member rejects the value', '', { o: [{ a: 'n' }, 's'] }, { NUXT_SESSION: '["{{HOST}}"]' }, '["example.com"]'],
-    ['once when union members share a key', { url: '{{X}}' }, { o: [{ p: { url: 's' } }, { p: { url: 's', other: 's' } }] }, { X: '{{HOST}}' }, { url: '{{HOST}}' }],
-  ])('should expand placeholders %s on Nuxt 4', (_label, session, node, env, expected) => {
-    expect(resolveWithExpansion({ session }, node, { HOST: 'example.com', ...env } as unknown as Record<string, string>, 5)).toEqual({ config: { session: expected }, issues: [] })
+    ['within JSON a placeholder is replaced with', [5], { url: '' }, { p: { url: 's' } }, { NUXT_SESSION: '{{SESSION}}', SESSION: '{"url":"{{HOST}}"}' }, { url: 'example.com' }],
+    ['when an array member rejects the value', [4, 5], '', { o: [{ a: 'n' }, 's'] }, { NUXT_SESSION: '["{{HOST}}"]' }, '["example.com"]'],
+    ['once when union members share a key', [4, 5], { url: '{{X}}' }, { o: [{ p: { url: 's' } }, { p: { url: 's', other: 's' } }] }, { X: '{{HOST}}' }, { url: '{{HOST}}' }],
+  ])('should expand placeholders %s on Nuxt 4 with `compatibilityVersion` %j', (_label, compatibilityVersions, session, node, env, expected) => {
+    for (const compatibilityVersion of compatibilityVersions) {
+      expect(resolveWithExpansion({ session }, node, { HOST: 'example.com', ...env } as unknown as Record<string, string>, compatibilityVersion)).toEqual({ config: { session: expected }, issues: [] })
+    }
   })
 
   it('should report the environment variable that was read on Nuxt 4', () => {
