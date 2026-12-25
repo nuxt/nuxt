@@ -7,7 +7,7 @@ import { getRouteRules } from '../composables/manifest'
 import { _clearErrorAfterNavigation, createError, showError } from '../composables/error'
 import { encodeRoutePath, navigateTo } from '../composables/router'
 import type { RouteMiddleware } from '../composables/router'
-import { resetCallOnceNavigationKeys } from '../composables/once'
+import { trackNavigationId } from '../composables/once'
 import { navigationDiagnostics } from '../diagnostics/navigation'
 import { isAbsoluteHref, isRootedPath, sanitizeAnchorHref } from '../utils'
 
@@ -161,14 +161,16 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
 
     const route: Route = reactive(getRouteFromPath(initialURL, baseURL))
     let navigationCounter = 0
+    let runningMiddleware = 0
+    const navigationTracker = import.meta.client ? trackNavigationId(nuxtApp) : undefined
     async function handleNavigation (url: string | Partial<Route>, replace?: boolean, isRedirect?: boolean): Promise<void> {
       const navigationId = ++navigationCounter
       try {
         // Resolve route
         const to = getRouteFromPath(url, baseURL)
 
-        if (import.meta.client && !isRedirect) {
-          resetCallOnceNavigationKeys(nuxtApp)
+        if (!isRedirect && !nuxtApp.isHydrating) {
+          navigationTracker?.start(runningMiddleware > 0)
         }
 
         // Run beforeEach hooks, bailing if a later navigation supersedes this one (#31762)
@@ -187,6 +189,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         }
         // Perform navigation
         Object.assign(route, to)
+        navigationTracker?.end(false)
         if (import.meta.client) {
           window.history[replace ? 'replaceState' : 'pushState']({}, '', joinURL(baseURL, to.fullPath))
           // a pending `clearError({ redirect })` clears its own error once its navigation settles
@@ -207,6 +210,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
         }
       } finally {
         if (navigationId === navigationCounter) {
+          navigationTracker?.end(true)
           delete nuxtApp._middlewareTo
           if (import.meta.server) {
             delete nuxtApp._processingMiddleware
@@ -297,7 +301,6 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
     const initialLayout = nuxtApp.payload.state._layout
     const initialLayoutProps = nuxtApp.payload.state._layoutProps
     nuxtApp.hooks.hookOnce('app:created', async () => {
-      let runningMiddleware = 0
       async function runMiddleware (to: Route, from: Route): Promise<RouteGuardReturn> {
         to.meta = reactive(to.meta || {})
         if (nuxtApp.isHydrating && initialLayout && !isReadonly(to.meta.layout)) {

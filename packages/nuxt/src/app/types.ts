@@ -134,11 +134,6 @@ export interface NuxtPayload {
   data: Record<string, any>
   state: Record<string, any>
   once: Set<string>
-  /**
-   * Keys registered with `callOnce(..., { mode: 'navigation' })` for the current navigation.
-   * @internal
-   */
-  onceNav?: Set<string>
   config?: Pick<RuntimeConfig, 'public' | 'app'>
   error?: NuxtError | undefined
   _errors: Record<string, NuxtError | undefined>

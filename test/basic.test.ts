@@ -1825,6 +1825,17 @@ describe('composables', () => {
     await page.close()
   })
 
+  it.skipIf(!once)('`callOnce` navigation mode should not rerun when restoring the query of a prerendered page', async () => {
+    const html = await $fetch<string>('/once-nav-mw')
+    const page = await createPage()
+    await page.route(url => url.pathname === '/once-nav-mw', route => route.fulfill({ contentType: 'text/html', body: html }))
+    await gotoPath(page, '/once-nav-mw?restored=true')
+
+    expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 1')
+    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 1')
+    await page.close()
+  })
+
   it.skipIf(!oncePerBuild)('`useId` should generate unique ids', async () => {
     // TODO: work around interesting Vue bug where async components are loaded in a different order on first import
     await $fetch<string>('/use-id')

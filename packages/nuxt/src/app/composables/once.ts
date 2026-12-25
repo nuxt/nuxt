@@ -31,54 +31,54 @@ export async function callOnce (...args: any[]): Promise<void> {
   const nuxtApp = useNuxtApp()
   nuxtApp._once ||= {}
 
-  if (options?.mode === 'navigation') {
-    nuxtApp.payload.onceNav ||= new Set()
-    nuxtApp.payload.onceNav.add(_key)
-  }
+  const navigationId = options?.mode === 'navigation' ? nuxtApp._navigationId || 0 : 0
+  const lastRunId = nuxtApp._onceNavigations?.get(_key) || 0
 
   // If key already ran
-  if (nuxtApp.payload.once.has(_key)) {
+  if (nuxtApp.payload.once.has(_key) && lastRunId >= navigationId) {
     // Allow re-execution during HMR
     if (!import.meta.dev || !_isHmrUpdating) {
       return
     }
   }
 
-  let promise = nuxtApp._once[_key]
+  const pendingKey = navigationId ? `${navigationId}:${_key}` : _key
+  const promise = nuxtApp._once[pendingKey] ||= fn() || true
   try {
-    if (!promise) {
-      promise = (fn() || true) as Promise<any>
-      // `fn` can start a navigation, which expires this run
-      if (options?.mode !== 'navigation' || nuxtApp.payload.onceNav!.has(_key)) {
-        nuxtApp._once[_key] = promise
-      }
-    }
     await promise
-  } catch (e) {
-    if (nuxtApp._once[_key] === promise) {
-      delete nuxtApp._once[_key]
-      if (!nuxtApp.payload.once.has(_key)) {
-        nuxtApp.payload.onceNav?.delete(_key)
-      }
-    }
-    throw e
-  }
-  if (nuxtApp._once[_key] === promise) {
     nuxtApp.payload.once.add(_key)
-    delete nuxtApp._once[_key]
+    if (navigationId) {
+      const ids = nuxtApp._onceNavigations ||= new Map()
+      ids.set(_key, Math.max(ids.get(_key) || 0, navigationId))
+    }
+  } finally {
+    if (nuxtApp._once[pendingKey] === promise) {
+      delete nuxtApp._once[pendingKey]
+    }
   }
 }
 
-/** @internal */
-export function resetCallOnceNavigationKeys (nuxtApp: NuxtApp) {
-  if (import.meta.server || nuxtApp.isHydrating) { return }
-  const keys = nuxtApp.payload.onceNav
-  if (!keys?.size) { return }
-  for (const key of keys) {
-    nuxtApp.payload.once.delete(key)
-    delete nuxtApp._once?.[key]
+/**
+ * Sets the id of the navigation that navigation-mode `callOnce` calls run in.
+ * @internal
+ */
+export function trackNavigationId (nuxtApp: NuxtApp) {
+  let lastId = 0
+  let settledId = 0
+  let overlaps = false
+  return {
+    start (isMiddlewareRunning: boolean) {
+      overlaps = isMiddlewareRunning
+      nuxtApp._navigationId = ++lastId
+    },
+    end (failed: boolean) {
+      if (!failed) {
+        // middleware of a superseded navigation may have run with this id, so the page gets a new one
+        settledId = overlaps ? ++lastId : nuxtApp._navigationId || 0
+      }
+      nuxtApp._navigationId = settledId
+    },
   }
-  keys.clear()
 }
 
 if (import.meta.hot) {

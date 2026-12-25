@@ -2199,7 +2199,6 @@ describe('callOnce', () => {
     })
     afterEach(() => {
       nuxtApp.payload.once.clear()
-      nuxtApp.payload.onceNav?.clear()
     })
     it('should only call composable once', async () => {
       const fn = vi.fn()
@@ -2275,18 +2274,56 @@ describe('callOnce', () => {
       onTestFinished(removeMiddleware)
 
       await navigateTo('/call-once-mw-1')
+      await callOnce('call-once-mw-key', fn, options)
       expect(fn).toHaveBeenCalledTimes(1)
-      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(true)
-      expect(nuxtApp.payload.onceNav?.has('call-once-mw-key')).toBe(true)
 
       await navigateTo('/call-once-mw-redir')
       expect(useRouter().currentRoute.value.fullPath).toBe('/call-once-mw-dest')
+      await callOnce('call-once-mw-key', fn, options)
       expect(fn).toHaveBeenCalledTimes(2)
-      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(true)
+    })
 
-      await navigateTo('/call-once-other')
-      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(false)
-      expect(nuxtApp.payload.onceNav?.has('call-once-mw-key')).toBe(false)
+    it.runIf(options?.mode === 'navigation')('should not rerun after middleware refuses a navigation', async () => {
+      const fn = vi.fn()
+      const execute = () => callOnce('call-once-refused', fn, { mode: 'navigation' })
+      onTestFinished(addRouteMiddleware(to => to.path !== '/call-once-refused-refused'))
+
+      await navigateTo('/call-once-refused')
+      await execute()
+      await navigateTo('/call-once-refused-refused')
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(1)
+
+      await navigateTo('/call-once-refused-next')
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation')('should run again on a page after middleware of a superseded navigation ran it', async () => {
+      const router = useRouter()
+      const fn = vi.fn()
+      const release: Record<string, () => void> = {}
+      const removeMiddleware = addRouteMiddleware(async (to) => {
+        if (!to.path.startsWith('/call-once-superseded-')) { return }
+        await new Promise<void>((resolve) => { release[to.path] = resolve })
+        if (to.path === '/call-once-superseded-old') {
+          await callOnce('call-once-superseded', fn, { mode: 'navigation' })
+        }
+      })
+      onTestFinished(removeMiddleware)
+
+      const older = router.push('/call-once-superseded-old')
+      await vi.waitFor(() => expect(release).toHaveProperty('/call-once-superseded-old'))
+      const newer = router.push('/call-once-superseded-new')
+      await vi.waitFor(() => expect(release).toHaveProperty('/call-once-superseded-new'))
+
+      release['/call-once-superseded-old']!()
+      await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(1))
+      release['/call-once-superseded-new']!()
+      await Promise.all([older, newer])
+
+      await callOnce('call-once-superseded', fn, { mode: 'navigation' })
+      expect(fn).toHaveBeenCalledTimes(2)
     })
 
     it.runIf(options?.mode === 'navigation')('should rerun on every consecutive navigation', async () => {
@@ -2358,7 +2395,6 @@ describe('callOnce', () => {
         settlers[0]!.reject(new Error('first'))
         await expect(first).rejects.toThrow('first')
       }
-      expect(nuxtApp.payload.once.has(key)).toBe(false)
       const third = execute()
       expect(fn).toHaveBeenCalledTimes(2)
 
@@ -2397,17 +2433,8 @@ describe('callOnce', () => {
       await expect(execute()).rejects.toThrow('fail')
       expect(fn).toHaveBeenCalledTimes(1)
 
-      if (options?.mode === 'navigation') {
-        expect(nuxtApp.payload.onceNav?.has('retry-key')).toBe(false)
-        await callOnce('retry-key', fn, { mode: 'render' })
-        expect(fn).toHaveBeenCalledTimes(2)
-        await navigateTo('/call-once-retry-cleanup')
-        await callOnce('retry-key', fn, { mode: 'render' })
-        expect(fn).toHaveBeenCalledTimes(2)
-      } else {
-        await execute()
-        expect(fn).toHaveBeenCalledTimes(2)
-      }
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(2)
     })
   })
 })

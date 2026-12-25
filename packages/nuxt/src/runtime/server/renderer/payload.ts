@@ -76,7 +76,7 @@ function findSparseArray (data: Record<string, any>, reducers: NuxtSSRContext['~
   return key === undefined ? container : `${container}[${JSON.stringify(key)}]`
 }
 
-const PAYLOAD_CONTAINERS = new Set(['data', 'state', 'once', 'onceNav', '_errors'])
+const PAYLOAD_CONTAINERS = new Set(['data', 'state', 'once', '_errors'])
 
 /**
  * Keys are added in the order async work settles, so they are sorted to keep the output stable.

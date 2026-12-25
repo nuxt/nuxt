@@ -145,6 +145,15 @@ interface _NuxtApp {
   }
 
   /** @internal */
+  '_navigationId'?: number
+
+  /**
+   * The navigation each navigation-mode `callOnce` key last ran in.
+   * @internal
+   */
+  '_onceNavigations'?: Map<string, number>
+
+  /** @internal */
   '_observer'?: { observe: (element: Element, callback: () => void, whenReady?: boolean) => () => void }
 
   /** @internal */
