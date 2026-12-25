@@ -13,12 +13,11 @@ import { stateDiagnostics } from '../diagnostics/state'
 
 import { cookieStore } from '#build/nuxt.config.mjs'
 
-// a JSON value starts as a string, array or object, or is `true`, `false`, `null` or a number
-const JSON_VALUE_RE = /^\s*(?:["[{]|(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\s*$)/
+const JSON_VALUE_RE = /^[ \t\n\r]*(?:["[{]|(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)[ \t\n\r]*$)/
 
 function parseCookieValue (value: string) {
   if (value === 'undefined') { return undefined }
-  // parsing anything else throws, which is slow for the plain strings most cookies hold
+  // avoid throwing in JSON.parse for plain strings
   if (!JSON_VALUE_RE.test(value)) { return value }
   try {
     const parsed = JSON.parse(value)
@@ -80,23 +79,8 @@ const CookieDefaults = {
   path: '/',
   watch: true,
   decode: val => val ? parseCookieValue(decodeURIComponent(val)) : val,
-  encode: (val) => {
-    // JSON-quote strings that would be coerced on decode (e.g. '42', 'true', 'null', 'undefined')
-    if (typeof val !== 'string' || val === 'undefined') {
-      return encodeURIComponent(JSON.stringify(val))
-    }
-
-    if (JSON_VALUE_RE.test(val)) {
-      try {
-        if (typeof JSON.parse(val) !== 'string') {
-          return encodeURIComponent(JSON.stringify(val))
-        }
-      } catch {
-        // ignore - value is not JSON, so encode as-is
-      }
-    }
-    return encodeURIComponent(val)
-  },
+  // JSON-quote strings that would be coerced on decode (e.g. '42', 'true', 'null', 'undefined')
+  encode: val => encodeURIComponent(typeof val === 'string' && typeof parseCookieValue(val) === 'string' ? val : JSON.stringify(val)),
   refresh: false,
 } satisfies UseCookieOptions<any>
 

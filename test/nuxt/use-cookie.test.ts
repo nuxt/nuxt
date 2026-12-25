@@ -133,12 +133,12 @@ describe('useCookie', () => {
 
   it('should round-trip strings and only quote those that would be coerced', async () => {
     const cases: [value: string, quoted: boolean][] = [
-      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['-', false], ['[', false],
-      ['42', true], ['-1.5e3', true], ['true', true], ['null', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
+      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['007', false], ['-1.5e3', false], [' 42 ', false], ['-', false], ['[', false], ['\u00A0true', false],
+      ['0', true], ['42', true], ['-1.5', true], ['true', true], ['null', true], ['undefined', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
     ]
     for (const [index, [value, quoted]] of cases.entries()) {
       useCookie(`round-trip-${index}`, { default: () => value })
-      expect(document.cookie).toContain(`round-trip-${index}=${encodeURIComponent(quoted ? JSON.stringify(value) : value)}`)
+      expect(document.cookie.split('; ')).toContain(`round-trip-${index}=${encodeURIComponent(quoted ? JSON.stringify(value) : value)}`)
     }
 
     await nextTick()
@@ -149,17 +149,18 @@ describe('useCookie', () => {
 
   it('should not attempt to parse strings that cannot be JSON', () => {
     const parse = vi.spyOn(JSON, 'parse')
-    try {
-      document.cookie = 'not-json-read=nl'
-      expect(useCookie('not-json-read').value).toBe('nl')
+    onTestFinished(() => parse.mockRestore())
 
-      useCookie('not-json-write', { default: () => '3f9a-token' })
-      expect(document.cookie).toContain('not-json-write=3f9a-token')
-
-      expect(parse.mock.results.some(result => result.type === 'throw')).toBe(false)
-    } finally {
-      parse.mockRestore()
+    const values = ['nl', '3f9a-token', '007', '2024-01-01', '\u00A0true']
+    for (const [index, value] of values.entries()) {
+      document.cookie = `not-json-read-${index}=${encodeURIComponent(value)}`
     }
+    for (const [index, value] of values.entries()) {
+      expect(useCookie(`not-json-read-${index}`).value).toBe(value)
+      useCookie(`not-json-write-${index}`, { default: () => value })
+    }
+
+    expect(parse).not.toHaveBeenCalled()
   })
 
   it('should not watch custom cookie refs when shallow', () => {
