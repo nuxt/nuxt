@@ -19,11 +19,18 @@ export type NitroOptions = Pick<NuxtOptions, NitroKeys>
  */
 export function resolveNitro (input: RawConfig, resolved: Pick<NuxtOptions, 'runtimeConfig'>): NitroOptions {
   const nitro = objectOrEmpty(input.nitro)
+  if (hasNitroEnvExpansion(nitro)) {
+    optionsDiagnostics.NUXT_B5055()
+  }
   const routeRules = { ...objectOrEmpty(input.routeRules), ...objectOrEmpty(nitro.routeRules) }
   const prerender = resolvePrerender(input.prerender, nitro.prerender)
   const runtimeConfig = isObject(nitro.runtimeConfig) && Object.keys(nitro.runtimeConfig).length > 0
     ? mergeRuntimeConfig(nitro.runtimeConfig, resolved.runtimeConfig)
     : resolved.runtimeConfig
+  const { envPrefix } = objectOrEmpty(runtimeConfig.nitro)
+  if (envPrefix !== undefined && envPrefix !== 'NUXT_') {
+    optionsDiagnostics.NUXT_B5056({ prefix: String(envPrefix) })
+  }
 
   return {
     routeRules,
@@ -94,6 +101,18 @@ function resolveTracingChannel (value: unknown): NuxtOptions['tracingChannel'] {
   }
   if (isObject(value)) {
     return { nuxt: true, srvx: true, h3: true, unstorage: true, ...value }
+  }
+  return false
+}
+
+function hasNitroEnvExpansion (nitro: RawConfig): boolean {
+  if (isObject(nitro.experimental) && nitro.experimental.envExpansion !== undefined) {
+    return true
+  }
+  for (const [key, value] of Object.entries(nitro)) {
+    if (key.startsWith('$') && isObject(value) && isObject(value.experimental) && value.experimental.envExpansion !== undefined) {
+      return true
+    }
   }
   return false
 }

@@ -30,6 +30,7 @@ declare module '#nitro-internal-virtual/app-config' {
 declare module '#internal/nuxt/runtime-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
+  export const runtimeConfig: import('nitropack/types').NitroRuntimeConfig
   export const skipEnvPaths: string[]
   export const buildTimeValues: Record<string, string>
 }

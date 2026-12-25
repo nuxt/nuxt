@@ -12,10 +12,12 @@ import { createHooks } from 'hookable'
 import { rollup } from 'rollup'
 import { parseAst } from 'rollup/parseAst'
 import type { InputPluginOption, OutputAsset, OutputChunk, Plugin } from 'rollup'
-import { loadNuxt } from '@nuxt/kit'
+import { loadNuxt, updateRuntimeConfig } from '@nuxt/kit'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
+import { createNitro } from 'nitropack'
 import { getRollupConfig } from 'nitropack/rollup'
 import type { Nitro, NitroConfig } from 'nitropack/types'
+import { z } from 'zod'
 import { captureConsole } from '../../../test/capture-console.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 import { RUNTIME_CONFIG_SCHEMA_ID } from '../src/runtime-config.ts'
@@ -34,7 +36,7 @@ const entryPlugins = (config: ReturnType<typeof getRollupConfig>) => (config.plu
 
 const getSchema = (nitro: Nitro) => JSON.parse((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)().split('\n')[0]!.replace(/^export default /, ''))
 
-const loadSchemaModule = (nitro: Nitro): Promise<{ skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
+const loadSchemaModule = (nitro: Nitro): Promise<{ default: Record<string, any>, runtimeConfig: Record<string, any>, skipEnvPaths: string[], buildTimeValues: Record<string, string> }> =>
   import(`data:text/javascript,${encodeURIComponent((nitro.options.virtual[RUNTIME_CONFIG_SCHEMA_ID] as () => string)())}`)
 
 const hasBundledVuePlugin = (nitroConfig: NitroConfig) => (nitroConfig.rollupConfig!.plugins as Array<{ name?: string }>).some(plugin => plugin?.name === 'nuxt:bundled-vue')
@@ -140,11 +142,114 @@ describe('nitro config', () => {
         late: 'b',
         public: { fromNuxt: true, fromNitro: true },
         app: { baseURL: '/sub/' },
-        nitro: { envPrefix: 'NUXT_' },
       })
+      expect(nitro.options.runtimeConfig.nitro).not.toHaveProperty('envPrefix')
       expect(nuxt.options.runtimeConfig.app.baseURL).toBe('./sub/')
       expect(nuxt.options.runtimeConfig).not.toHaveProperty('nitro')
       expect((nuxt.options.nitro as NitroConfig).runtimeConfig).toBe(nuxt.options.runtimeConfig)
+    })
+  }, 60_000)
+
+  it('preserves `null` runtime config defaults without letting Nitro mutate `nuxt.options.runtimeConfig`', async () => {
+    await withNitro({
+      runtimeConfig: {
+        nullable: z.number().nullable().default(null),
+        ports: z.array(z.object({ port: z.number().nullable() })).default([{ port: null }]),
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      } as NuxtConfig['runtimeConfig'],
+    }, async (nitro, _nitroConfig, nuxt) => {
+      const expected = {
+        nullable: null,
+        ports: [{ port: null }],
+        plainNull: null,
+        nested: { value: null, tags: ['a'] },
+      }
+      expect(nuxt.options.runtimeConfig).toMatchObject(expected)
+
+      const { default: schema, runtimeConfig } = await loadSchemaModule(nitro)
+      expect(runtimeConfig).toMatchObject(expected)
+      expect(schema.p.nullable).toEqual({ o: ['n', 'z'] })
+      expect(schema.p.plainNull).toEqual({ o: ['z', 's'] })
+      expect(schema.p.nested).toEqual({ p: { value: { o: ['z', 's'] }, tags: { a: 's' } } })
+    })
+  }, 60_000)
+
+  it('keeps `null` runtime config defaults when a reload fails', async () => {
+    let fail = true
+    const failOnce = () => {
+      if (fail) {
+        fail = false
+        throw new Error('reload failed')
+      }
+    }
+    await withNitro({
+      nitro: { hooks: { 'rollup:reload': failOnce } } as never,
+      runtimeConfig: { nullable: null } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro) => {
+      await expect(nitro.updateConfig({})).rejects.toThrow('reload failed')
+      expect(nitro.options.runtimeConfig).toHaveProperty('nullable', null)
+
+      await nitro.updateConfig({})
+      expect(nitro.options.runtimeConfig).toHaveProperty('nullable', null)
+    })
+  }, 60_000)
+
+  it('keeps what modules set for the prerenderer in place of a `null` runtime config default', async () => {
+    const customise = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:init', (nitro) => {
+        nitro.hooks.hook('prerender:config', async (config) => {
+          await Promise.resolve()
+          const { removed: _removed, ...runtimeConfig } = config.runtimeConfig as Record<string, any>
+          config.runtimeConfig = { ...runtimeConfig, empty: '', nested: { ...runtimeConfig.nested, empty: '' } } as never
+        })
+      })
+    }
+    await withNitro({
+      modules: [customise],
+      runtimeConfig: { empty: null, kept: null, removed: null, nested: { empty: null, kept: null } } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro) => {
+      const config = { ...nitro.options._config, rootDir: nitro.options.rootDir, preset: 'nitro-prerender' }
+      await nitro.hooks.callHook('prerender:config', config)
+      const prerenderer = await createNitro(config)
+      try {
+        await nitro.hooks.callHook('prerender:init', prerenderer)
+        const { runtimeConfig } = await loadSchemaModule(prerenderer)
+        expect(runtimeConfig).toMatchObject({ empty: '', kept: null, nested: { empty: '', kept: null } })
+        expect(runtimeConfig).not.toHaveProperty('removed')
+      } finally {
+        await prerenderer.close()
+      }
+    })
+  }, 60_000)
+
+  it('keeps what modules set in place of a `null` runtime config default', async () => {
+    const setValues = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:init', (nitro) => {
+        const runtimeConfig = nitro.options.runtimeConfig as Record<string, any>
+        runtimeConfig.empty = ''
+        runtimeConfig.list = ['']
+        delete runtimeConfig.public.removed
+      })
+    }
+    await withNitro({
+      modules: [setValues],
+      runtimeConfig: { empty: null, list: [null], kept: null, ports: [{ port: null }], public: { removed: null } } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro, _nitroConfig, nuxt) => {
+      const expected = { empty: '', list: [''], kept: null, ports: [{ port: null }], public: {} }
+      const served = async () => {
+        const { runtimeConfig } = await loadSchemaModule(nitro)
+        const { empty, list, kept, ports, public: publicConfig } = runtimeConfig
+        return { empty, list, kept, ports, public: publicConfig }
+      }
+      expect(await served()).toEqual(expected)
+
+      await nitro.updateConfig({ runtimeConfig: { ...nitro.options.runtimeConfig, updated: null } as never })
+      expect(await served()).toEqual(expected)
+      expect(nitro.options.runtimeConfig).toHaveProperty('updated', null)
+
+      await nuxt.runWithContext(() => updateRuntimeConfig({ kept: 'set' }))
+      expect(await served()).toEqual({ ...expected, kept: 'set' })
     })
   }, 60_000)
 

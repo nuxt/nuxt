@@ -4,7 +4,7 @@ import { snakeCase } from 'scule'
 import { z } from 'zod'
 import * as context from '../src/context.ts'
 import { updateRuntimeConfig, useRuntimeConfig } from '../src/runtime-config.ts'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveBuildTimestamp, resolveRuntimeConfig } from '../src/internal/runtime-config.ts'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveBuildTimestamp, resolveRuntimeConfig, restoreRuntimeConfigNulls } from '../src/internal/runtime-config.ts'
 
 const { mockKlona } = vi.hoisted(() => ({
   mockKlona: vi.fn(),
@@ -13,7 +13,7 @@ vi.mock('klona', () => ({
   klona: mockKlona,
 }))
 
-const testCases: Array<{ description: string, runtimeConfig: Record<string, unknown>, envExpansion: boolean, env: Record<string, string>, expected: Record<string, unknown> }> = [
+const testCases: Array<{ description: string, runtimeConfig: Record<string, unknown>, env: Record<string, string>, expected: Record<string, unknown> }> = [
   {
     description:
       'should return runtime config with environment variables applied',
@@ -21,9 +21,8 @@ const testCases: Array<{ description: string, runtimeConfig: Record<string, unkn
       apiUrl: 'http://localhost',
       authUrl: 'http://auth.com',
     },
-    envExpansion: true,
     env: {
-      NITRO_API_URL: 'http://example.com',
+      NUXT_API_URL: 'http://example.com',
     },
     expected: {
       apiUrl: 'http://example.com',
@@ -31,34 +30,15 @@ const testCases: Array<{ description: string, runtimeConfig: Record<string, unkn
     },
   },
   {
-    description: 'should expand environment variables in strings',
-    runtimeConfig: {
-      apiUrl: '{{BASE_URL}}/api',
-      mail: '{{MAIL_SCHEME}}://{{MAIL_HOST}}:{{MAIL_PORT}}',
-    },
-    envExpansion: true,
-    env: {
-      BASE_URL: 'http://example.com',
-      MAIL_SCHEME: 'http',
-      MAIL_HOST: 'localhost',
-      MAIL_PORT: '3366',
-    },
-    expected: {
-      apiUrl: 'http://example.com/api',
-      mail: 'http://localhost:3366',
-    },
-  },
-  {
     description:
-      'should not expand environment variables if envExpansion is false',
+      'should not expand placeholders or apply NITRO_ environment variables',
     runtimeConfig: {
       apiUrl: '{{BASE_URL}}/api',
       someUrl: '',
     },
-    envExpansion: false,
     env: {
       BASE_URL: 'http://example1.com',
-      NITRO_NOT_API_URL: 'http://example2.com',
+      NITRO_API_URL: 'http://example2.com',
       NUXT_SOME_URL: 'http://example3.com',
     },
     expected: {
@@ -77,9 +57,9 @@ const config = fc.letrec<{ value: unknown }>(tie => ({
   ),
 })).value
 
-function run (runtimeConfig: Record<string, unknown>, env: Record<string, string> = {}, envExpansion = false) {
+function run (runtimeConfig: Record<string, unknown>, env: Record<string, string> = {}) {
   vi.unstubAllEnvs()
-  vi.spyOn(context, 'useNuxt').mockReturnValue({ options: { nitro: { runtimeConfig, experimental: { envExpansion } }, future: { compatibilityVersion: 5 }, _runtimeConfigSchemas: [] } } as any)
+  vi.spyOn(context, 'useNuxt').mockReturnValue({ options: { runtimeConfig, future: { compatibilityVersion: 5 }, _runtimeConfigSchemas: [] } } as any)
   mockKlona.mockReturnValue(structuredClone(runtimeConfig))
   for (const [key, value] of Object.entries(env)) { vi.stubEnv(key, value) }
   return useRuntimeConfig()
@@ -96,8 +76,8 @@ describe('useRuntimeConfig', () => {
     vi.restoreAllMocks()
   })
 
-  it.each(testCases)('$description', ({ runtimeConfig, envExpansion, env, expected }) => {
-    expect(run(runtimeConfig, env, envExpansion)).toEqual(expected)
+  it.each(testCases)('$description', ({ runtimeConfig, env, expected }) => {
+    expect(run(runtimeConfig, env)).toEqual(expected)
   })
 
   it('should cast environment variables with `destr` on versions of Nuxt without runtime config schemas', () => {
@@ -150,6 +130,168 @@ describe('useRuntimeConfig', () => {
     vi.stubEnv('NUXT_SESSION_MAX_AGE', '')
     vi.stubEnv('NUXT_SESSION', '{"secure":true,"maxAge":5}')
     expect(useRuntimeConfig().session).toEqual({ secure: false, maxAge: 5 })
+  })
+
+  it.each([
+    [2, 4],
+    [2, 5],
+    [3, 4],
+    [3, 5],
+  ])('should apply every Nitro prefix and env expansion on Nuxt 4 with Nitro v%s and `compatibilityVersion: %s`', (nitroMajor, compatibilityVersion) => {
+    const runtimeConfig = { apiUrl: '', url: '{{HOST}}/api', plain: '', session: { maxAge: 0, name: '', url: '{{HOST}}/session' }, nitro: { envPrefix: 'APP_' } }
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
+      options: {
+        _nitroMajor: nitroMajor,
+        runtimeConfig,
+        nitro: { runtimeConfig, experimental: { envExpansion: true } },
+        future: { compatibilityVersion },
+        _runtimeConfigSchemas: [
+          { path: ['apiUrl'], node: 's', required: true },
+          { path: ['url'], node: 's', required: false },
+          { path: ['token'], node: 's', required: true },
+          { path: ['session', 'maxAge'], node: 'i', required: false },
+          { path: ['session', 'url'], node: 's', required: false },
+        ],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    vi.stubEnv('HOST', 'example.com')
+    vi.stubEnv('APP_API_URL', 'app')
+    vi.stubEnv('NITRO_API_URL', 'nitro')
+    vi.stubEnv('NUXT_API_URL', 'nuxt')
+    vi.stubEnv('APP_TOKEN', '{{HOST}}')
+    vi.stubEnv('APP_PLAIN', 'plain')
+    vi.stubEnv('APP_SESSION_MAX_AGE', '60')
+    vi.stubEnv('NITRO_SESSION_NAME', 'session')
+
+    expect(resolveRuntimeConfig(context.useNuxt())).toEqual({
+      config: {
+        apiUrl: 'nitro',
+        url: 'example.com/api',
+        plain: 'plain',
+        token: 'example.com',
+        session: { maxAge: 60, name: 'session', url: 'example.com/session' },
+        nitro: runtimeConfig.nitro,
+      },
+      issues: [],
+    })
+  })
+
+  function resolveWithExpansion (runtimeConfig: Record<string, unknown>, node: Record<string, unknown>, env: Record<string, string>, compatibilityVersion = 4) {
+    const key = Object.keys(runtimeConfig)[0]!
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
+      options: {
+        runtimeConfig,
+        nitro: { runtimeConfig, experimental: { envExpansion: true } },
+        future: { compatibilityVersion },
+        _runtimeConfigSchemas: [{ path: [key], node, required: false }],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    for (const [name, value] of Object.entries(env)) { vi.stubEnv(name, value) }
+    return resolveRuntimeConfig(context.useNuxt())
+  }
+
+  it('should expand strings within a JSON override after parsing it on Nuxt 4', () => {
+    expect(resolveWithExpansion(
+      { auth: { token: '', tags: [] } },
+      { p: { token: 's', tags: { a: 's' } } },
+      { NUXT_AUTH: '{"token":"{{TOKEN}}","tags":["{{TOKEN}}"]}', TOKEN: 'a"b\\c' },
+    )).toEqual({ config: { auth: { token: 'a"b\\c', tags: ['{{TOKEN}}'] } }, issues: [] })
+  })
+
+  it('should expand defaults within a nullable object on Nuxt 4', () => {
+    expect(resolveWithExpansion(
+      { session: { url: '{{HOST}}/api', nested: { url: '{{HOST}}' }, tags: ['{{HOST}}'] } },
+      { o: [{ p: { url: 's', nested: { p: { url: 's' } }, tags: { a: 's' } } }, 'z'] },
+      { HOST: 'example.com' },
+    )).toEqual({ config: { session: { url: 'example.com/api', nested: { url: 'example.com' }, tags: ['{{HOST}}'] } }, issues: [] })
+  })
+
+  it.each([
+    ['a present object', { session: {} }, { p: { url: 's' }, d: { url: '{{HOST}}/api' } }, {}],
+    ['a nested object', { session: { nested: {} } }, { p: { nested: { p: { url: 's' }, d: { url: '{{HOST}}/api' } } } }, {}],
+    ['a nullable object set by an override', { session: null }, { o: [{ p: { url: 's' }, d: { url: '{{HOST}}/api' } }, 'z'] }, { NUXT_SESSION: '{}' }],
+  ])('should expand schema defaults that fill %s on Nuxt 4', (_label, runtimeConfig, node, env) => {
+    const original = structuredClone(node)
+    const { config, issues } = resolveWithExpansion(runtimeConfig, node, { HOST: 'example.com', ...env })
+
+    expect(config.session.nested ?? config.session).toEqual({ url: 'example.com/api' })
+    expect(issues).toEqual([])
+    expect(node).toEqual(original)
+  })
+
+  it.each([
+    ['a string', 's', '["{{HOST}}"]', '["example.com"]'],
+    ['a string', 's', '{ "url": "{{HOST}}" }', '{ "url": "example.com" }'],
+    ['a string or an array', { o: ['s', { a: 's' }] }, '["{{HOST}}"]', '["example.com"]'],
+    ['an array or a string', { o: [{ a: 's' }, 's'] }, '["{{HOST}}"]', ['{{HOST}}']],
+    ['any value', '*', '{"url":"{{HOST}}"}', { url: '{{HOST}}' }],
+    ['any value', '*', '"{{HOST}}"', 'example.com'],
+  ])('should expand an override for %s (%j) by its schema on Nuxt 4: %s', (_label, node, override, expected) => {
+    expect(resolveWithExpansion({ value: '' }, node as never, { NUXT_VALUE: override, HOST: 'example.com' }))
+      .toEqual({ config: { value: expected }, issues: [] })
+  })
+
+  it.each([
+    ['by the union member that is selected', [4, 5], { kind: 'array', value: [] }, { o: [
+      { p: { kind: { e: ['array'] }, value: { a: 's' } } },
+      { p: { kind: { e: ['string'] }, value: 's' } },
+    ] }, { NUXT_SESSION_VALUE: '["{{HOST}}"]' }, { kind: 'array', value: ['{{HOST}}'] }],
+    ['within JSON a placeholder is replaced with', [5], { url: '' }, { p: { url: 's' } }, { NUXT_SESSION: '{{SESSION}}', SESSION: '{"url":"{{HOST}}"}' }, { url: 'example.com' }],
+    ['when an array member rejects the value', [4, 5], '', { o: [{ a: 'n' }, 's'] }, { NUXT_SESSION: '["{{HOST}}"]' }, '["example.com"]'],
+    ['once when union members share a key', [4, 5], { url: '{{X}}' }, { o: [{ p: { url: 's' } }, { p: { url: 's', other: 's' } }] }, { X: '{{HOST}}' }, { url: '{{HOST}}' }],
+  ])('should expand placeholders %s on Nuxt 4 with `compatibilityVersion` %j', (_label, compatibilityVersions, session, node, env, expected) => {
+    for (const compatibilityVersion of compatibilityVersions) {
+      expect(resolveWithExpansion({ session }, node, { HOST: 'example.com', ...env } as unknown as Record<string, string>, compatibilityVersion)).toEqual({ config: { session: expected }, issues: [] })
+    }
+  })
+
+  it('should report the environment variable that was read on Nuxt 4', () => {
+    const runtimeConfig = { port: 1, size: 1 }
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
+      options: {
+        runtimeConfig,
+        future: { compatibilityVersion: 4 },
+        _runtimeConfigSchemas: [{ path: ['port'], node: 'n', required: false }, { path: ['size'], node: 'n', required: false }],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    vi.stubEnv('NITRO_PORT', 'abc')
+    vi.stubEnv('NUXT_SIZE', 'abc')
+
+    expect(resolveRuntimeConfig(context.useNuxt()).issues).toMatchObject([
+      { path: 'port', env: 'NITRO_PORT' },
+      { path: 'size', env: 'NUXT_SIZE' },
+    ])
+  })
+
+  it.each([2, 3])('should apply only `NUXT_` and no env expansion on Nuxt 5 with Nitro v%s', (nitroMajor) => {
+    const runtimeConfig = { apiUrl: '', url: '{{HOST}}/api', nitro: { envPrefix: 'APP_', envExpansion: true } }
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '5.0.0',
+      options: {
+        _nitroMajor: nitroMajor,
+        runtimeConfig,
+        nitro: { runtimeConfig, experimental: { envExpansion: true } },
+        future: { compatibilityVersion: 5 },
+        _runtimeConfigSchemas: [],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    vi.stubEnv('NITRO_API_URL', 'http://nitro.example')
+    vi.stubEnv('APP_API_URL', 'http://app.example')
+    vi.stubEnv('NUXT_API_URL', 'http://nuxt.example')
+    vi.stubEnv('HOST', 'example.com')
+
+    expect(useRuntimeConfig()).toEqual({
+      apiUrl: 'http://nuxt.example',
+      url: '{{HOST}}/api',
+      nitro: runtimeConfig.nitro,
+    })
   })
 })
 
@@ -245,8 +387,8 @@ describe('useRuntimeConfig env value coercion', () => {
     expect(run({ myVar: defaultValue }, envValue === undefined ? {} : { NUXT_MY_VAR: envValue }).myVar).toEqual(expected)
   })
 
-  it('should read environment variables with the configured prefix', () => {
-    expect(run({ token: '', nitro: { envPrefix: 'APP_' } }, { APP_TOKEN: 'secret', NUXT_TOKEN: 'ignored' }).token).toBe('secret')
+  it('should ignore custom `nitro.envPrefix` in Nuxt 5', () => {
+    expect(run({ token: '', nitro: { envPrefix: 'APP_' } }, { APP_TOKEN: 'ignored', NUXT_TOKEN: 'secret' }).token).toBe('secret')
   })
 
   it('should apply nested environment variables over a JSON object', () => {
@@ -281,10 +423,6 @@ describe('useRuntimeConfig env application', () => {
     vi.restoreAllMocks()
   })
 
-  it('should expand an environment variable in a single pass', () => {
-    expect(run({ a: '{{X}}' }, { X: '{{Y}}', Y: 'boom' }, true).a).toBe('{{Y}}')
-  })
-
   it('should be the identity when no environment variable matches', () => {
     fc.assert(fc.property(fc.dictionary(configKey, config, { minKeys: 1, maxKeys: 3 }), (runtimeConfig) => {
       expect(run(runtimeConfig)).toEqual(runtimeConfig)
@@ -296,7 +434,7 @@ describe('useRuntimeConfig env application', () => {
       const paths = leafPaths(runtimeConfig)
       fc.pre(paths.length > 0)
       const path = paths[index % paths.length]!
-      const envKey = 'NITRO_' + snakeCase(path.join('_')).toUpperCase()
+      const envKey = 'NUXT_' + snakeCase(path.join('_')).toUpperCase()
 
       const result = run(runtimeConfig, { [envKey]: 'sentinel-value' })
 
@@ -474,6 +612,16 @@ describe('updateRuntimeConfig', () => {
     expect(nuxt.options._runtimeConfigSchemas).toBeUndefined()
   })
 
+  it('should work without `nuxt.options.nitro`', () => {
+    const nuxt = { options: { runtimeConfig: { existing: 'value' }, _runtimeConfigSchemas: [] } }
+    vi.spyOn(context, 'useNuxt').mockReturnValue(nuxt as any)
+    vi.spyOn(context, 'tryUseNuxt').mockReturnValue(nuxt as any)
+
+    updateRuntimeConfig({ example: { foo: 'bar' } })
+
+    expect(nuxt.options.runtimeConfig).toEqual({ existing: 'value', example: { foo: 'bar' } })
+  })
+
   it('should not warn when nitro is not initialized yet', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     stubNuxt()
@@ -510,5 +658,26 @@ describe('resolveBuildTimestamp', () => {
   it('should keep the timestamp a build already resolved', () => {
     vi.stubEnv('SOURCE_DATE_EPOCH', '1700000000')
     expect(resolveBuildTimestamp({ _buildTimestamp: 42 } as any)).toBe(42)
+  })
+})
+
+describe('restoreRuntimeConfigNulls', () => {
+  function restore (target: Record<string, unknown>, source: Record<string, unknown>) {
+    restoreRuntimeConfigNulls(target, source)
+    return target
+  }
+
+  it('should only restore `null` values, without adding other missing keys', () => {
+    expect(restore(
+      { count: '', overridden: 42, nested: { url: '', onlyInTarget: 'nitro' } },
+      { count: null, overridden: null, dropped: null, nested: { url: null, onlyInSource: 'yes' }, onlyInSource: { k: 1 } },
+    )).toEqual({ count: null, overridden: 42, dropped: null, nested: { url: null, onlyInTarget: 'nitro' } })
+  })
+
+  it('should restore `null` within arrays that were not resized', () => {
+    expect(restore(
+      { list: ['', 'a', ''], ports: [{ port: '', tags: [''] }], resized: [''], replaced: ['b'] },
+      { list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [null, 'a'], replaced: [null] },
+    )).toEqual({ list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [''], replaced: ['b'] })
   })
 })

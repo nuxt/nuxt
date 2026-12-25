@@ -267,6 +267,34 @@ describe('nitro', () => {
     expect(options.runtimeConfig).toMatchObject({ token: null, public: { key: 'b' } })
   })
 
+  it.each([
+    ['top-level', { experimental: { envExpansion: true } }],
+    ['disabled', { experimental: { envExpansion: false } }],
+    ['environment override', { $production: { experimental: { envExpansion: true } } }],
+  ])('warns with `NUXT_B5055` when `nitro.experimental.envExpansion` is set (%s)', (_label, nitro) => {
+    const { warnings } = withWarnings(() => resolveConfig({ nitro } as unknown as NuxtConfig))
+    expect(warnings).toContain('NUXT_B5055')
+  })
+
+  it('does not warn with `NUXT_B5055` when `nitro.experimental.envExpansion` is unset', () => {
+    const { warnings } = withWarnings(() => resolveConfig({ nitro: { experimental: {} } } as unknown as NuxtConfig))
+    expect(warnings).not.toContain('NUXT_B5055')
+  })
+
+  it.each([
+    ['runtimeConfig', { runtimeConfig: { nitro: { envPrefix: 'APP_' } } }],
+    ['nitro.runtimeConfig', { nitro: { runtimeConfig: { nitro: { envPrefix: 'APP_' } } } }],
+  ])('warns with `NUXT_B5056` when `%s` sets a custom `nitro.envPrefix`', (_label, config) => {
+    const { warnings } = withWarnings(() => resolveConfig(config as unknown as NuxtConfig))
+    expect(warnings).toContain('NUXT_B5056')
+    expect(warnings).toContain('APP_')
+  })
+
+  it('does not warn with `NUXT_B5056` when `nitro.envPrefix` is `NUXT_`', () => {
+    const { warnings } = withWarnings(() => resolveConfig({ runtimeConfig: { nitro: { envPrefix: 'NUXT_' } } } as unknown as NuxtConfig))
+    expect(warnings).not.toContain('NUXT_B5056')
+  })
+
   it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
     const { result, warnings } = withWarnings(() => resolveConfig({
       prerender: { routes: ['/a', '/b'] },

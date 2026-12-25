@@ -441,7 +441,7 @@ export async function loadNuxt (opts: LoadNuxtOptions): Promise<Nuxt> {
 
   // Ensure we share key config between Nuxt and Nitro
   const nitroOptions: NitroConfig = options.nitro
-  createPortalProperties(nitroOptions.runtimeConfig, options, ['nitro.runtimeConfig', 'runtimeConfig'])
+  createPortalProperties(options.runtimeConfig, options, ['runtimeConfig', 'nitro.runtimeConfig'])
   createPortalProperties(nitroOptions.routeRules, options, ['nitro.routeRules', 'routeRules'])
   createPortalProperties(nitroOptions.prerender, options, ['nitro.prerender', 'prerender'])
   // an entry written straight into the builder's own config is typed by the builder, and is a

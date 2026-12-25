@@ -21,6 +21,7 @@ declare module '#internal/dev-server-logs-options'
 declare module '#internal/nuxt/runtime-config-schema' {
   const schema: import('@nuxt/schema/internal').RuntimeConfigSchemaObject
   export default schema
+  export const runtimeConfig: import('nitro/types').NitroRuntimeConfig
   export const strictPaths: string[] | undefined
   export const skipEnvPaths: string[]
   export const buildTimeValues: Record<string, string>
@@ -35,9 +36,6 @@ declare module '#nitro/virtual/routing' {
    * With `serve`, each other reading resolves to the rules `serve` returns for a request to it.
    */
   export const getServedReadingRouteRules: (method: string, path: string, serve?: (method: string, reading: string) => import('h3/rules').ResolvedRouteRules) => import('h3/rules').ResolvedRouteRules[]
-}
-declare module '#nitro/virtual/runtime-config' {
-  export const runtimeConfig: import('nitro/types').NitroRuntimeConfig
 }
 declare module '#nuxt-compat/runtime' {
   const compat: typeof import('./runtime/utils/compat-stub')

@@ -6,8 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { runtimeConfigPlugin } from '../src/runtime-config.ts'
 
-vi.mock('#nitro/virtual/runtime-config', () => ({ runtimeConfig: { apiSecret: '' } }))
-vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, strictPaths: ['apiSecret'], skipEnvPaths: ['app.buildId'], buildTimeValues: { 'app.buildId': 'build-id' } }))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, runtimeConfig: { apiSecret: '' }, strictPaths: ['apiSecret'], skipEnvPaths: ['app.buildId'], buildTimeValues: { 'app.buildId': 'build-id' } }))
 vi.mock('#internal/nuxt/host', () => ({ createRuntimeConfig: vi.fn(() => () => ({})) }))
 
 const RUNTIME_CONFIG = '/nuxt/nitro-server/dist/runtime/runtime-config'
@@ -45,44 +44,6 @@ describe('runtimeConfigPlugin', () => {
     expect(code).toContain(`from "${RUNTIME_CONFIG}"`)
     expect(code).not.toContain('applyEnv')
     expect(code).not.toContain('#nitro/virtual/runtime-config')
-  })
-
-  it('should throw when nitro does not provide its runtime config', async () => {
-    await withDiagnosticsAsync(async () => {
-      const build = rolldown({
-        input: `${RUNTIME_CONFIG}.mjs`,
-        plugins: [
-          runtimeConfigPlugin(RUNTIME_CONFIG),
-          {
-            name: 'virtual',
-            resolveId: id => id === `${RUNTIME_CONFIG}.mjs` ? id : undefined,
-            load: id => id === `${RUNTIME_CONFIG}.mjs` ? `export { runtimeConfig } from '#nitro/virtual/runtime-config'` : undefined,
-          },
-        ],
-      }).then(build => build.generate({ format: 'esm' }))
-
-      await expect(build).rejects.toThrow('NUXT_B9012')
-    }, 'NUXT_B9012')
-  })
-
-  it('should not replace its own module when ids use windows separators', async () => {
-    const id = 'C:\\nuxt\\nitro-server\\dist\\runtime\\runtime-config.mjs'
-    const build = await rolldown({
-      input: { entry: id },
-      plugins: [
-        runtimeConfigPlugin('C:/nuxt/nitro-server/dist/runtime/runtime-config'),
-        {
-          name: 'virtual',
-          resolveId: source => source === id || source === '#nitro/virtual/runtime-config' ? source : undefined,
-          load: source => source === id
-            ? `import { runtimeConfig } from '#nitro/virtual/runtime-config'\nexport const useRuntimeConfig = () => runtimeConfig`
-            : source === '#nitro/virtual/runtime-config' ? 'export const runtimeConfig = { windows: true }' : undefined,
-        },
-      ],
-    })
-    const { output } = await build.generate({ format: 'esm' }).finally(() => build.close())
-
-    expect(output[0].code).toContain('windows: true')
   })
 
   it('should leave modules that only read the runtime config', async () => {

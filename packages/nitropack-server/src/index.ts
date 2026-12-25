@@ -13,9 +13,10 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, keepRuntimeConfigNulls, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
+import { klona } from 'klona'
 import { defineEventHandler, dynamicEventHandler, handleCors, setHeader } from 'h3'
 import type { EventHandler } from 'h3'
 import { isWindows } from 'std-env'
@@ -772,7 +773,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Extend nitro config with hook
   await nuxt.callHook('nitro:config', nitroConfig)
 
-  nitroConfig.runtimeConfig = resolveNitroRuntimeConfig(nitroConfig.runtimeConfig)
+  // cloned as Nitro replaces its `null` values with `''` in place
+  const runtimeConfig = klona(resolveNitroRuntimeConfig(nitroConfig.runtimeConfig))
+  nitroConfig.runtimeConfig = klona(runtimeConfig)
 
   // after the hook, so rules and registrations contributed by modules are covered too
   for (const key in nitroConfig.routeRules) {
@@ -851,6 +854,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     dotenv: nuxt.options._loadOptions?.dotenv,
   })
   nuxt._perf?.endPhase('nitro:createNitro')
+  keepRuntimeConfigNulls(nitro, runtimeConfig, 'rollup:reload')
 
   // For full-static output, ensure payload extraction is not disabled
   if (!clientOnlyApp && nitro.options.static && nuxt.options.experimental.payloadExtraction === false) {

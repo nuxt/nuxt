@@ -53,9 +53,7 @@ export function createRuntimeConfig<T extends Record<string, any>> (config: T, s
     const ignored: IgnoredRuntimeConfigEnv[] = []
     const issues = applyRuntimeConfigSchema(config, schema, {
       env,
-      prefix: 'NITRO_',
-      altPrefix: config.nitro?.envPrefix ?? env.NITRO_ENV_PREFIX ?? 'NUXT_',
-      envExpansion: Boolean(config.nitro?.envExpansion ?? env.NITRO_ENV_EXPANSION ?? false),
+      prefix: 'NUXT_',
       skip: skipEnvPaths,
       buildTimeValues,
       onSkip: (skipped) => {

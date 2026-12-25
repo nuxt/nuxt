@@ -26,7 +26,6 @@ async function createOptions (appSecret = '', test = true) {
 
 afterEach(async () => {
   delete process.env.NUXT_APP_SECRET
-  delete process.env.NITRO_APP_SECRET
   delete process.env.NUXT_APP_SECRET_GENERATED
   await Promise.all(buildDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
 })
@@ -72,7 +71,6 @@ describe('resolveDevAppSecret', () => {
     // a stale generated marker is dropped
     ['a long enough environment secret', '', { NUXT_APP_SECRET: 'y'.repeat(40), NUXT_APP_SECRET_GENERATED: '1' }],
     ['an environment secret that is too short', '', { NUXT_APP_SECRET: 'too-short' }],
-    ['a configured environment secret when another is empty', '', { NITRO_APP_SECRET: '', NUXT_APP_SECRET: 'z'.repeat(40) }],
   ])('should preserve %s', async (_, appSecret, env) => {
     const options = await createOptions(appSecret as string)
     const { NUXT_APP_SECRET_GENERATED: _generated, ...expectedEnv } = env
@@ -96,15 +94,15 @@ describe('resolveDevAppSecret', () => {
     expect(env).toStrictEqual({ NUXT_APP_SECRET: secret, NUXT_APP_SECRET_GENERATED: '1' })
   })
 
-  it('should generate a secret and update the environment when it is empty', async () => {
+  it.each(['', 'ignored-nitro-secret'])('should ignore NITRO_APP_SECRET=%j when generating a secret', async (nitroSecret) => {
     const options = await createOptions()
-    const env: Record<string, string> = { NITRO_APP_SECRET: '', NUXT_APP_SECRET: '' }
+    const env: Record<string, string> = { NUXT_APP_SECRET: '', NITRO_APP_SECRET: nitroSecret }
 
     await resolveDevAppSecret(options, env)
 
     expect(options.runtimeConfig.appSecret).toMatch(/^[0-9a-f]{64}$/)
-    expect(env.NITRO_APP_SECRET).toBe(options.runtimeConfig.appSecret)
     expect(env.NUXT_APP_SECRET).toBe(options.runtimeConfig.appSecret)
+    expect(env.NITRO_APP_SECRET).toBe(nitroSecret)
     expect(await readFile(join(options.buildDir, 'app-secret'), 'utf8')).toBe(options.runtimeConfig.appSecret)
   })
 

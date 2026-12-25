@@ -98,7 +98,7 @@ export type NuxtRouteRuleConfig<Host = NitroServerHost> = Host extends { nuxt4: 
   }
   : RouteRuleConfig
 
-type _NitroOnlyRuntimeConfig = Omit<NonNullable<NitroRuntimeConfig['nitro']>, 'envPrefix'> & { envPrefix: string }
+type _NitroOnlyRuntimeConfig = Omit<NonNullable<NitroRuntimeConfig['nitro']>, 'envPrefix'>
 
 /** The types this package contributes to Nuxt's build-time registry. */
 interface NitroSchemaTypes {

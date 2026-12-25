@@ -35,10 +35,9 @@ export function useRuntimeConfig (): Record<string, any> {
  */
 export function updateRuntimeConfig (runtimeConfig: Record<string, unknown>): void | Promise<void> {
   const nuxt = useNuxt()
-  const nitroConfig: NitroConfig = nuxt.options.nitro
+  const current = (nuxt.options.runtimeConfig ?? (nuxt.options.nitro as NitroConfig | undefined)?.runtimeConfig) as Record<string, unknown>
   const paths = findRuntimeConfigSchemaPaths(runtimeConfig)
   if (paths.length) {
-    const current = nitroConfig.runtimeConfig as Record<string, unknown>
     if (supportsRuntimeConfigSchemas(nuxt)) {
       runtimeConfig = extractModuleRuntimeConfigSchemas(runtimeConfig, current, nuxt.options._runtimeConfigSchemas)
     } else {
@@ -50,14 +49,13 @@ export function updateRuntimeConfig (runtimeConfig: Record<string, unknown>): vo
     assignRuntimeConfigSchemaValues(merged, runtimeConfig, paths)
     return merged
   }
-  Object.assign(nitroConfig.runtimeConfig as Record<string, unknown>, merge(nitroConfig.runtimeConfig as Record<string, unknown>))
+  Object.assign(current, merge(current))
 
   const nitro = tryUseNitro()
   if (!nitro) {
     return
   }
   return nitro.updateConfig({
-    // nitro coerces `undefined` to `''`, which would shadow derived keys such as `nitro.envExpansion`
     runtimeConfig: withoutUndefined(merge(nitro.options.runtimeConfig as Record<string, unknown>)) as any,
   })
 }
