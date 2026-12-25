@@ -1,14 +1,15 @@
-import { readFileSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import * as VueFunctions from 'vue'
 import type { Import, Unimport } from 'unimport'
 import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
+import type { WatchEvent } from 'nuxt/schema'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
 import { runWithNuxtContext } from '@nuxt/kit'
 import { createApp } from '../src/core/app.ts'
@@ -509,29 +510,245 @@ describe('imports:hot-update', () => {
 })
 
 describe('imports:rescan', () => {
-  it('drops the exports of a deleted barrel file', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
-    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+  let rootDir: string
+  let nuxt: Awaited<ReturnType<typeof loadNuxt>>
+  let ctx: Unimport
+  let hotUpdate: (file: string) => Promise<void>
+  let logs: ReturnType<typeof captureConsole>
+  let extendCalls = 0
+  let pauseHook: ((release: () => void) => void) | undefined
+  let activeRelease: (() => void) | undefined
+
+  const names = async () => (await ctx.getImports()).map(i => i.as ?? i.name)
+  const watch = (event: WatchEvent, path: string) => Promise.resolve(runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', event, path)))
+  const pauseNextScan = () => new Promise<() => void>((resolve) => {
+    pauseHook = resolve
+  })
+  /** Runs each `whilePaused` callback during a successive pass of the scan that `trigger` starts. */
+  const duringScan = async (trigger: () => Promise<void>, ...whilePaused: Array<() => Promise<Array<Promise<void>>>>) => {
+    let paused = pauseNextScan()
+    const scans = [trigger()]
+    for (const [index, callback] of whilePaused.entries()) {
+      const release = await paused
+      try {
+        scans.push(...await callback())
+        if (index < whilePaused.length - 1) {
+          paused = pauseNextScan()
+        }
+      } finally {
+        release()
+      }
+    }
+    await Promise.all(scans)
+  }
+  const writeComposable = async (name: string, code: string, mtime?: Date) => {
+    const file = join(rootDir, 'composables', name)
+    await writeFile(file, code)
+    if (mtime) {
+      await utimes(file, mtime, mtime)
+    }
+    return file
+  }
+
+  beforeAll(async () => {
+    rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
     await linkWorkspacePackages(rootDir)
     await mkdir(join(rootDir, 'composables'))
     await mkdir(join(rootDir, 'internal'))
     await writeFile(join(rootDir, 'internal/foo.ts'), 'export const useFoo = () => 1\n')
-    await writeFile(join(rootDir, 'composables/index.ts'), 'export * from \'../internal/foo\'\n')
-    const logs = captureConsole()
-    onTestFinished(logs.restore)
+    await writeComposable('index.ts', 'export * from \'../internal/foo\'\n')
+    logs = captureConsole()
 
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
-    onTestFinished(() => nuxt.close())
-    let ctx: Unimport | undefined
+    nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
+    nuxt.hook('imports:dirs', (dirs) => { dirs.push(join(rootDir, 'composables/**')) })
     nuxt.hook('imports:context', (c) => { ctx = c })
+    nuxt.hook('imports:extend', async () => {
+      extendCalls++
+      if (pauseHook) {
+        const notify = pauseHook
+        pauseHook = undefined
+        await new Promise<void>((resolve) => {
+          activeRelease = resolve
+          notify(resolve)
+        })
+        activeRelease = undefined
+      }
+    })
     await nuxt.ready()
-    const names = async () => (await ctx!.getImports()).map(i => i.as ?? i.name)
+
+    const config: { plugins: unknown[] } = { plugins: [{ name: 'vite:vue', api: { options: {} } }] }
+    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
+    const transformPlugin = config.plugins.flat().find((p: any) => p?.name === 'nuxt:imports-transform') as any
+    const hotUpdateHandler = transformPlugin?.hotUpdate?.handler as ((this: unknown, ctx: unknown) => Promise<void>) | undefined
+    expect(hotUpdateHandler).toBeTypeOf('function')
+    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
+    hotUpdate = file => runWithNuxtContext(nuxt, () => hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] }))
+  })
+
+  afterAll(async () => {
+    try {
+      logs?.expectNoLogs()
+    } finally {
+      logs?.restore()
+      await nuxt?.close()
+      if (rootDir) {
+        await rm(rootDir, { recursive: true, force: true })
+      }
+    }
+  })
+
+  beforeEach(() => {
+    extendCalls = 0
+    pauseHook = undefined
+  })
+
+  afterEach(() => {
+    activeRelease?.()
+    activeRelease = undefined
+  })
+
+  it('drops the exports of a deleted barrel file', async () => {
     expect(await names()).toContain('useFoo')
 
     await rm(join(rootDir, 'composables/index.ts'))
-    await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
+    await watch('unlink', 'composables/index.ts')
     expect(await names()).not.toContain('useFoo')
-    logs.expectNoLogs()
+  })
+
+  it('dedupes simultaneous builder:watch and hotUpdate rescans in either order', async () => {
+    const file = await writeComposable('useDedupe.ts', 'export const useDedupeWatchFirst = () => 1\n', new Date(Date.now() + 1000))
+    await Promise.all([watch('change', 'composables/useDedupe.ts'), hotUpdate(file)])
+    expect(extendCalls).toBe(1)
+    expect(await names()).toContain('useDedupeWatchFirst')
+
+    await writeComposable('useDedupe.ts', 'export const useDedupeHmrFirst = () => 2\n', new Date(Date.now() + 2000))
+    extendCalls = 0
+    await Promise.all([hotUpdate(file), watch('change', 'composables/useDedupe.ts')])
+    expect(extendCalls).toBe(1)
+    expect(await names()).toContain('useDedupeHmrFirst')
+  })
+
+  it('skips old-mtime changes for an already-scanned file but rescans an idle add', async () => {
+    const oldTime = new Date(Date.now() - 10_000)
+    const file = await writeComposable('useScanned.ts', 'export const useScanned = () => 1\n', oldTime)
+    await watch('add', 'composables/useScanned.ts')
+    expect(await names()).toContain('useScanned')
+
+    extendCalls = 0
+    await watch('change', 'composables/useScanned.ts')
+    await hotUpdate(file)
+    expect(extendCalls).toBe(0)
+
+    await rm(file)
+    await writeComposable('useScanned.ts', 'export const useRecreatedScanned = () => 2\n', oldTime)
+    await watch('add', 'composables/useScanned.ts')
+
+    expect(extendCalls).toBe(1)
+    const resolved = await names()
+    expect(resolved).toContain('useRecreatedScanned')
+    expect(resolved).not.toContain('useScanned')
+  })
+
+  it('queues a follow-up scan when another file changes during an in-flight scan', async () => {
+    const code = 'export default () => 1\n'
+    await writeComposable('useFirstPath.ts', code, new Date(Date.now() + 1000))
+
+    await duringScan(
+      () => watch('change', 'composables/useFirstPath.ts'),
+      async () => [hotUpdate(await writeComposable('useSecondPath.ts', code, new Date(Date.now() + 2000)))],
+    )
+
+    expect(extendCalls).toBe(2)
+    const resolved = await names()
+    expect(resolved).toContain('useFirstPath')
+    expect(resolved).toContain('useSecondPath')
+  })
+
+  it('queues a follow-up scan when an edit is undone with an older mtime during an in-flight scan', async () => {
+    const original = 'export const useOriginal = () => 1\n'
+    const file = await writeComposable('useUndo.ts', original)
+
+    await duringScan(
+      () => {
+        const scan = hotUpdate(file)
+        writeFileSync(file, 'export const useEdited = () => 2\n')
+        return scan
+      },
+      async () => {
+        await writeComposable('useUndo.ts', original, new Date(Date.now() - 10_000))
+        return [watch('change', 'composables/useUndo.ts')]
+      },
+    )
+
+    const resolved = await names()
+    expect(resolved).toContain('useOriginal')
+    expect(resolved).not.toContain('useEdited')
+  })
+
+  it('queues a follow-up scan when unlink and add recreate a file with unchanged mtime during an in-flight scan', async () => {
+    const olderTime = new Date(Date.now() - 10_000)
+    const file = await writeComposable('useRecreate.ts', 'export const useOld = () => 1\n', olderTime)
+
+    await duringScan(
+      () => watch('add', 'composables/useRecreate.ts'),
+      async () => {
+        await rm(file)
+        await writeComposable('useRecreate.ts', 'export const useNew = () => 2\n', olderTime)
+        return [watch('unlink', 'composables/useRecreate.ts'), watch('add', 'composables/useRecreate.ts')]
+      },
+    )
+
+    const resolved = await names()
+    expect(resolved).toContain('useNew')
+    expect(resolved).not.toContain('useOld')
+  })
+
+  it('repeats stale scans when another change arrives during a follow-up scan', async () => {
+    await writeComposable('useLoop.ts', 'export const usePassOne = () => 1\n', new Date(Date.now() + 5000))
+
+    await duringScan(
+      () => watch('change', 'composables/useLoop.ts'),
+      async () => {
+        await writeComposable('useLoop.ts', 'export const usePassTwo = () => 2\n', new Date(Date.now() + 6000))
+        return [watch('change', 'composables/useLoop.ts')]
+      },
+      async () => {
+        await writeComposable('useLoop.ts', 'export const usePassThree = () => 3\n', new Date(Date.now() + 7000))
+        return [watch('change', 'composables/useLoop.ts')]
+      },
+    )
+
+    const resolved = await names()
+    expect(extendCalls).toBe(3)
+    expect(resolved).toContain('usePassThree')
+    expect(resolved).not.toContain('usePassTwo')
+  })
+
+  it('dedupes a second notification that arrives during the follow-up scan', async () => {
+    const file = await writeComposable('useFollowUp.ts', 'export const useBefore = () => 1\n', new Date(Date.now() + 8000))
+
+    await duringScan(
+      () => watch('change', 'composables/useFollowUp.ts'),
+      async () => {
+        await writeComposable('useFollowUp.ts', 'export const useAfter = () => 2\n', new Date(Date.now() + 9000))
+        return [watch('change', 'composables/useFollowUp.ts')]
+      },
+      () => Promise.resolve([hotUpdate(file)]),
+    )
+
+    expect(extendCalls).toBe(2)
+    expect(await names()).toContain('useAfter')
+  })
+
+  it('rescans when a subdirectory inside composables is unlinked', async () => {
+    await mkdir(join(rootDir, 'composables/nested'))
+    await writeComposable('nested/useNested.ts', 'export const useNested = () => 1\n')
+    await watch('add', 'composables/nested/useNested.ts')
+    expect(await names()).toContain('useNested')
+
+    await rm(join(rootDir, 'composables/nested'), { recursive: true, force: true })
+    await watch('unlinkDir', 'composables/nested')
+    expect(await names()).not.toContain('useNested')
   })
 })
 

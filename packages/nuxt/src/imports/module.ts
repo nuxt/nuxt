@@ -18,7 +18,7 @@ import { createFsAccessCheck } from '../runtime/server/dev-error/index.ts'
 import type { ProblemScan } from '../core/scan-problems.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from './transform.ts'
 import { appCompatPresets, defaultPresets, removedImports } from './presets.ts'
-import type { ImportsOptions, NuxtOptions, ResolvedNuxtTemplate } from 'nuxt/schema'
+import type { ImportsOptions, NuxtOptions, ResolvedNuxtTemplate, WatchEvent } from 'nuxt/schema'
 
 import { pagesImportPresets, routeRulesPresets } from '../pages/module.ts'
 
@@ -305,40 +305,54 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
-    function isScanned (path: string) {
-      let modified: number | undefined
+    /** When `path` was last modified: `undefined` if it does not exist, or `NaN` if that is unknown. */
+    function getModifiedTime (path: string) {
       try {
-        modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs
+        return statSync(path, { throwIfNoEntry: false })?.mtimeMs
       } catch {
-        return false
+        return Number.NaN
       }
+    }
+
+    function isScanned (path: string, modified: number | undefined) {
       return modified === undefined ? !lastScannedFiles.has(path) : lastScannedFiles.has(path) && modified < lastScanStartedAt
     }
 
     /** Rescan the files we scan for imports, deduping concurrent requests to do so. */
     let pendingRegeneration: Promise<void> | undefined
+    let pendingTrigger: { path: string, modified: number | undefined } | undefined
     let staleScan = false
     const isComposablesPath = (path: string) => composablesDirs.some(dir => isWithinDir(path, dir))
-    function refreshImports (path: string) {
+    function refreshImports (path: string, event?: WatchEvent) {
       if (!options.scan || !isComposablesPath(path)) {
         return
       }
+      // a file can be recreated with an older modification time
+      const forceRescan = event !== undefined && event !== 'change'
+      const modified = getModifiedTime(path)
       if (pendingRegeneration) {
-        // a change may land after the in-flight scan has already read the directory,
-        // so schedule a single extra pass rather than resolving with stale imports
-        staleScan = true
+        // a change may land after the in-flight scan has already read the directory, so schedule an
+        // extra pass unless this is the file that last triggered one and it has not changed since
+        if (forceRescan || pendingTrigger?.path !== path || pendingTrigger.modified !== modified) {
+          staleScan = true
+          pendingTrigger = { path, modified }
+        }
         return pendingRegeneration
       }
-      if (isScanned(path)) {
+      if (!forceRescan && isScanned(path, modified)) {
         return Promise.resolve()
       }
+      pendingTrigger = { path, modified }
       pendingRegeneration = (async () => {
-        staleScan = false
-        await regenerateImports()
-        if (staleScan) {
-          await regenerateImports()
+        try {
+          do {
+            staleScan = false
+            await regenerateImports()
+          } while (staleScan)
+        } finally {
+          pendingRegeneration = undefined
         }
-      })().finally(() => { pendingRegeneration = undefined })
+      })()
       return pendingRegeneration
     }
 
@@ -351,8 +365,8 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     }, options)
 
     // Watch composables/ directory
-    nuxt.hook('builder:watch', async (_, relativePath) => {
-      await refreshImports(resolve(nuxt.options.srcDir, relativePath))
+    nuxt.hook('builder:watch', async (event, relativePath) => {
+      await refreshImports(resolve(nuxt.options.srcDir, relativePath), event)
     })
 
     // Watch for template generation
