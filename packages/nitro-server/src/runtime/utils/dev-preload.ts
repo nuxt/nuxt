@@ -20,6 +20,9 @@ async function preloadApp () {
 function forgetFailedModules () {
   const modules = (globalThis as { __nitro_vite_envs__?: ViteEnvs }).__nitro_vite_envs__?.ssr?.runner?.evaluatedModules
   for (const module of modules?.idToModuleMap.values() ?? []) {
-    module.promise?.catch(() => modules!.invalidateModule(module))
+    const { promise } = module
+    promise?.catch(() => {
+      if (module.promise === promise) { modules!.invalidateModule(module) }
+    })
   }
 }
