@@ -1818,10 +1818,11 @@ describe('composables', () => {
   })
 
   it.skipIf(!once)('`callOnce` navigation mode should keep a middleware key across an internal server redirect', async () => {
-    const html = await $fetch<string>('/navigate-once-redir')
+    const res = await fetch('/navigate-once-redir', { redirect: 'manual' })
 
-    expect(html).toContain('navigate-once-redir-dest.vue')
-    expect(html).toContain('once-redir: 1')
+    expect(res.status).toEqual(302)
+    expect(res.headers.get('location')).toEqual('/navigate-once-redir-dest')
+    expect(res.headers.get('x-once-redir')).toEqual('1')
   })
 
   it.skipIf(!once)('`callOnce` navigation mode should expire a skipped hydration key on the next client navigation', async () => {
