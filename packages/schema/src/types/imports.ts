@@ -146,7 +146,7 @@ export interface ImportsOptions {
 
   /**
    * Let Rolldown inject auto-imports in Vite production builds with Rolldown 1.3.4 or newer.
-   * Rolldown ignores per-file opt-outs such as `@imports-disable`. Use `transform.exclude` to skip files.
+   * Rolldown ignores per-file opt-outs such as `@imports-disable`. Use `transform.exclude` to skip files (unless matched by `transform.include`, which uses the JS transform).
    * @default false
    */
   nativeInject?: boolean
