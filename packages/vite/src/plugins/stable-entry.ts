@@ -10,7 +10,6 @@ import { toArray } from '../utils/index.ts'
 
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
-  let entryChunkFileName: string | undefined
   let appliesToClient = false
 
   // synchronous when the client build cannot produce an entry file name, so the value can be
@@ -62,32 +61,20 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
     generateBundle: {
       order: 'pre',
       handler (_options, bundle) {
-        entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
-        if (!entryChunkFileName) {
+        const entry = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
+        entryFileName = entry?.startsWith(prefix) ? entry.slice(prefix.length) : entry
+        if (!entry) {
           return
         }
-        // Vite fills the preload lists after hashing, by walking `chunk.imports` and adding
-        // every chunk and stylesheet it meets. A chunk that imports `#entry` has neither the
-        // entry's filename nor those of its imports and stylesheets in its hash, so the walk
-        // must not enter the entry, or the same [hash] filename could be emitted with
-        // different content across builds. The entry and its imports are loaded before any
-        // other chunk runs, so they never need preloading
+        // Detach the entry from chunks before Vite walks `chunk.imports` for preload lists.
+        // HTML entry chunks keep it so Vite emits their script and stylesheet tags.
         for (const chunk of Object.values(bundle)) {
-          // other entries are kept as they are: an html document's chunk only imports the
-          // entry, and Vite writes its script tags from those imports
-          if (chunk.type === 'chunk' && !chunk.isEntry && chunk.imports.includes(entryChunkFileName)) {
-            chunk.imports = chunk.imports.filter(fileName => fileName !== entryChunkFileName)
+          if (chunk.type === 'chunk' && chunk.fileName !== entry && !(chunk.isEntry && chunk.facadeModuleId?.endsWith('.html')) && chunk.imports.includes(entry)) {
+            chunk.imports = chunk.imports.filter(fileName => fileName !== entry)
           }
         }
       },
-    },
-    writeBundle () {
-      let entry = entryChunkFileName
-      const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
-      if (entry?.startsWith(prefix)) {
-        entry = entry.slice(prefix.length)
-      }
-      entryFileName = entry
     },
   }
 }
