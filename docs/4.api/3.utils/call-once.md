@@ -70,7 +70,7 @@ await callOnce(async () => {
 
 If `fn` throws, Nuxt does not store the key. The next `callOnce` call with that key can run `fn` again.
 
-If `fn` is not a function, Nuxt throws [`NUXT_E7008`](/docs/errors/e7008). If you omit `key` in source, the compiler injects one. If the runtime still receives a missing, empty, or non-string key, Nuxt throws [`NUXT_E7010`](/docs/errors/e7010).
+If you omit `fn` for a new key, Nuxt raises a `TypeError`. Any other non-function `fn` raises [`NUXT_E7008`](/docs/errors/e7008). If you omit `key` in source, the compiler injects one. If the runtime still receives a missing, empty, or non-string key, Nuxt throws [`NUXT_E7010`](/docs/errors/e7010).
 
 ## Type
 
@@ -91,7 +91,7 @@ type CallOnceOptions = {
 
 | Name | Description |
 | --- | --- |
-| `key` | Unique key that ensures the code runs once. If you do not provide a key, Nuxt generates one from the file path and the call index of `callOnce` in that file. |
+| `key` | Unique key that ensures the code runs once. If you do not provide a key, Nuxt generates one from the file path and a shared counter of injected keys in that file. The counter includes `useState` and other keyed functions. Adding an unkeyed keyed-function call earlier in the file can change the generated `callOnce` key. |
 | `fn` | Function to run once. It can be asynchronous. |
 | `options` | Sets the mode: `navigation` to re-execute on navigation, or `render` to run once for the lifetime of the app. Defaults to `render`. |
 

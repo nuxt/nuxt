@@ -24,15 +24,15 @@ export function abortNavigation (err?: string | Partial<NuxtError>)
 
 - **Type**: `string` | `Partial<NuxtError>`
 
-  Optional error. `abortNavigation` passes it to [`createError`](/docs/api/utils/create-error) and throws the result. A string becomes the error message. An object can set fields such as `status`, `statusText`, and `fatal`.
+  Optional error. An empty string is treated as omitted. Any other value is passed to [`createError`](/docs/api/utils/create-error) and thrown. A string becomes the error message. An object can set fields such as `status`, `statusText`, and `fatal`.
 
 ## Return Values
 
-Without `err`, `abortNavigation` returns `false`. Return that value from the middleware to cancel the navigation.
+Without `err`, `abortNavigation` returns `false`. An empty string has the same result. Return that value from the middleware to cancel the navigation.
 
-With `err`, `abortNavigation` throws and does not return.
+With any other `err`, `abortNavigation` throws and does not return.
 
-On the server, returning `false` from middleware makes Nuxt show the error page with status `404`. During hydration of a client-only render, the same `false` also shows that page. On a later client navigation, returning `false` cancels the navigation.
+On the server, returning `false` from middleware makes Nuxt show the error page with status `404`. During hydration of a client-only render, the pages router also shows that page for the same `false`. When pages are disabled, the lightweight router returns `false` during that hydration and does not call `showError`. On a later client navigation, returning `false` cancels the navigation.
 
 If the error object has `fatal: true`, Nuxt calls `showError` before throwing, which opens the error page.
 
@@ -40,7 +40,7 @@ If the error object has `fatal: true`, Nuxt calls `showError` before throwing, w
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
-  const user = useState('user')
+  const user = useState<{ isAuthorized: boolean }>('user')
 
   if (!user.value.isAuthorized) {
     return abortNavigation()
@@ -56,7 +56,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
-  const user = useState('user')
+  const user = useState<{ isAuthorized: boolean }>('user')
 
   if (!user.value.isAuthorized) {
     abortNavigation('Insufficient permissions.')
@@ -68,7 +68,7 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware(() => {
-  const user = useState('user')
+  const user = useState<{ isAuthorized: boolean }>('user')
 
   if (!user.value.isAuthorized) {
     abortNavigation({

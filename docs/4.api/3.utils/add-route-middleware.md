@@ -114,4 +114,4 @@ You can define global route middleware in two ways:
   })
   ```
 
-Global middleware added with `addRouteMiddleware` runs after global middleware from the `app/middleware/` directory.
+Global middleware added with `addRouteMiddleware` normally runs after global middleware from the `app/middleware/` directory. If you register the same function that a global middleware file exports, Nuxt keeps one entry and runs it at that file middleware's position.

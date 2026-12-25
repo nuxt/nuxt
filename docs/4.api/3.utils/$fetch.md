@@ -153,7 +153,7 @@ export async function download (id: string) {
 
 `$fetch` prepends `baseURL` to a string request, unless the request already starts with it.
 
-When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl). `$fetch('/api/hello')` then reaches your server route when the app is served from a sub-path. `$fetch` leaves absolute URLs as they are. `$fetch` leaves a path unchanged only when it equals `app.baseURL` or continues with `/`, `?` or `#` after that prefix. `/application` with base `/app` still gets the prefix. Passing `baseURL` turns this off for that call. `$fetch` adds the `app.baseURL` prefix when it sends the request, so `options.baseURL` stays `undefined` in interceptors.
+When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl). `$fetch('/api/hello')` then reaches your server route when the app is served from a sub-path. `$fetch` leaves absolute URLs as they are. `$fetch` compares the path with `app.baseURL` after removing trailing slashes. A path stays unchanged only when it equals that normalized base or continues with `/`, `?` or `#`. With base `/prefix/`, `/prefix#hash` stays unchanged because the normalized base is `/prefix`. `/application` with base `/app` still gets the prefix. Passing `baseURL` turns this off for that call. `$fetch` adds the `app.baseURL` prefix when it sends the request, so `options.baseURL` stays `undefined` in interceptors.
 
 ## Retries
 
@@ -283,7 +283,7 @@ Read more about creating a custom fetcher for an external API.
 
 `$fetch` is typed from the routes your server serves. A response is typed by the handler that answers it. A body, query or headers the handler validates are enforced on the call. A path built at runtime, an absolute URL or a `Request` object resolves to `unknown`. Naming the response type (`$fetch<Todo[]>(url)`) overrides whatever Nuxt resolved.
 
-By default, [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes) is `false`. `$fetch` then accepts a path or method no route answers and resolves to `unknown`. Set the flag to `true` to make that a type error.
+By default, [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes) is `false`. `$fetch` then accepts a path or method no route answers and resolves to `unknown`. Set the flag to `true` to make that a type error. With the flag on, Nuxt checks the path and method when it can infer them. An explicit response type such as `$fetch<TestResponse>(...)` turns that inference off, so the call is accepted even for an unregistered route.
 
 ::read-more{to="/docs/getting-started/data-fetching#typed-routes"}
 Read more about typed routes, including how to declare a route Nuxt cannot see and how to reject a
