@@ -96,3 +96,5 @@ export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-
 
 export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, keepRuntimeConfigNulls, resolveBuildId, resolveBuildTimestamp, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'
+export { NATIVE_RUNTIME_PLUGIN, RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, getNativeRuntimeApi, parseImports, transformWithPlugins } from './native-runtime.ts'
+export type { NativeEnvironment, NativeManifest, NativeModule, NativeRuntimeApi, RuntimeImport } from './native-runtime.ts'
