@@ -1,63 +1,275 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { EventEmitter } from 'node:events'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
-import { pathToFileURL } from 'node:url'
+import process from 'node:process'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { promisify } from 'node:util'
+import { RUNTIME_FILE_RE, getNativeRuntimeApi } from '@nuxt/kit/internal'
+import type { NativeManifest } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
-import { dirname, join, normalize } from 'pathe'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import type { DevEnvironment, ViteDevServer } from 'vite'
-import { SSRExternalResolvePlugin, toNativeRuntime } from '../src/plugins/ssr-external-resolve.ts'
+import { join, normalize } from 'pathe'
+import { parseSync } from 'rolldown/utils'
+import { glob } from 'tinyglobby'
+import type { DevEnvironment, Plugin, ViteDevServer } from 'vite'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
-let root: string
-const dist = (file: string) => join(root, 'node_modules/nuxt/dist', file)
+import { NativeRuntimePlugin } from '../src/plugins/native-runtime.ts'
+import { getRuntimeImports } from '../src/utils/runtime-modules.ts'
+import { writeFiles } from './utils.ts'
 
-const FILES: Record<string, string> = {
-  'leaf.mjs': 'import { join } from "node:path"\nexport const leaf = join("a", "b")',
-  'parent.mjs': 'export { leaf } from "./leaf.mjs"',
-  'cycle-a.mjs': 'import "./cycle-b.mjs"\nexport const a = 1',
-  'cycle-b.mjs': 'import "./cycle-a.mjs"\nexport const b = 1',
-  'meta.mjs': 'export const dev = import.meta.dev',
-  'imports-meta.mjs': 'export { dev } from "./meta.mjs"',
-  'vue.mjs': 'import { ref } from "vue"\nexport const r = ref()',
-  'virtual.mjs': 'import x from "#build/x"\nexport default x',
-  'computed.mjs': 'export const load = path => import(path)',
-}
+const root = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-native-runtime-'))))
+afterAll(() => rm(root, { recursive: true, force: true }))
 
-beforeAll(() => {
-  root = normalize(realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-native-runtime-'))))
-  for (const [file, code] of Object.entries({ ...FILES, '../../other/dist/leaf.mjs': FILES['leaf.mjs']! })) {
-    mkdirSync(dirname(dist(file)), { recursive: true })
-    writeFileSync(dist(file), code)
-  }
+// not replaced in this file by the test config
+const META = ['import', 'meta'].join('.')
+
+const nuxtSrc = fileURLToPath(new URL('../../nuxt/src', import.meta.url))
+
+describe('RUNTIME_FILE_RE', () => {
+  it.each(['nuxt.mjs', 'nuxt.js', 'nuxt.ts', 'payload.server.mjs'])('matches %s', name => expect(name).toMatch(RUNTIME_FILE_RE))
+  it.each(['nuxt.d.ts', 'nuxt-root.d.vue.ts', 'nuxt-root.vue', 'payload.client.mjs'])('does not match %s', name => expect(name).not.toMatch(RUNTIME_FILE_RE))
 })
 
-afterAll(() => rmSync(root, { recursive: true, force: true }))
-
-describe('toNativeRuntime', () => {
-  it.each(['leaf.mjs', 'parent.mjs', 'cycle-a.mjs', 'cycle-b.mjs'])('loads %s with Node', (file) => {
-    const result = { externalize: pathToFileURL(dist(file)).href, type: 'module' }
-    expect(toNativeRuntime(dist(file))).toEqual(result)
-    expect(toNativeRuntime(join('/@fs/', dist(file)))).toEqual(result)
+describe('getRuntimeImports', () => {
+  it('finds an import that follows an export without a source', () => {
+    expect(getRuntimeImports('export { a }\nimport b, { c as d } from "./e"')).toEqual([{ id: './e', names: ['c', 'default'] }])
   })
 
-  it.each(['meta.mjs', 'imports-meta.mjs', 'vue.mjs', 'virtual.mjs', 'computed.mjs', 'missing.mjs', 'leaf.mjs?raw', '../../other/dist/leaf.mjs'])('leaves %s to Vite', (file) => {
-    expect(toNativeRuntime(dist(file))).toBeUndefined()
+  it('finds the same imports as a parser in each runtime file of Nuxt', async () => {
+    const files = await glob(['app/**/*.ts', '*/runtime/**/*.ts', 'runtime/server/**/*.ts', 'server/**/*.ts'], { cwd: nuxtSrc, absolute: true, ignore: ['**/*.d.ts'] })
+    expect(files.length).toBeGreaterThan(100)
+    vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+
+    const format = (imports: Array<{ id: string, names: string[] }>) => imports.map(({ id, names }) => `${id} ${[...names].sort().join()}`).sort()
+    for (const file of files) {
+      const code = stripTypeScriptTypes(await readFile(file, 'utf8'))
+      const { module } = parseSync('file.ts', code)
+      const toName = (name: { kind: string, name: string | null }) => name.kind === 'Default' ? ['default'] : name.name ? [name.name] : []
+      const expected = module.staticImports.map(({ moduleRequest, entries }) => ({ id: moduleRequest.value, names: entries.flatMap(({ importName }) => toName(importName)) }))
+      for (const { entries } of module.staticExports) {
+        const source = entries.find(entry => entry.moduleRequest)?.moduleRequest
+        // a local import that is exported again also has a source
+        if (source && !module.staticImports.some(({ moduleRequest }) => moduleRequest.start === source.start)) { expected.push({ id: source.value, names: entries.flatMap(({ importName }) => toName(importName)) }) }
+      }
+      const actual = getRuntimeImports(code)
+      expect(format(actual.filter(({ isDynamic }) => !isDynamic)), file).toEqual(format(expected))
+
+      const dynamic = module.dynamicImports.map(({ moduleRequest }) => code.slice(moduleRequest.start, moduleRequest.end)).filter(id => /^["']/.test(id)).map(id => id.slice(1, -1))
+      expect(actual.filter(({ isDynamic }) => isDynamic).map(({ id }) => id), file).toEqual(expect.arrayContaining(dynamic))
+    }
   })
 })
 
-describe('SSRExternalResolvePlugin', () => {
-  const load = (runner: string | undefined, noExternal: true | string[] = []) => {
-    const fetchModule = vi.fn(() => Promise.resolve({ code: 'inlined' }))
-    const environment = { fetchModule, config: { consumer: 'server', resolve: { noExternal, external: [] } } } as unknown as DevEnvironment
-    const nuxt = { options: { dev: true }, serverBuild: { buildsSeparately: false }, _nitro: { options: { devServer: { runner } } } } as unknown as Nuxt
-    const { configureServer } = SSRExternalResolvePlugin(nuxt) as { configureServer: { handler: (server: ViteDevServer) => void } }
-    configureServer.handler({ environments: { ssr: environment } } as unknown as ViteDevServer)
-    return environment.fetchModule(dist('leaf.mjs'), '/importer.mjs')
+describe('native loader', () => {
+  const loader = new URL('../src/runtime/native-loader.ts', import.meta.url).href
+
+  /** Evaluate `script` in a process with a runtime made of `files`, and return what it assigns to `result`. */
+  async function run (name: string, files: Record<string, string>, modules: NativeManifest['modules'], script: string) {
+    await writeFiles(join(root, name), files)
+    const url = (file: string) => pathToFileURL(join(root, name, file)).href
+    const manifest: NativeManifest = {
+      id: 'a',
+      base: url('runtime/index'),
+      directories: [url('runtime/')],
+      packages: {},
+      modules: { '#app/entry': url('runtime/entry.mjs'), ...modules },
+      sources: {},
+      meta: { dev: 'true', server: 'true' },
+      constants: { __VERSION__: '"1.0.0"' },
+    }
+    const code = [
+      `const loader = await import(${JSON.stringify(loader)})`,
+      `const manifest = ${JSON.stringify(manifest)}`,
+      `const load = (file, id = 'a') => import(${JSON.stringify(url('runtime/'))} + file + '?nuxt-runtime=' + id)`,
+      'let result',
+      script,
+      'console.log(JSON.stringify(result))',
+    ].join('\n')
+    const { stdout } = await promisify(execFile)(process.execPath, ['--input-type=module', '--eval', code])
+    return JSON.parse(stdout)
   }
 
-  it('loads runtime files with Node only when the server runs in Node', async () => {
-    await expect(load(undefined)).resolves.toHaveProperty('externalize')
-    await expect(load('node-worker')).resolves.toHaveProperty('externalize')
-    await expect(load('miniflare')).resolves.toEqual({ code: 'inlined' })
-    await expect(load(undefined, true)).resolves.toEqual({ code: 'inlined' })
+  const live = (name = 'default') => ({ names: [name], request: `/@id/${name}`, isLazy: false })
+
+  it('defines the constants that runtime files use', async () => {
+    const files = { 'runtime/entry.mjs': 'export { flags } from "./flags"', 'runtime/flags.ts': `export const flags: unknown[] = [${META}.dev, ${META}.client, __VERSION__]` }
+    expect(await run('constants', files, {}, `
+      loader.install(manifest)
+      result = (await load('entry.mjs')).flags
+    `)).toEqual([true, null, '1.0.0'])
+  })
+
+  it('sets the latest version of a module loaded with Vite before each app is created', async () => {
+    const files = { 'runtime/entry.mjs': 'import plugins from "#build/plugins"\nexport default () => plugins' }
+    const modules = {
+      '#build/plugins': live(),
+      'nuxt/internal/entry': { names: ['default'], request: '', isLazy: false, code: 'export { default } from "#app/entry"' },
+    }
+    expect(await run('live', { ...files, 'runtime/renderer.mjs': 'export { default } from "nuxt/internal/entry"' }, modules, `
+      let version = 1
+      loader.install(manifest)
+      loader.setLoader('a', async id => ({ default: id + version }))
+      const { default: createApp } = await load('renderer.mjs')
+      result = [await createApp()]
+      version = 2
+      result.push(await createApp())
+    `)).toEqual(['/@id/default1', '/@id/default2'])
+  })
+
+  it('updates a module, and the modules that export it again', async () => {
+    const config = { names: ['value'], request: '', isLazy: false, code: 'export const value = 1' }
+    const files = { 'runtime/entry.mjs': 'import { value } from "#build/reexport"\nexport const read = () => value' }
+    const modules = { '#build/config': config, '#build/reexport': { ...config, code: 'export { value } from "#build/config"' } }
+    expect(await run('update', files, modules, `
+      loader.install(manifest)
+      const { read } = await load('entry.mjs')
+      result = [read()]
+      loader.update('a', { '#build/config': ${JSON.stringify({ ...config, code: 'export const value = 2' })} })
+      await loader.loadApp('a')
+      result.push(read())
+    `)).toEqual([1, 2])
+  })
+
+  it('supports a module in an import cycle with a runtime file', async () => {
+    const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
+    const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }
+    expect(await run('cycle', files, modules, `
+      loader.install(manifest)
+      await loader.loadApp('a')
+      result = (await load('entry.mjs')).read()
+    `)).toBe('route')
+  })
+
+  it('waits for a module that is only imported dynamically', async () => {
+    const files = { 'runtime/entry.mjs': 'export const read = () => import("#app-manifest").then(module => module.id)' }
+    expect(await run('lazy', files, { '#app-manifest': { ...live('id'), isLazy: true } }, `
+      loader.install(manifest)
+      loader.setLoader('a', async () => ({ id: 'dev' }))
+      result = await (await load('entry.mjs')).read()
+    `)).toBe('dev')
+  })
+
+  it('evaluates runtime files once for each dev server', async () => {
+    const files = { 'runtime/entry.mjs': 'export const state = {}\nexport const version = __VERSION__' }
+    expect(await run('isolation', files, {}, `
+      loader.install(manifest)
+      loader.install({ ...manifest, id: 'b', constants: { __VERSION__: '"2.0.0"' } })
+      const [a, again, b] = [await load('entry.mjs'), await load('entry.mjs'), await load('entry.mjs', 'b')]
+      result = [a.state === again.state, a.state === b.state, a.version, b.version]
+    `)).toEqual([true, false, '1.0.0', '2.0.0'])
+  })
+})
+
+describe('NativeRuntimePlugin', () => {
+  const file = join(nuxtSrc, 'app/nuxt.ts')
+
+  interface EnvironmentOptions { modules?: Record<string, string>, noExternal?: true, runner?: boolean, plugins?: Plugin[], inlined?: string }
+
+  function createEnvironment (options: EnvironmentOptions = {}) {
+    return {
+      fetchModule: vi.fn((id: string) => Promise.resolve(id === options.inlined || id.startsWith('/') ? { code: 'transformed' } : { externalize: `file:///${id}.mjs` })),
+      config: { root, consumer: 'server', define: {}, resolve: { noExternal: options.noExternal ?? [] } },
+      plugins: options.plugins ?? [],
+      pluginContainer: {
+        resolveId: (id: string) => Promise.resolve(options.modules?.[id] === undefined ? null : { id: `\0${id}` }),
+        load: (id: string) => Promise.resolve(options.modules?.[id.slice(1)] ?? null),
+      },
+      ...options.runner === false ? {} : { runner: {} },
+    } as unknown as DevEnvironment
+  }
+
+  function configure (environments: Record<string, DevEnvironment>, enabled = true) {
+    const callHook = vi.fn()
+    const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
+    const nuxt = {
+      options: { dev: true, ssr: true, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
+      serverBuild: { buildsSeparately: false },
+      hook: vi.fn(),
+      callHook,
+    } as unknown as Nuxt
+    const plugin = NativeRuntimePlugin(nuxt)
+    ;(plugin as { configureServer: (server: ViteDevServer) => void } | undefined)?.configureServer({ environments, watcher } as unknown as ViteDevServer)
+    return { api: plugin && getNativeRuntimeApi([plugin]), callHook, watcher }
+  }
+
+  function fetchRuntimeFile (options: EnvironmentOptions & { id?: string, importer?: string, enabled?: boolean } = {}) {
+    const environment = createEnvironment(options)
+    configure({ ssr: environment }, options.enabled)
+    return Promise.resolve(environment.fetchModule(options.id ?? `/@fs${file}`, 'importer' in options ? options.importer : '/importer.mjs'))
+  }
+
+  it('loads runtime files with Node', async () => {
+    await expect(fetchRuntimeFile()).resolves.toEqual({ externalize: expect.stringMatching(/\/src\/app\/nuxt\.ts\?nuxt-runtime=[\w-]+$/), type: 'module' })
+  })
+
+  it.each([`/@fs${file}?raw`, `/@fs${nuxtSrc}/app/components/nuxt-root.vue`, `/@fs${nuxtSrc}/app/plugins/navigation-repaint.client.ts`, `/@fs${nuxtSrc}/core/nuxt.ts`])('leaves %s to Vite', async (id) => {
+    await expect(fetchRuntimeFile({ id })).resolves.toEqual({ code: 'transformed' })
+  })
+
+  it('leaves a server file to Vite if it uses a module that can reach the project, along with the files that import it', async () => {
+    const fetchFile = (path: string, plugins: string) => fetchRuntimeFile({ id: `/@fs${nuxtSrc}/runtime/server/renderer/${path}`, modules: { 'nuxt/internal/renderer-plugins': plugins } })
+    const project = 'import plugin from "/project/plugin.ts"\nexport default [plugin]'
+    for (const path of ['plugins.ts', 'instance.ts', 'index.ts']) {
+      await expect(fetchFile(path, project), path).resolves.toEqual({ code: 'transformed' })
+      await expect(fetchFile(path, 'export default []'), path).resolves.toHaveProperty('externalize')
+    }
+    await expect(fetchFile('payload.ts', project)).resolves.toHaveProperty('externalize')
+  })
+
+  it('does not transform a runtime file before it is requested', async () => {
+    const warmupRequest = vi.fn()
+    const environment = Object.assign(createEnvironment(), { warmupRequest })
+    configure({ ssr: environment })
+    await environment.warmupRequest(`/@fs${file}`)
+    await environment.warmupRequest('/app.vue')
+    expect(warmupRequest.mock.calls).toEqual([['/app.vue']])
+  })
+
+  it('installs the loader before an entry is evaluated', async () => {
+    const result = await fetchRuntimeFile({ id: '/entry.mjs', importer: undefined }) as { code: string }
+    expect(result.code).toMatch(/^[^\n]*\.install\([^\n]*\.setLoader\([^\n]*;transformed$/)
+  })
+
+  it('provides an api for the server builder', async () => {
+    const environment = createEnvironment()
+    const api = configure({ ssr: environment }).api!
+    await expect(api.isEnabled(environment)).resolves.toBe(true)
+    await expect(api.isEnabled(createEnvironment())).resolves.toBe(false)
+    expect(api.resolveURL(environment, file)).toMatch(/\/src\/app\/nuxt\.ts\?nuxt-runtime=[\w-]+$/)
+    expect(api.resolveURL(environment, '/project/app.ts')).toBeUndefined()
+  })
+
+  it('restarts the dev server when a runtime file changes', async () => {
+    const environment = createEnvironment()
+    const { api, callHook, watcher } = configure({ ssr: environment })
+    api!.watch(['/packages/server/runtime', '/node_modules/server/runtime'])
+    expect(watcher.add.mock.calls).toEqual([[expect.arrayContaining([join(nuxtSrc, 'app')])], [['/packages/server/runtime']]])
+
+    for (const path of ['/project/app.ts', '/node_modules/server/runtime/index.mjs', join(nuxtSrc, 'app/components/nuxt-root.vue')]) { watcher.emit('change', path) }
+    await api!.isEnabled(environment)
+    expect(callHook).not.toHaveBeenCalled()
+
+    for (const path of [file, '/packages/server/runtime/index.ts']) {
+      callHook.mockClear()
+      watcher.emit('change', path)
+      await vi.waitFor(() => expect(callHook.mock.calls).toEqual([['restart']]))
+    }
+  })
+
+  it('does not install the loader again for a package that another environment imports', async () => {
+    await expect(fetchRuntimeFile({ id: 'nitro/app', importer: undefined, inlined: 'nitro/app' })).resolves.toEqual({ code: 'transformed' })
+  })
+
+  it.each<[string, Parameters<typeof fetchRuntimeFile>[0]]>([
+    ['it is disabled', { enabled: false }],
+    ['the server does not run in Node', { runner: false }],
+    ['every dependency is inlined', { noExternal: true }],
+    ['a dependency of the runtime is inlined', { inlined: 'vue' }],
+    ['a plugin looks for a runtime file', { plugins: [{ name: 'patch', transform: (code, id) => id.endsWith('/nuxt/dist/app/nuxt.js') ? code : undefined }] }],
+    ['a plugin filters runtime files', { plugins: [{ name: 'patch', transform: { filter: { id: /nuxt\/dist\/app/ }, handler: code => code } }] }],
+  ])('leaves runtime files to Vite when %s', async (_, options) => {
+    await expect(fetchRuntimeFile(options)).resolves.toEqual({ code: 'transformed' })
   })
 })

@@ -476,6 +476,7 @@ exports[`options resolution > resolves defaults 1`] = `
       "layoutChunk": true,
       "lazyHydration": true,
       "localLayerAliases": true,
+      "nativeDevRuntime": true,
       "navigateToEarlyReturn": true,
       "navigationRepaint": true,
       "nitroAutoImports": false,

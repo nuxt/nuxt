@@ -1,0 +1,235 @@
+import { readFileSync, statSync } from 'node:fs'
+import { registerHooks, stripTypeScriptTypes } from 'node:module'
+import type { LoadHookSync, ResolveHookSync } from 'node:module'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import type { NativeManifest, NativeModule } from '@nuxt/kit/internal'
+
+type Namespace = Record<string, unknown>
+type LoadWithVite = (id: string) => Promise<Namespace>
+
+interface Runtime {
+  manifest: NativeManifest
+  load?: LoadWithVite
+  /** Sets the exports of each binding that has been imported, by the id of its module. */
+  bindings: Map<string, (namespace: Namespace) => void>
+  /** The namespace of each module loaded with Node that has a binding. */
+  namespaces: Map<string, Namespace>
+  /** Bindings whose module was not evaluated yet when they were created, because of an import cycle. */
+  uninitialized: Array<() => void>
+  updates: number
+  pendingUpdate: Promise<unknown>
+}
+
+const MODULE_PREFIX = 'nuxt-runtime:'
+const CODE_PREFIX = 'nuxt-runtime-code:'
+/** The module that provides the function which creates the app. */
+const ENTRY_ID = 'nuxt/internal/entry'
+const APP_ENTRY_ID = '#app/entry'
+
+const QUERY_RE = /\?.*$/
+const RUNTIME_ID_RE = /[?&]nuxt-runtime=([\w-]+)/
+const EXTENSION_RE = /\.(?:m?js|ts|json)$/
+const ABSOLUTE_RE = /^(?:\/|[a-z]:[\\/])/i
+const EXTENSIONS = ['.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts']
+
+const runtimes = new Map<string, Runtime>()
+let hooks: ReturnType<typeof registerHooks> | undefined
+
+/** Load the runtime files listed in `manifest` with Node. */
+export function install (manifest: NativeManifest): void {
+  if (runtimes.has(manifest.id)) { return }
+  hooks ??= registerHooks({ resolve, load: loadSource })
+  runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, pendingUpdate: Promise.resolve() })
+}
+
+export function uninstall (id: string): void {
+  runtimes.delete(id)
+  if (!runtimes.size) {
+    hooks?.deregister()
+    hooks = undefined
+  }
+}
+
+/** Set how to load a module with Vite. */
+export function setLoader (id: string, load: LoadWithVite): void {
+  runtimes.get(id)!.load = load
+}
+
+/**
+ * Load the app, and bind the modules it imports that are loaded with Vite. A module that has not
+ * changed since the last call is not evaluated again.
+ */
+export async function loadApp (id: string): Promise<void> {
+  const runtime = runtimes.get(id)!
+  const { modules } = runtime.manifest
+  const entry = modules[APP_ENTRY_ID]
+  await import(withRuntime(typeof entry === 'string' ? entry : MODULE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
+  await runtime.pendingUpdate
+  for (const set of runtime.uninitialized.splice(0)) { set() }
+
+  const bound = new Set<string>()
+  for (;;) {
+    // evaluating a module can import runtime files with further bindings
+    const next = [...runtime.bindings].filter(([id]) => !bound.has(id) && (modules[id] as NativeModule).code === undefined)
+    if (!next.length) { return }
+    await Promise.all(next.map(async ([id, set]) => {
+      bound.add(id)
+      set(await runtime.load!((modules[id] as NativeModule).request))
+    }))
+  }
+}
+
+/** Replace modules that have changed. */
+export function update (id: string, modules: Record<string, NativeModule>): void {
+  const runtime = runtimes.get(id)
+  if (!runtime) { return }
+  Object.assign(runtime.manifest.modules, modules)
+  const suffix = `&update=${++runtime.updates}`
+  const { bindings, namespaces } = runtime
+  runtime.pendingUpdate = runtime.pendingUpdate.then(async () => {
+    await Promise.all(Object.entries(modules).map(async ([module, { code }]) => {
+      if (code === undefined) {
+        namespaces.delete(module)
+      } else if (bindings.has(module)) {
+        namespaces.set(module, await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix))
+      }
+    }))
+    // a module can export a binding of another, so each pass reaches one more level
+    for (let pass = 0; pass < namespaces.size; pass++) {
+      for (const [module, namespace] of namespaces) { bindings.get(module)!(namespace) }
+    }
+  }).catch(error => console.error(error))
+}
+
+/** Create a binding. Called by the modules generated in `genBinding`. */
+export function register (id: string, module: string, set: (namespace: Namespace) => void, initial?: () => Namespace): void {
+  const runtime = runtimes.get(id)!
+  const bind = module === ENTRY_ID ? (namespace: Namespace) => set(bindApp(id, namespace)) : set
+  runtime.bindings.set(module, bind)
+  if (!initial) { return }
+  const initialize = () => {
+    bind(initial())
+    runtime.namespaces.set(module, initial())
+  }
+  try {
+    initialize()
+  } catch {
+    runtime.uninitialized.push(initialize)
+  }
+}
+
+/** Set the exports of a binding that is imported dynamically, which is after the others are set. */
+export async function bindLazy (id: string, module: string): Promise<void> {
+  const runtime = runtimes.get(id)!
+  runtime.bindings.get(module)!(await runtime.load!((runtime.manifest.modules[module] as NativeModule).request))
+}
+
+/** Create each app with the latest version of the modules it uses. */
+function bindApp (id: string, module: Namespace): Namespace {
+  const createApp = module.default
+  return typeof createApp === 'function' ? { ...module, default: (...args: unknown[]) => loadApp(id).then(() => createApp(...args)) } : module
+}
+
+function withRuntime (url: string, id: string): string {
+  return `${url}?nuxt-runtime=${id}`
+}
+
+function getRuntime (url: string | undefined): Runtime | undefined {
+  const id = url?.match(RUNTIME_ID_RE)?.[1]
+  return id ? runtimes.get(id) : undefined
+}
+
+function getVirtualId (url: string): string {
+  return decodeURIComponent(url.slice(url.indexOf(':') + 1).replace(QUERY_RE, ''))
+}
+
+function toFile (url: string): string {
+  if (EXTENSION_RE.test(url)) { return url }
+  const extension = EXTENSIONS.find(extension => statSync(fileURLToPath(url + extension), { throwIfNoEntry: false })?.isFile())
+  return url + (extension ?? '')
+}
+
+const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
+  if (RUNTIME_ID_RE.test(specifier)) {
+    return { url: specifier, format: 'module', shortCircuit: true }
+  }
+  const parent = context.parentURL
+  const runtime = getRuntime(parent)
+  if (!parent || !runtime) {
+    return nextResolve(specifier, context)
+  }
+
+  const { id, base, directories, packages, modules } = runtime.manifest
+  const parentURL = parent.startsWith('file:') ? parent.replace(QUERY_RE, '') : base
+  // Node resolves links, and the `nuxt` package can import its own files by name
+  const resolveWithNode = (specifier: string) => {
+    const resolved = nextResolve(specifier, { ...context, parentURL })
+    return directories.some(directory => resolved.url.startsWith(directory))
+      ? { url: withRuntime(resolved.url, id), format: 'module' as const, shortCircuit: true }
+      : resolved
+  }
+  const resolveFile = (url: string) => resolveWithNode(toFile(url.replace(QUERY_RE, '')))
+
+  if (specifier.startsWith('file:')) { return resolveFile(specifier) }
+  if (specifier[0] === '.') { return resolveFile(new URL(specifier, parentURL).href) }
+  if (ABSOLUTE_RE.test(specifier)) { return resolveFile(pathToFileURL(specifier).href) }
+
+  const module = modules[specifier]
+  if (typeof module === 'string') { return resolveFile(module) }
+  if (module) {
+    return { url: withRuntime(MODULE_PREFIX + encodeURIComponent(specifier), id), format: 'module', shortCircuit: true }
+  }
+  return resolveWithNode(packages[specifier] ?? specifier)
+}
+
+const loadSource: LoadHookSync = (url, context, nextLoad) => {
+  const runtime = getRuntime(url)
+  if (!runtime) { return nextLoad(url, context) }
+
+  const { manifest } = runtime
+  let source: string
+  if (url.startsWith(MODULE_PREFIX)) {
+    source = genBinding(getVirtualId(url), manifest)
+  } else if (url.startsWith(CODE_PREFIX)) {
+    const { code } = manifest.modules[getVirtualId(url)] as NativeModule
+    source = genConstants(code!, manifest) + code
+  } else {
+    const file = url.replace(QUERY_RE, '')
+    const path = fileURLToPath(file)
+    const code = manifest.sources[file] ?? (path.endsWith('.ts') ? stripTypeScriptTypes(readFileSync(path, 'utf8')) : readFileSync(path, 'utf8'))
+    source = genConstants(code, manifest) + code
+  }
+  return { format: 'module', source, shortCircuit: true }
+}
+
+/** Statements that define the constants `code` uses, on one line so that they only move the code on the first. */
+function genConstants (code: string, { meta, constants }: NativeManifest): string {
+  let statements = ''
+  if (code.includes('import.meta.')) {
+    for (const name in meta) { statements += `import.meta.${name}=${meta[name]};` }
+  }
+  for (const name in constants) {
+    if (code.includes(name)) { statements += `const ${name}=${constants[name]};` }
+  }
+  return statements
+}
+
+/** A module whose exports are set each time the module it stands for is evaluated. */
+function genBinding (module: string, { id, modules }: NativeManifest): string {
+  const { names, code, isLazy } = modules[module] as NativeModule
+  const args = [JSON.stringify(id), JSON.stringify(module), `module => { ${names.map((name, index) => `_${index} = module[${JSON.stringify(name)}]`).join('; ')} }`]
+  const lines = [
+    `import { bindLazy, register } from ${JSON.stringify(import.meta.url)}`,
+    ...names.map((_, index) => `let _${index}`),
+    `export { ${names.map((name, index) => `_${index} as ${name}`).join(', ')} }`,
+  ]
+  if (code !== undefined) {
+    lines.push(`import * as initial from ${JSON.stringify(withRuntime(CODE_PREFIX + encodeURIComponent(module), id))}`)
+    args.push('() => initial')
+  }
+  lines.push(`register(${args.join(', ')})`)
+  if (code === undefined && isLazy) {
+    lines.push(`await bindLazy(${JSON.stringify(id)}, ${JSON.stringify(module)})`)
+  }
+  return lines.join('\n')
+}

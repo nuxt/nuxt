@@ -15,7 +15,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, isWithinDir, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, getNativeRuntimeApi, isInsideNodeModules, isWithinDir, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -823,7 +823,9 @@ export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     }
     nuxt.hook('app:templatesGenerated', reloadChanged)
     // the renderer config depends on route rules, which can change without any app template
-    nitro.hooks.hook('build:reload', reloadChanged)
+    nitro.hooks.hook('build:reload', async () => {
+      await Promise.all([reloadChanged(), server && getNativeRuntimeApi(server.config.plugins)?.refresh()])
+    })
   }
 
   const resolveIdHook: {

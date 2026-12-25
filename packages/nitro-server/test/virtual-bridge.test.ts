@@ -19,7 +19,7 @@ function setup (dev: boolean) {
     moduleGraph: { getModuleById: (id: string) => ({ id }) },
     reloadModule: vi.fn(),
   }
-  ;(plugin.configureServer as (server: ViteDevServer) => void)({ environments: { ssr: environment } } as unknown as ViteDevServer)
+  ;(plugin.configureServer as (server: ViteDevServer) => void)({ config: { plugins: [] }, environments: { ssr: environment } } as unknown as ViteDevServer)
   const id = (plugin.resolveId as { handler: (id: string) => string }).handler('#config')
   const load = () => (plugin.load as { handler: (this: unknown, id: string) => Promise<unknown> }).handler.call({ environment }, id)
 
