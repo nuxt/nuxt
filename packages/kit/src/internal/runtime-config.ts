@@ -879,11 +879,33 @@ function singlePrefixOptions (options: ReturnType<typeof runtimeConfigEnvOptions
     for (const name in process.env) {
       const value = process.env[name]
       if (name.startsWith(prefix) && value !== undefined) {
-        env[options.altPrefix + name.slice(prefix.length)] = options.envExpansion ? expandEnv(value) : value
+        env[options.altPrefix + name.slice(prefix.length)] = options.envExpansion ? expandOverride(value) : value
       }
     }
   }
   return { ...options, env, prefix: options.altPrefix, envExpansion: false }
+}
+
+/** Expand an environment variable, keeping JSON valid when an expanded value contains quotes. */
+function expandOverride (raw: string): string {
+  const expanded = expandEnv(raw)
+  if (expanded === raw) {
+    return raw
+  }
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed !== null && typeof parsed === 'object' ? JSON.stringify(expandStrings(parsed)) : expanded
+  } catch {
+    return expanded
+  }
+}
+
+/** Expand the strings within an object. Arrays are left as they are, as they are at runtime. */
+function expandStrings (value: unknown): unknown {
+  if (typeof value === 'string') {
+    return expandEnv(value)
+  }
+  return isPlainRecord(value) ? Object.fromEntries(Object.entries(value).map(([key, child]) => [key, expandStrings(child)])) : value
 }
 
 function expandDescribedValues (config: Record<string, unknown>, node: RuntimeConfigSchemaObject): void {

@@ -178,6 +178,30 @@ describe('useRuntimeConfig', () => {
     })
   })
 
+  function resolveWithExpansion (runtimeConfig: Record<string, unknown>, node: Record<string, unknown>, env: Record<string, string>) {
+    const key = Object.keys(runtimeConfig)[0]!
+    vi.spyOn(context, 'useNuxt').mockReturnValue({
+      _version: '4.3.0',
+      options: {
+        runtimeConfig,
+        nitro: { runtimeConfig, experimental: { envExpansion: true } },
+        future: { compatibilityVersion: 4 },
+        _runtimeConfigSchemas: [{ path: [key], node, required: false }],
+      },
+    } as any)
+    mockKlona.mockImplementation(() => structuredClone(runtimeConfig))
+    for (const [name, value] of Object.entries(env)) { vi.stubEnv(name, value) }
+    return resolveRuntimeConfig(context.useNuxt())
+  }
+
+  it('should expand strings within a JSON override after parsing it on Nuxt 4', () => {
+    expect(resolveWithExpansion(
+      { auth: { token: '', tags: [] } },
+      { p: { token: 's', tags: { a: 's' } } },
+      { NUXT_AUTH: '{"token":"{{TOKEN}}","tags":["{{TOKEN}}"]}', TOKEN: 'a"b\\c' },
+    )).toEqual({ config: { auth: { token: 'a"b\\c', tags: ['{{TOKEN}}'] } }, issues: [] })
+  })
+
   it('should report the environment variable that was read on Nuxt 4', () => {
     const runtimeConfig = { port: 1, size: 1 }
     vi.spyOn(context, 'useNuxt').mockReturnValue({
