@@ -223,6 +223,18 @@ describe('useRuntimeConfig', () => {
     expect(node).toEqual(original)
   })
 
+  it.each([
+    ['a string', 's', '["{{HOST}}"]', '["example.com"]'],
+    ['a string', 's', '{ "url": "{{HOST}}" }', '{ "url": "example.com" }'],
+    ['a string or an array', { o: ['s', { a: 's' }] }, '["{{HOST}}"]', '["example.com"]'],
+    ['an array or a string', { o: [{ a: 's' }, 's'] }, '["{{HOST}}"]', ['{{HOST}}']],
+    ['any value', '*', '{"url":"{{HOST}}"}', { url: '{{HOST}}' }],
+    ['any value', '*', '"{{HOST}}"', 'example.com'],
+  ])('should expand an override for %s (%j) by its schema on Nuxt 4: %s', (_label, node, override, expected) => {
+    expect(resolveWithExpansion({ value: '' }, node as never, { NUXT_VALUE: override, HOST: 'example.com' }))
+      .toEqual({ config: { value: expected }, issues: [] })
+  })
+
   it('should report the environment variable that was read on Nuxt 4', () => {
     const runtimeConfig = { port: 1, size: 1 }
     vi.spyOn(context, 'useNuxt').mockReturnValue({
