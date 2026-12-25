@@ -131,6 +131,38 @@ describe('useCookie', () => {
     expect(quxCallCount).toBe(0)
   })
 
+  it('should round-trip strings and only quote those that would be coerced', async () => {
+    const cases: [value: string, quoted: boolean][] = [
+      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['007', false], ['-', false], ['[', false], ['\u00A0true', false],
+      ['0', true], ['42', true], ['-1.5', true], ['-1.5e3', true], ['9007199254740993', true], [' 42 ', true], ['true', true], ['null', true], ['undefined', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
+    ]
+    for (const [index, [value, quoted]] of cases.entries()) {
+      useCookie(`round-trip-${index}`, { default: () => value })
+      expect(document.cookie.split('; ')).toContain(`round-trip-${index}=${encodeURIComponent(quoted ? JSON.stringify(value) : value)}`)
+    }
+
+    await nextTick()
+    for (const [index, [value]] of cases.entries()) {
+      expect(useCookie(`round-trip-${index}`).value).toBe(value)
+    }
+  })
+
+  it('should not attempt to parse strings that cannot be JSON', () => {
+    const parse = vi.spyOn(JSON, 'parse')
+    onTestFinished(() => parse.mockRestore())
+
+    const values = ['nl', '3f9a-token', '007', '2024-01-01', '\u00A0true']
+    for (const [index, value] of values.entries()) {
+      document.cookie = `not-json-read-${index}=${encodeURIComponent(value)}`
+    }
+    for (const [index, value] of values.entries()) {
+      expect(useCookie(`not-json-read-${index}`).value).toBe(value)
+      useCookie(`not-json-write-${index}`, { default: () => value })
+    }
+
+    expect(parse).not.toHaveBeenCalled()
+  })
+
   it('should not watch custom cookie refs when shallow', () => {
     for (const value of ['shallow', false] as const) {
       const user = useCookie('shallowUserInfo', {

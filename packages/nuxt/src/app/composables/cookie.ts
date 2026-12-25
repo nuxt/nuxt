@@ -13,14 +13,22 @@ import { stateDiagnostics } from '../diagnostics/state'
 
 import { cookieStore } from '#build/nuxt.config.mjs'
 
+const JSON_VALUE_RE = /^[ \t\n\r]*(?:["[{]|(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)[ \t\n\r]*$)/
+
+function tryParseJson (value: string) {
+  // avoid throwing in JSON.parse for plain strings
+  if (!JSON_VALUE_RE.test(value)) { return value }
+  try {
+    return JSON.parse(value)
+  } catch { return value }
+}
+
 function parseCookieValue (value: string) {
   if (value === 'undefined') { return undefined }
-  try {
-    const parsed = JSON.parse(value)
-    // avoid coercing number-like strings that lose precision or overflow (e.g. '4e71375682906041' -> Infinity)
-    if (typeof parsed === 'number' && String(parsed) !== value) { return value }
-    return parsed
-  } catch { return value }
+  const parsed = tryParseJson(value)
+  // avoid coercing number-like strings that lose precision or overflow (e.g. '4e71375682906041' -> Infinity)
+  if (typeof parsed === 'number' && String(parsed) !== value) { return value }
+  return parsed
 }
 
 type _CookieOptions = Omit<CookieSerializeOptions, 'encode'>
@@ -75,21 +83,8 @@ const CookieDefaults = {
   path: '/',
   watch: true,
   decode: val => val ? parseCookieValue(decodeURIComponent(val)) : val,
-  encode: (val) => {
-    // JSON-quote strings that would be coerced on decode (e.g. '42', 'true', 'null', 'undefined')
-    if (typeof val !== 'string' || val === 'undefined') {
-      return encodeURIComponent(JSON.stringify(val))
-    }
-
-    try {
-      if (typeof JSON.parse(val) !== 'string') {
-        return encodeURIComponent(JSON.stringify(val))
-      }
-    } catch {
-      // ignore - value is not JSON, so encode as-is
-    }
-    return encodeURIComponent(val)
-  },
+  // JSON-quote strings that would be coerced on decode (e.g. '42', 'true', 'null', 'undefined')
+  encode: val => encodeURIComponent(typeof val === 'string' && val !== 'undefined' && typeof tryParseJson(val) === 'string' ? val : JSON.stringify(val)),
   refresh: false,
 } satisfies UseCookieOptions<any>
 
