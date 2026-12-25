@@ -1,6 +1,6 @@
 ---
 title: 'addRouteMiddleware'
-description: 'addRouteMiddleware() is a helper function to dynamically add middleware in your application.'
+description: 'addRouteMiddleware() dynamically adds route middleware in your application.'
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -29,7 +29,7 @@ interface AddRouteMiddlewareOptions {
 
 - **Type:** `string` | `RouteMiddleware`
 
-Can be either a string or a function of type `RouteMiddleware`. Function takes the next route `to` as the first argument and the current route `from` as the second argument, both of which are Vue route objects.
+The first argument can be a string or a `RouteMiddleware` function. The function takes the next route `to` as the first argument and the current route `from` as the second. Both are Vue route objects.
 
 Learn more about available properties of [route objects](/docs/api/composables/use-route).
 
@@ -37,17 +37,17 @@ Learn more about available properties of [route objects](/docs/api/composables/u
 
 - **Type:** `RouteMiddleware`
 
-The second argument is a function of type `RouteMiddleware`. Same as above, it provides `to` and `from` route objects. It becomes optional if the first argument in `addRouteMiddleware()` is already passed as a function.
+The second argument is a `RouteMiddleware` function. It receives the `to` and `from` route objects. It is optional if the first argument to `addRouteMiddleware()` is already a function.
 
 ### `options`
 
 - **Type:** `AddRouteMiddlewareOptions`
 
-An optional `options` argument lets you set the value of `global` to `true` to indicate whether the router middleware is global or not (set to `false` by default).
+Optional. Set `global` to `true` to indicate whether the route middleware is global. The default is `false`.
 
-## Return Value
+## Return Values
 
-`addRouteMiddleware()` returns a function that removes the middleware again. This is useful for middleware that only applies for part of the lifetime of your app:
+`addRouteMiddleware()` returns a function that removes the middleware. Use the return value when the middleware should apply for only part of the app lifetime:
 
 ```ts [app/plugins/onboarding.ts]
 export default defineNuxtPlugin(() => {
@@ -70,15 +70,13 @@ export default defineNuxtPlugin(() => {
 })
 ```
 
-When registering middleware from a component, call the returned function when the component is unmounted, for example with `onScopeDispose(unregister)`. To guard leaving the current page, use [`onBeforeRouteLeave`](https://router.vuejs.org/api/functions/onBeforeRouteLeave.html) instead.
+When you register middleware from a component, call the returned function when the component unmounts, for example with `onScopeDispose(unregister)`. To guard leaving the current page, use [`onBeforeRouteLeave`](https://router.vuejs.org/api/functions/onBeforeRouteLeave.html) instead.
 
 Removing a named middleware that overrides one in the `app/middleware/` directory restores the original. If the name has since been registered again with a different function, the returned function does nothing.
 
 ## Example
 
 ### Named Route Middleware
-
-Named route middleware is defined by providing a string as the first argument and a function as the second:
 
 ```ts [app/plugins/my-plugin.ts]
 export default defineNuxtPlugin(() => {
@@ -88,13 +86,13 @@ export default defineNuxtPlugin(() => {
 })
 ```
 
-When defined in a plugin, it overrides any existing middleware of the same name located in the `app/middleware/` directory.
+A named middleware registered this way overrides any existing middleware of the same name in the `app/middleware/` directory.
 
 ### Global Route Middleware
 
-Global route middleware can be defined in two ways:
+You can define global route middleware in two ways:
 
-- Pass a function directly as the first argument without a name. It will automatically be treated as global middleware and applied on every route change.
+- Pass a function as the first argument without a name. Nuxt treats it as global middleware and runs it on every route change.
 
   ```ts [app/plugins/my-plugin.ts]
   export default defineNuxtPlugin(() => {
@@ -104,7 +102,7 @@ Global route middleware can be defined in two ways:
   })
   ```
 
-- Set an optional, third argument `{ global: true }` to indicate whether the route middleware is global.
+- Set the optional third argument `{ global: true }` to indicate whether the route middleware is global.
 
   ```ts [app/plugins/my-plugin.ts]
   export default defineNuxtPlugin(() => {
@@ -115,3 +113,5 @@ Global route middleware can be defined in two ways:
     )
   })
   ```
+
+Global middleware added with `addRouteMiddleware` runs after global middleware from the `app/middleware/` directory.

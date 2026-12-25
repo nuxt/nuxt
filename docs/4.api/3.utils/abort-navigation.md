@@ -1,6 +1,6 @@
 ---
 title: 'abortNavigation'
-description: 'abortNavigation is a helper function that prevents navigation from taking place and throws an error if one is set as a parameter.'
+description: 'abortNavigation stops navigation and throws an error if you pass one.'
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -9,26 +9,34 @@ links:
 ---
 
 ::warning
-`abortNavigation` is only usable inside a [route middleware handler](/docs/directory-structure/app/middleware).
+`abortNavigation` is only usable inside a [route middleware handler](/docs/directory-structure/app/middleware). In development, calling it when no navigation is pending throws [`NUXT_E2003`](/docs/errors/e2003).
 ::
 
 ## Type
 
 ```ts [Signature]
-export function abortNavigation (err?: Error | string): false
+export function abortNavigation (err?: string | Partial<NuxtError>)
 ```
 
 ## Parameters
 
 ### `err`
 
-- **Type**: [`Error`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error) | `string`
+- **Type**: `string` | `Partial<NuxtError>`
 
-  Optional error to be thrown by `abortNavigation`.
+  Optional error. `abortNavigation` passes it to [`createError`](/docs/api/utils/create-error) and throws the result. A string becomes the error message. An object can set fields such as `status`, `statusText`, and `fatal`.
+
+## Return Values
+
+Without `err`, `abortNavigation` returns `false`. Return that value from the middleware to cancel the navigation.
+
+With `err`, `abortNavigation` throws and does not return.
+
+On the server, returning `false` from middleware makes Nuxt show the error page with status `404`. During hydration of a client-only render, the same `false` also shows that page. On a later client navigation, returning `false` cancels the navigation.
+
+If the error object has `fatal: true`, Nuxt calls `showError` before throwing, which opens the error page.
 
 ## Example
-
-The example below shows how you can use `abortNavigation` in a route middleware to prevent unauthorized route access:
 
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
@@ -46,28 +54,40 @@ export default defineNuxtRouteMiddleware((to, from) => {
 
 ### `err` as a String
 
-You can pass the error as a string:
-
 ```ts [app/middleware/auth.ts]
 export default defineNuxtRouteMiddleware((to, from) => {
   const user = useState('user')
 
   if (!user.value.isAuthorized) {
-    return abortNavigation('Insufficient permissions.')
+    abortNavigation('Insufficient permissions.')
   }
 })
 ```
 
-### `err` as an Error Object
-
-You can pass the error as an [`Error`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error) object, e.g. caught by the `catch`-block:
+### `err` as an Object
 
 ```ts [app/middleware/auth.ts]
-export default defineNuxtRouteMiddleware((to, from) => {
+export default defineNuxtRouteMiddleware(() => {
+  const user = useState('user')
+
+  if (!user.value.isAuthorized) {
+    abortNavigation({
+      status: 403,
+      statusText: 'Forbidden',
+      fatal: true,
+    })
+  }
+})
+```
+
+A caught [`Error`](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Error) also works when the app runs, because `abortNavigation` passes the value to `createError`:
+
+```ts [app/middleware/auth.ts]
+export default defineNuxtRouteMiddleware(() => {
   try {
-    /* code that might throw an error */
+    // code that might throw an error
   } catch (err) {
-    return abortNavigation(err)
+    abortNavigation(err instanceof Error ? err : 'Request failed.')
   }
 })
 ```

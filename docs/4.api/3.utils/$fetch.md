@@ -8,16 +8,21 @@ links:
     size: xs
 ---
 
-`$fetch` makes HTTP requests from your Vue app. It is auto-imported in app code and is built on [ofetch](https://github.com/unjs/ofetch).
+`$fetch` makes HTTP requests from your Vue app. Nuxt auto-imports it in app code. It is built on [ofetch](https://github.com/unjs/ofetch). If [`imports.autoImport`](/docs/api/nuxt-config#autoimport) is `false`, Nuxt still injects an import of `$fetch` from `#build/fetch` when the file calls it.
 
-Compared to the native `fetch`, `$fetch` serializes JSON request bodies, parses the response body, throws on `4xx` and `5xx` responses, and retries failed requests.
+Compared to the native `fetch`, `$fetch`:
+
+- serializes JSON request bodies
+- parses the response body
+- throws on `4xx` and `5xx` responses
+- retries failed requests
 
 ::tip{icon="i-lucide-rocket"}
-During server-side rendering, calling `$fetch` to fetch your internal [API routes](/docs/directory-structure/server/api) will directly call the relevant function (emulating the request), **saving an additional API call**.
+During server-side rendering, `$fetch` to a path that starts with `/` can run the matching handler in-process. With [`@nuxt/vite-server`](/docs/guide/concepts/server-engine), only a string that starts with `/` takes that path. A `Request` object goes to `globalThis.fetch`. The default server builder is `@nuxt/nitro-server`, whose local `fetch` lives in the external `nitro` package.
 ::
 
 ::note{color="blue" icon="i-lucide-info"}
-Using `$fetch` in components without wrapping it with [`useAsyncData`](/docs/api/composables/use-async-data) causes fetching the data twice: initially on the server, then again on the client-side during hydration, because `$fetch` does not transfer state from the server to the client. Thus, the fetch will be executed on both sides because the client has to get the data again.
+Using `$fetch` in components without wrapping it with [`useAsyncData`](/docs/api/composables/use-async-data) causes fetching the data twice. It runs initially on the server, then again on the client-side during hydration. `$fetch` does not transfer state from the server to the client. Thus, the fetch will be executed on both sides because the client has to get the data again.
 ::
 
 ::note
@@ -26,7 +31,7 @@ Using `$fetch` in components without wrapping it with [`useAsyncData`](/docs/api
 
 ## Usage
 
-We recommend using [`useFetch`](/docs/api/composables/use-fetch) or [`useAsyncData`](/docs/api/composables/use-async-data) + `$fetch` to prevent double data fetching when fetching the component data.
+Use [`useFetch`](/docs/api/composables/use-fetch) or [`useAsyncData`](/docs/api/composables/use-async-data) + `$fetch` to fetch component data without fetching twice.
 
 ```vue [app/app.vue]
 <script setup lang="ts">
@@ -43,7 +48,7 @@ const { data } = await useFetch('/api/item')
 
 :read-more{to="/docs/getting-started/data-fetching"}
 
-You can use `$fetch` in any methods that are executed only on client-side.
+Use `$fetch` in methods that run only on the client.
 
 ```vue [app/pages/contact.vue]
 <script setup lang="ts">
@@ -67,22 +72,26 @@ async function contactForm () {
 ::
 
 ::note
-If you use `$fetch` to call an (external) HTTPS URL with a self-signed certificate in development, you will need to set `NODE_TLS_REJECT_UNAUTHORIZED=0` in your environment.
+If you use `$fetch` to call an (external) HTTPS URL with a self-signed certificate in development, set `NODE_TLS_REJECT_UNAUTHORIZED=0` in your environment.
 ::
 
 ## Type
 
+The public type of `$fetch` is `TypedFetch`, also exported as `$Fetch` from `nuxt/app`. A call accepts a path, a `Request`, or another non-string `FetchRequest`. The resolved value is `TypedServerResponse`, not always the type argument `T`.
+
+Options for a typed call are `TypedFetchOptions`. `FetchOptions` is Nuxt's type for a request to a URL the app does not serve: `TypedFetchOptions<string, AnyServerRouteMethod>`.
+
 ```ts
-function $fetch<T> (request: string | Request, options?: FetchOptions): Promise<T>
+const $fetch: TypedFetch
 ```
 
 ## Options
 
-`$fetch` accepts every option of the native [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit), such as `signal`, `cache` or `credentials`, plus the following:
+`$fetch` accepts every option of the native [`fetch`](https://developer.mozilla.org/en-US/docs/Web/API/RequestInit), such as `signal`, `cache` or `credentials`, plus the following. Defaults from [`experimental.defaults.useFetch`](/docs/guide/going-further/experimental-features#defaults) (`timeout`, `retry`, `retryDelay`, `retryStatusCodes`) apply to [`useFetch`](/docs/api/composables/use-fetch), not to a bare `$fetch` call.
 
 | Option              | Type                                                         | Default                                          | Description                                                                                                                                                                              |
 | ------------------- | ------------------------------------------------------------ | ------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `method`            | `string`                                                     | `'GET'`                                          | HTTP method. Uppercased before the request is sent. For a route of your app, it is checked against the methods the route handles.                                                         |
+| `method`            | `AnyServerRouteMethod`                                       | `'GET'`                                          | HTTP method. Uppercased before the request is sent. With [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes), a method the matching route does not handle is a type error. By default the flag is `false`, and no method is rejected. |
 | `query`             | `Record<string, any>`                                        | -                                                | Query parameters added to the URL. A single value replaces the same key already in the URL, an array adds one entry per item and keeps the entries already there, and `undefined` removes the key. Objects are JSON-encoded. |
 | `body`              | `BodyInit \| Record<string, any> \| any[]`                   | -                                                | Request body. See [Request Body](#request-body).                                                                                                                                         |
 | `headers`           | `Record<string, string> \| [string, string][] \| Headers`    | -                                                | Request headers.                                                                                                                                                                         |
@@ -101,11 +110,11 @@ function $fetch<T> (request: string | Request, options?: FetchOptions): Promise<
 
 The `params` option is not part of the types. Use `query` instead.
 
-### Request Body
+## Request Body
 
-For `POST`, `PUT`, `PATCH` and `DELETE` requests, a plain object, an array or an object with a `toJSON()` method is serialized with `JSON.stringify`. `$fetch` then sets the `content-type` and `accept` headers to `application/json`, unless you have set them yourself. If you set `content-type` to `application/x-www-form-urlencoded`, an object is encoded as form fields instead. The method is read from the `method` option, so when you pass a `Request` object, also pass `method` for the body to be serialized.
+On `POST`, `PUT`, `PATCH` and `DELETE`, `$fetch` serializes a plain object, an array, or an object with a `toJSON()` method. `$fetch` serializes them with `JSON.stringify`. `$fetch` then sets the `content-type` and `accept` headers to `application/json`, unless you have set them yourself. If you set `content-type` to `application/x-www-form-urlencoded`, an object is encoded as form fields instead. `$fetch` reads the method from the `method` option. When you pass a `Request` object, also pass `method` for the body to be serialized.
 
-Anything else, such as `FormData`, `URLSearchParams`, a `Blob`, an `ArrayBuffer` or a string, is sent unchanged. A string body still gets the JSON `content-type` and `accept` headers unless you set them, so pass `headers: { 'content-type': 'text/plain' }` to send plain text.
+`$fetch` sends anything else unchanged, such as `FormData`, `URLSearchParams`, a `Blob`, an `ArrayBuffer` or a string. A string body still gets the JSON `content-type` and `accept` headers unless you set them. Pass `headers: { 'content-type': 'text/plain' }` to send plain text.
 
 ```ts [app/utils/upload.ts]
 export async function upload (file: File) {
@@ -119,9 +128,9 @@ export async function upload (file: File) {
 }
 ```
 
-### Response Body
+## Response Body
 
-Unless you set `responseType`, the body is read according to the `content-type` of the response:
+Unless you set `responseType`, `$fetch` reads the body according to the `content-type` of the response:
 
 | `content-type`                                                   | Resolves to                           |
 | ---------------------------------------------------------------- | ------------------------------------- |
@@ -140,17 +149,17 @@ export async function download (id: string) {
 }
 ```
 
-### Base URL
+## Base URL
 
-`baseURL` is prepended to a string request, unless the request already starts with it.
+`$fetch` prepends `baseURL` to a string request, unless the request already starts with it.
 
-When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl), so `$fetch('/api/hello')` reaches your server route when the app is served from a sub-path. Absolute URLs and paths that already start with `app.baseURL` are left as they are. Passing `baseURL` turns this off for that call. The `app.baseURL` prefix is added when the request is sent, so `options.baseURL` stays `undefined` in interceptors.
+When you don't pass `baseURL`, `$fetch` prefixes a relative path with your app's [`app.baseURL`](/docs/api/nuxt-config#baseurl). `$fetch('/api/hello')` then reaches your server route when the app is served from a sub-path. `$fetch` leaves absolute URLs as they are. `$fetch` leaves a path unchanged only when it equals `app.baseURL` or continues with `/`, `?` or `#` after that prefix. `/application` with base `/app` still gets the prefix. Passing `baseURL` turns this off for that call. `$fetch` adds the `app.baseURL` prefix when it sends the request, so `options.baseURL` stays `undefined` in interceptors.
 
-### Retries
+## Retries
 
-A request is retried when the response status is in `retryStatusCodes`. A request that fails without a response (a network error or a `timeout`) counts as status `500`, so it is only retried while `500` is in `retryStatusCodes`. A request aborted through `signal` is not retried, as long as no `timeout` is set.
+`$fetch` retries a request when the response status is in `retryStatusCodes`. A request that fails without a response counts as status `500`. That includes a network error or a `timeout`. `$fetch` retries it only while `500` is in `retryStatusCodes`. `$fetch` does not retry a request aborted through `signal`, as long as no `timeout` is set.
 
-By default, `GET` and other methods without a payload are retried once. `POST`, `PUT`, `PATCH` and `DELETE` are not retried, so a request with side effects is not sent twice. The default is based on the `method` option only, so when you pass a `Request` object, also pass `method` or `retry`. Set `retry` to opt in or out. Only opt in for a request that is safe to send twice, such as a `PUT` that sets a value:
+By default, `$fetch` retries `GET` and other methods without a payload once. `$fetch` does not retry `POST`, `PUT`, `PATCH` and `DELETE`, so it does not send a request with side effects twice. The default is based on the `method` option only. When you pass a `Request` object, also pass `method` or `retry`. Set `retry` to opt in or out. Opt in only for a request that is safe to send twice, such as a `PUT` that sets a value:
 
 ```ts [app/utils/cart.ts]
 export async function setQuantity (itemId: string, quantity: number) {
@@ -164,11 +173,13 @@ export async function setQuantity (itemId: string, quantity: number) {
 }
 ```
 
-Each retry runs the full request again, including the interceptors, starting from the URL of the previous attempt. An array that `onRequest` adds to `query` therefore gets its entries added again on each retry, so set single values there. Retries reuse the `signal` of the first attempt, so once a request has timed out or been aborted, the remaining retries fail immediately.
+## Retry Behavior
 
-### Interceptors
+Each retry runs the full request again, including the interceptors, starting from the URL of the previous attempt. An array that `onRequest` adds to `query` therefore gets its entries added again on each retry, so set single values there. Retries reuse the `signal` of the first attempt. Once a request has timed out or been aborted, the remaining retries fail immediately.
 
-The `onRequest`, `onRequestError`, `onResponse` and `onResponseError` options each take a function, or an array of functions that run in order. Each one receives a context object and can be `async`, in which case `$fetch` waits for it.
+## Interceptors
+
+The `onRequest`, `onRequestError`, `onResponse` and `onResponseError` options each take a function, or an array of functions that run in order. Each one receives a context object and can be `async`. In that case, `$fetch` waits for it.
 
 | Property   | Description                                                                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -200,9 +211,9 @@ When an interceptor throws, the request rejects with that error.
 
 ## Handling Errors
 
-`$fetch` rejects with a `FetchError` when the request fails without a response, or when the response status is `4xx` or `5xx` (unless `ignoreResponseError` is set). The error is thrown after any retries have run.
+`$fetch` rejects with a `FetchError` when the request fails without a response. `$fetch` also rejects when the response status is `4xx` or `5xx`, unless `ignoreResponseError` is set. `$fetch` throws the error after any retries have run.
 
-If the response body cannot be parsed, such as invalid JSON with a JSON `content-type`, `$fetch` rejects with the parsing error (for example a `SyntaxError`) instead. That error is not retried, and `onResponse` and `onResponseError` are not called.
+If the response body cannot be parsed, `$fetch` rejects with the parsing error instead. An example is invalid JSON with a JSON `content-type` (for example a `SyntaxError`). `$fetch` does not retry that error. `$fetch` does not call `onResponse` and `onResponseError`.
 
 | Property                      | Description                                                                         |
 | ----------------------------- | ----------------------------------------------------------------------------------- |
@@ -245,9 +256,9 @@ export async function listTodos () {
 
 ## `$fetch.create`
 
-`$fetch.create(defaults)` returns a new `$fetch` with default options. Headers and query parameters from a call are merged over the defaults, key by key. Any other option set on a call, including an interceptor, replaces the default.
+`$fetch.create(defaults)` returns a new `$fetch` with default options. `$fetch` merges headers and query parameters from a call over the defaults, key by key. Any other option set on a call, including an interceptor, replaces the default.
 
-An instance created from `$fetch` keeps the typing of your server routes, resolved against its `baseURL`. A `baseURL` set here also turns off the [`app.baseURL` prefix](#base-url) for every call, so include your app's base path in it if the app is served from a sub-path.
+An instance created from `$fetch` keeps the typing of your server routes, resolved against its `baseURL`. A `baseURL` set here also turns off the [`app.baseURL` prefix](#base-url) for every call. Include your app's base path in it if the app is served from a sub-path.
 
 ```ts [app/plugins/api.ts]
 export default defineNuxtPlugin(() => {
@@ -270,10 +281,9 @@ Read more about creating a custom fetcher for an external API.
 
 ## Typed Requests
 
-`$fetch` is typed from the routes your server serves, so a response is typed by the handler that
-answers it, and a body, query or headers the handler validates are enforced on the call. A path
-built at runtime, an absolute URL or a `Request` object resolves to `unknown`; naming the response
-type (`$fetch<Todo[]>(url)`) overrides whatever Nuxt resolved.
+`$fetch` is typed from the routes your server serves. A response is typed by the handler that answers it. A body, query or headers the handler validates are enforced on the call. A path built at runtime, an absolute URL or a `Request` object resolves to `unknown`. Naming the response type (`$fetch<Todo[]>(url)`) overrides whatever Nuxt resolved.
+
+By default, [`experimental.strictRouteTypes`](/docs/guide/going-further/experimental-features#strictroutetypes) is `false`. `$fetch` then accepts a path or method no route answers and resolves to `unknown`. Set the flag to `true` to make that a type error.
 
 ::read-more{to="/docs/getting-started/data-fetching#typed-routes"}
 Read more about typed routes, including how to declare a route Nuxt cannot see and how to reject a
@@ -282,9 +292,9 @@ path no route answers.
 
 ## Passing Headers and Cookies
 
-When we call `$fetch` in the browser, user headers like `cookie` will be directly sent to the API.
+In the browser, `$fetch` sends user headers such as `cookie` directly to the API.
 
-However, during Server-Side Rendering, due to security risks such as **Server-Side Request Forgery (SSRF)** or **Authentication Misuse**, the `$fetch` wouldn't include the user's browser cookies, nor pass on cookies from the fetch response.
+During server-side rendering, `$fetch` does not include the user's browser cookies and does not pass on cookies from the fetch response. The reason is security risks such as Server-Side Request Forgery (SSRF) and Authentication Misuse.
 
 ::code-group
 
@@ -315,4 +325,4 @@ const { data } = await useAsyncData(() => requestFetch('/api/cookies'))
 </script>
 ```
 
-However, when calling `useFetch` with a relative URL on the server, Nuxt will use [`useRequestFetch`](/docs/api/composables/use-request-fetch) to proxy headers and cookies (with the exception of headers not meant to be forwarded, like `host`).
+On the server, [`useFetch`](/docs/api/composables/use-fetch) calls [`useRequestFetch`](/docs/api/composables/use-request-fetch). `useRequestFetch` forwards incoming headers only when the request is a string that starts with `/`. Headers not meant to be forwarded, like `host`, are not forwarded.
