@@ -14,6 +14,7 @@ import { describeMissingPackage, describeNativeImportFailure, getMissingCjsGloba
 import type { Jiti } from '../internal/jiti.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 import { extractAppConfigSchemas, extractRuntimeConfigSchemas, mergeRuntimeConfigSchemas, restoreRuntimeConfigSchemaNulls } from '../internal/runtime-config.ts'
+import { isCompilerOptionsNamespace, mergeCompilerOptionsLib } from '../internal/tsconfig.ts'
 import { ensureDependencyInstalled, getAddDependencyCommand } from '../dependency.ts'
 import { kitDiagnostics } from '../diagnostics/kit-api.ts'
 import { applyDefaults } from './apply-defaults.ts'
@@ -282,7 +283,9 @@ const merger = createDefu((obj, key, value, namespace) => {
     }
   }
   if (Array.isArray(obj[key]) && Array.isArray(value)) {
-    obj[key] = obj[key].concat(value)
+    obj[key] = (key === 'lib' && isCompilerOptionsNamespace(namespace)
+      ? mergeCompilerOptionsLib(value, obj[key])
+      : obj[key].concat(value)) as typeof obj[typeof key]
     return true
   }
 })
