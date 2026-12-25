@@ -173,7 +173,7 @@ test.describe('route chunk hints', () => {
       await started
 
       await page.evaluate(() => { void (window as any).useNuxtApp().$router.push('/other') })
-      await settle(page)
+      await expect(page.locator(`link[rel="stylesheet"][href$="${css}"]`)).toHaveCount(1)
       await expect(page.locator('#alt-layout #other-page')).toHaveCount(0)
 
       release()
@@ -204,7 +204,7 @@ test.describe('route chunk hints', () => {
     await requested
 
     await page.evaluate(() => { void (window as any).useNuxtApp().$router.push('/other') })
-    await settle(page)
+    await expect(page.locator(`link[rel="stylesheet"][href$="${layout}"]`)).toHaveCount(1)
     fail()
 
     await expect(page.locator('#alt-layout #other-page')).toHaveText('Other page')
