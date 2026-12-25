@@ -163,6 +163,28 @@ describe('universal router', () => {
     expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(false)
     expect(nuxtApp.payload.onceNav?.has('universal-call-once-mw')).toBe(false)
   })
+
+  it('does not retain a stale key when a navigation-mode callOnce callback navigates synchronously', async () => {
+    const nuxtApp = useNuxtApp()
+    const router = useRouter()
+    const key = 'universal-call-once-sync-nav'
+    onTestFinished(() => {
+      nuxtApp.payload.once.delete(key)
+      nuxtApp.payload.onceNav?.delete(key)
+    })
+
+    let calls = 0
+    await callOnce(key, () => {
+      calls++
+      return router.push('/sync-nav-target')
+    }, { mode: 'navigation' })
+    expect(calls).toBe(1)
+    expect(nuxtApp.payload.once.has(key)).toBe(false)
+
+    await router.push('/sync-nav-next')
+    await callOnce(key, () => { calls++ }, { mode: 'navigation' })
+    expect(calls).toBe(2)
+  })
 })
 
 const Probe = defineComponent({

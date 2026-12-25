@@ -44,11 +44,21 @@ export async function callOnce (...args: any[]): Promise<void> {
     }
   }
 
-  const promise = nuxtApp._once[_key] ||= fn() || true
+  let promise = nuxtApp._once[_key]
+  const token = promise ? undefined : {} as Promise<any>
+  if (token) {
+    nuxtApp._once[_key] = token
+  }
   try {
+    if (token) {
+      promise = fn() || true
+      if (nuxtApp._once[_key] === token) {
+        nuxtApp._once[_key] = promise!
+      }
+    }
     await promise
   } catch (e) {
-    if (nuxtApp._once[_key] === promise) {
+    if (nuxtApp._once[_key] === (promise ?? token)) {
       delete nuxtApp._once[_key]
       if (!nuxtApp.payload.once.has(_key)) {
         nuxtApp.payload.onceNav?.delete(_key)
