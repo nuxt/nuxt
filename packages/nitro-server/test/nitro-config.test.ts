@@ -1095,17 +1095,4 @@ describe('nitro config from nuxt options', () => {
       expect(await generate()).toContain('export const islandInProcess = true')
     })
   })
-
-  it('registers nitro vfs as a dev vfs source before and after build replaces nitro.vfs', async () => {
-    await withNitro({ dev: true }, async (nitro, _nitroConfig, nuxt) => {
-      const source = nuxt._vfsSources?.at(-1)
-      expect(source).toBeDefined()
-      expect([...source!.keys()]).toEqual([])
-      expect(await source!.read('#nitro/virtual/app')).toBeUndefined()
-
-      nitro.vfs = new Map([['#nitro/virtual/app', { render: () => 'export const app = {}' }]])
-      expect([...source!.keys()]).toEqual(['#nitro/virtual/app'])
-      expect(await source!.read('#nitro/virtual/app')).toBe('export const app = {}')
-    })
-  }, 60_000)
 })

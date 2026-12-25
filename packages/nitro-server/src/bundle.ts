@@ -992,7 +992,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
   // Connect vfs storages
   const nitroVfs = nitro.vfs
-  const vfsProxy = nitro.vfs = new Proxy(nitroVfs, {
+  nitro.vfs = new Proxy(nitroVfs, {
     get (target, prop: string) {
       return Reflect.get(target, prop) || { render: () => nuxt.vfs[prop] }
     },
@@ -1000,17 +1000,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       return Reflect.set(target, prop, value)
     },
   })
-
-  // Serve nitro's own virtual modules at `/.nuxt/@id/` in development, alongside Nuxt's
-  if (nuxt.options.dev) {
-    // Map methods cannot be called through the proxy, which stays until nitro's build replaces `nitro.vfs`
-    const currentVfs = () => nitro.vfs === vfsProxy ? nitroVfs : nitro.vfs
-    nuxt._vfsSources ||= []
-    nuxt._vfsSources.push({
-      keys: () => currentVfs().keys(),
-      read: id => currentVfs().get(id)?.render(),
-    })
-  }
 
   // Connect hooks
   nuxt.hook('close', () => nitro.hooks.callHook('close'))
