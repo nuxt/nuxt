@@ -145,6 +145,13 @@ export interface ImportsOptions {
   autoImport?: boolean
 
   /**
+   * Let Rolldown inject auto-imports in Vite production builds with Rolldown 1.3.4 or newer.
+   * Rolldown ignores per-file opt-outs such as `@imports-disable`. Use `transform.exclude` to skip files.
+   * @default false
+   */
+  nativeInject?: boolean
+
+  /**
    * Directories to scan for auto imports.
    * @see https://nuxt.com/docs/5.x/directory-structure/app/composables#how-files-are-scanned
    * @default []

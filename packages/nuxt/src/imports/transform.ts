@@ -7,18 +7,22 @@ import escapeRE from 'escape-string-regexp'
 import { genImport } from 'knitwork'
 import { normalize } from 'pathe'
 
-import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER, isJS, isVue, vitestCacheKey } from '../core/utils/index.ts'
+import { JS_ID_RE, VUE_SCRIPT_TEMPLATE_ID_FILTER, isJS, isVue, parseModuleId, vitestCacheKey } from '../core/utils/index.ts'
 import { parseModule } from '../core/utils/parse.ts'
 import { installNuxtModule } from '../core/features.ts'
 import type { ImportsOptions, Nuxt } from 'nuxt/schema'
 
+const PLUGIN_NAME = 'nuxt:imports-transform'
 const NODE_MODULES_RE = /[\\/]node_modules[\\/]/
 const IMPORTS_RE = /(['"])#imports\1/
 const DOLLAR_FETCH_RE = /(?<![\w$.])\$fetch\b/
+const SCRIPT_STUBS = '#app/composables/script-stubs'
+const NATIVE_JS_ID_RE = new RegExp('^[^?]*' + JS_ID_RE.source)
+const NATIVE_MODULE_TYPES = new Set(['js', 'jsx', 'ts', 'tsx'])
 const IDENT_RE = /[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*/gu
 
 interface TransformPluginOptions {
-  ctx: Pick<Unimport, 'injectImports'> & Partial<Pick<Unimport, 'getImportMap' | 'getImports'>>
+  ctx: Pick<Unimport, 'injectImports'> & Partial<Pick<Unimport, 'getImportMap' | 'getImports' | 'getInternalContext'>>
   options: Partial<ImportsOptions>
   sourcemap?: boolean
   /**
@@ -227,6 +231,7 @@ function rewriteVirtualImportsFast (
 }
 
 export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getImportsVersion, getImportsHash, nuxt }: TransformPluginOptions) => createUnplugin((_, meta) => {
+  const nativeByEnvironment = new WeakMap<object, (code: string, id: string, moduleType?: string) => boolean>()
   const invalidatedAt = new WeakMap<object, Map<string, number>>()
   const isProd = !!nuxt && !nuxt.options.dev
   const hasCustomAddons = Array.isArray(options.addons)
@@ -267,10 +272,17 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
     addons: { addons: [] },
   })
 
-  async function transformCode (this: unknown, code: string, id: string): Promise<CachedTransformResult> {
+  async function transformCode (this: unknown, code: string, id: string, meta?: { moduleType?: string }): Promise<CachedTransformResult> {
     id = normalize(id)
-    const isNodeModule = NODE_MODULES_RE.test(id) && !matches(options.transform?.include, id)
+    const env = (this as { environment?: { config?: { build?: { sourcemap?: unknown } } } } | undefined)?.environment
+    const needsJs = env && nativeByEnvironment.get(env)
+    const inNodeModules = NODE_MODULES_RE.test(id)
     const usesFetch = DOLLAR_FETCH_RE.test(code)
+    // Explicit includes override exclusions in Nuxt, so handle those files here.
+    if (needsJs && !inNodeModules && !id.includes('\0') && !matches(options.transform?.exclude, id) && !usesFetch && !needsJs(code, id, meta?.moduleType)) {
+      return
+    }
+    const isNodeModule = inNodeModules && !matches(options.transform?.include, id)
     const hasVirtualImport = virtualImportsRE.test(code)
     // For modules in node_modules, we only transform `#imports` but not doing imports
     if (isNodeModule && !usesFetch && !hasVirtualImport) {
@@ -286,7 +298,6 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
       }
     }
 
-    const env = (this as { environment?: { config?: { build?: { sourcemap?: unknown } } } } | undefined)?.environment
     const needsSourcemap = env ? Boolean(env.config?.build?.sourcemap) : Boolean(sourcemap)
     const cacheKey = prodTransformCache ? `${needsSourcemap ? '1' : '0'}${isNodeModule ? 'n' : 'a'}\0${id}\0${code}` : undefined
     if (cacheKey !== undefined && prodTransformCache!.has(cacheKey)) {
@@ -333,7 +344,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
         await fetchCtx.injectImports(s, id, { autoImport: true })
       }
     }
-    if (imports.some(i => i.from === '#app/composables/script-stubs') && nuxt?.options.test === false) {
+    if (imports.some(i => i.from === SCRIPT_STUBS) && nuxt?.options.test === false) {
       installNuxtModule('@nuxt/scripts', nuxt)
     }
 
@@ -399,12 +410,12 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
 
     const plugins: UnpluginOptions[] = [
       {
-        name: 'nuxt:imports-transform',
+        name: PLUGIN_NAME,
         enforce: 'post' as const,
         transform: {
           filter: {
             id: {
-              include: [...VUE_SCRIPT_TEMPLATE_ID_FILTER, JS_ID_RE],
+              include: [...VUE_SCRIPT_TEMPLATE_ID_FILTER, NATIVE_JS_ID_RE],
               exclude: [NODE_MODULES_RE, ...(excludePatterns ?? []), ...(includePatterns ?? [])],
             },
           },
@@ -412,11 +423,114 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
         },
         vite: {
           ...vitestCacheKey(({ id }) => isTransformed(options, id) ? getImportsHash?.() : undefined),
+          async options (input) {
+            if (!this.environment) { return }
+            nativeByEnvironment.delete(this.environment)
+            if (!options.nativeInject || options.autoImport === false || this.environment.mode !== 'build' || this.meta.watchMode || !this.meta.rolldownVersion) {
+              return
+            }
+
+            const inputPlugins = input.plugins
+            if (!Array.isArray(inputPlugins)) { return }
+            let index = -1
+            for (let i = inputPlugins.length - 1; i >= 0; i--) {
+              const plugin = inputPlugins[i]
+              if (plugin && 'name' in plugin && typeof plugin.name === 'string' && (plugin.name === PLUGIN_NAME || plugin.name.startsWith(`${PLUGIN_NAME}:`))) {
+                index = i
+                break
+              }
+            }
+            if (index === -1) { return }
+
+            const context = ctx.getInternalContext?.()
+            if (
+              !context
+              || context.options.resolveId
+              || context.options.collectMeta
+              || context.options.mergeExisting
+              || context.options.parser === 'regex'
+              || (context.options.injectAtEnd && !context.options.parser)
+            ) {
+              return
+            }
+
+            const triggers: string[] = []
+            for (const addon of context.addons) {
+              if (addon.matchImports || addon.injectImportsResolved || addon.injectImportsStringified) {
+                return
+              }
+              if (!addon.transform) { continue }
+              if (addon.name === 'unimport:vue-template') {
+                triggers.push('_ctx\\.')
+              } else if (addon.name === 'unimport:vue-directives') {
+                triggers.push('resolveDirective as _resolveDirective')
+              } else {
+                return
+              }
+            }
+            for (const name of context.options.virtualImports ?? []) {
+              triggers.push(escapeRE(name))
+            }
+
+            const { injectPlugin } = await import('rolldown/plugins').catch(() => ({ injectPlugin: undefined }))
+            if (typeof injectPlugin !== 'function') {
+              this.warn('`imports.nativeInject` needs Rolldown 1.3.4 or later, so the JS transform adds the imports')
+              return
+            }
+
+            const importMap = await context.getImportMap()
+            const inject: Record<string, string | [string, string]> = Object.create(null)
+            const skipped = new Set<string>()
+            for (const [as, i] of importMap) {
+              if (!as || !i.from || i.from === '.') { continue }
+              if (i.with) {
+                skipped.add(as)
+                continue
+              }
+              inject[as] = i.name === 'default' || i.name === '=' ? i.from : [i.from, i.name]
+            }
+
+            const triggerRE = triggers.length ? new RegExp(triggers.join('|')) : undefined
+            nativeByEnvironment.set(this.environment, (code, id, moduleType) => {
+              if (
+                (moduleType && !NATIVE_MODULE_TYPES.has(moduleType))
+                || parseModuleId(id).pathname.endsWith('.cjs')
+                || code.includes('\\u')
+                || triggerRE?.test(code)
+              ) {
+                return true
+              }
+              // Rolldown injects in registration order. Let unimport order dependencies
+              // when a file could auto-import from more than one module.
+              let source: string | undefined
+              IDENT_RE.lastIndex = 0
+              for (const [name] of code.matchAll(IDENT_RE)) {
+                const from = importMap.get(name)?.from
+                if (!from) { continue }
+                if (from === SCRIPT_STUBS || skipped.has(name) || (source && source !== from)) { return true }
+                source = from
+              }
+              return false
+            })
+
+            return {
+              ...input,
+              // Insert immediately after our transform plugins so keyed composables and tree-shaking see the imports.
+              plugins: [
+                ...inputPlugins.slice(0, index + 1),
+                injectPlugin(inject, {
+                  include: [NATIVE_JS_ID_RE, ...VUE_SCRIPT_TEMPLATE_ID_FILTER, ...includePatterns ?? []],
+                  exclude: [NODE_MODULES_RE, ...excludePatterns ?? [], /\0/],
+                }),
+                ...inputPlugins.slice(index + 1),
+              ],
+            }
+          },
           hotUpdate: hotUpdateHook,
         },
       },
       {
-        name: 'nuxt:imports-transform:node-modules',
+        name: `${PLUGIN_NAME}:node-modules`,
         enforce: 'post' as const,
         transform: {
           filter: {
@@ -438,7 +552,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
 
     if (includePatterns) {
       plugins.push({
-        name: 'nuxt:imports-transform:included',
+        name: `${PLUGIN_NAME}:included`,
         enforce: 'post' as const,
         transform: {
           filter: {
@@ -455,7 +569,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
   }
 
   return {
-    name: 'nuxt:imports-transform',
+    name: PLUGIN_NAME,
     enforce: 'post',
     transformInclude: id => isTransformed(options, id),
     transform: transformCode,
