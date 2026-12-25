@@ -349,6 +349,36 @@ test.describe('nuxt built-ins with vapor children', () => {
     expect(page).toHaveNoErrorsOrWarnings()
   })
 
+  for (const parent of ['vdom', 'vapor']) {
+    test(`\`.client\` components render after hydration in a ${parent} parent`, async ({ page, goto, fetch }) => {
+      const html = await (await fetch('/client-components')).text()
+      expect(html).toContain(`data-testid="${parent}-parent"`)
+      expect(html).not.toContain('data-testid="vapor-client"')
+      expect(html).not.toContain('data-testid="vdom-client"')
+
+      await goto('/client-components')
+      const container = page.getByTestId(`${parent}-parent`)
+      const vaporClient = container.getByTestId('vapor-client')
+      await expect(vaporClient).toHaveText('label fetched slot')
+      await expect(vaporClient).toHaveClass('from-parent')
+      await expect(container.getByTestId('vdom-client')).toHaveClass('from-parent')
+
+      await vaporClient.click()
+      await expect(vaporClient).toHaveText('pong fetched slot')
+      await expect(container.getByTestId('vapor-client-exposed')).toHaveText('count is 4')
+
+      expect(page).toHaveNoErrorsOrWarnings()
+    })
+  }
+
+  test('vapor `.client` page renders after hydration', async ({ page, goto }) => {
+    await goto('/vapor-client-page')
+    await page.getByTestId('vapor-client-page').click({ timeout: 5000 })
+    await expect(page.getByTestId('vapor-client-page')).toHaveText('count is 1')
+
+    expect(page).toHaveNoErrorsOrWarnings()
+  })
+
   test('<DevOnly> renders vapor child in dev and fallback in production', async ({ page, goto, isDev }) => {
     await goto('/dev-only')
     if (isDev) {
