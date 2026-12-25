@@ -821,10 +821,34 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
   const routerLink = nuxtApp.vueApp.component('RouterLink')
   if (!routerLink || !('useLink' in routerLink)) { return false }
   const router = nuxtApp.$router as unknown as Router
-  const base = router.options.history.base
+  const base = (router.options.history.base || '').replace(/\/+$/, '')
+  const root = new URL(base + '/', 'http://n').pathname
+  const encodedBase = root.slice(0, -1)
+  const stripBase = (path: string, prefix: string) => {
+    if (!path.startsWith(prefix)) { return }
+    const next = path[prefix.length]
+    if (!next || next === '/' || next === '?' || next === '#') {
+      const rest = path.slice(prefix.length)
+      return rest[0] === '/' ? rest : '/' + rest
+    }
+  }
   const pathOf = (el: Element) => {
     const href = el.getAttribute('href') || ''
-    return (href.startsWith(base) ? href.slice(base.length) : href) || '/'
+    if (!isAbsoluteHref(href)) {
+      if (!base) { return href || '/' }
+      return stripBase(href, base) ?? (encodedBase !== base ? stripBase(href, encodedBase) : undefined) ?? (href[0] === '/' ? undefined : (href || '/'))
+    }
+    // scripts such as Google tag's linker rewrite the href into an absolute URL after render
+    const current = documentURL()
+    if (current.origin === 'null') { return }
+    let url: URL
+    try {
+      url = new URL(href, current)
+    } catch {
+      return
+    }
+    if (url.origin !== current.origin || !(url.pathname + '/').startsWith(root)) { return }
+    return '/' + url.pathname.slice(root.length) + url.search + url.hash
   }
 
   let observer: ReturnType<typeof useObserver>
@@ -834,13 +858,16 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
 
   function escalate (e: Event) {
     const el = (e.target as Element | null)?.closest?.('a')
-    if (el && prefetched.has(el)) {
-      nuxtApp._prefetch?.promote(prefetchGroup(pathOf(el)))
+    const path = el && prefetched.has(el) && pathOf(el)
+    if (path) {
+      nuxtApp._prefetch?.promote(prefetchGroup(path))
     }
   }
 
   async function prefetch (el: Element) {
     if (!canPrefetch()) { return }
+    const path = pathOf(el)
+    if (!path) { return }
     prefetched.add(el)
     if (!listening) {
       listening = true
@@ -848,7 +875,6 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
         document.addEventListener(type, escalate, { capture: true, passive: true })
       }
     }
-    const path = pathOf(el)
     await Promise.all([
       nuxtApp.hooks.callHook('link:prefetch', path)?.catch(() => {}),
       prefetchRouteComponents(path, router),
@@ -865,9 +891,10 @@ function createInlineLinks (nuxtApp: NuxtApp): InlineLinks | false {
     router,
     onClick (e) {
       const anchor = e.currentTarget as Element
-      if (guardEvent(e, anchor)) {
+      const path = guardEvent(e, anchor) && pathOf(anchor)
+      if (path) {
         e.preventDefault()
-        router.push(pathOf(anchor)).catch(() => {})
+        router.push(path).catch(() => {})
       }
     },
     observe (vnode) {
