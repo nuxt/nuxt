@@ -256,6 +256,23 @@ describe('createClientOnly - attrs during hydration', () => {
       nuxtApp.isHydrating = false
     }
   })
+
+  it.each([
+    ['directly', { inheritAttrs: false }],
+    ['in a mixin', { mixins: [{ inheritAttrs: false }] }],
+    ['in an extended component', { extends: { inheritAttrs: false } }],
+  ])('should respect `inheritAttrs: false` declared %s', async (_, options) => {
+    const nuxtApp = useNuxtApp()
+    nuxtApp.isHydrating = true
+
+    try {
+      const wrapper = mount(createClientOnly({ ...options, render: () => h('div', 'content') }), { attrs: { id: 'client' } })
+      await flushPromises()
+      expect(wrapper.html()).toBe('<div>content</div>')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
 })
 
 describe('createClientOnly - useAsyncData during hydration', () => {

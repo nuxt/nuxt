@@ -1,4 +1,4 @@
-import { cloneVNode, createCommentVNode, createElementBlock, defineComponent, getCurrentInstance, h, onMounted, provide, shallowRef } from 'vue'
+import { cloneVNode, createCommentVNode, createElementBlock, defineComponent, getCurrentInstance, h, onBeforeMount, onMounted, provide, shallowRef } from 'vue'
 import type { Component, ComponentInternalInstance, ComponentOptions, DefineSetupFnComponent, FunctionalComponent, InjectionKey, RendererNode, Slot, SlotsType, VNode } from 'vue'
 import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '../nuxt'
@@ -134,11 +134,15 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     provide(clientOnlySymbol, true)
 
     if (nuxtApp.isHydrating) {
-      const { inheritAttrs } = instance
+      let inheritAttrs: boolean | undefined
       // remove existing directives during hydration
       const directives = extractDirectives(instance)
       // prevent attrs inheritance since a staticVNode is rendered before hydration
-      instance.inheritAttrs = false
+      // (`mixins` and `extends` are only resolved after setup)
+      onBeforeMount(() => {
+        inheritAttrs = instance.inheritAttrs
+        instance.inheritAttrs = false
+      })
 
       onMounted(() => {
         instance.inheritAttrs = inheritAttrs
