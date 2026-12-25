@@ -656,7 +656,7 @@ const NITRO_DEV_NODE_EXTERNALS_RE = new RegExp(`^(?:${NITRO_DEV_NODE_EXTERNALS.j
  */
 export function NitroDevExternalsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
   const runner = nitro.options.devServer?.runner || process.env.NITRO_DEV_RUNNER || 'node-worker'
-  const enabled = (runner === 'node-worker' || runner === 'node-process') && nuxt.options.nitro.noExternals !== true
+  const enabled = (runner === 'node-worker' || runner === 'node-process') && nitro.options.noExternals !== true
   const resolvedCache = new Map<string, string | undefined>()
   const nitroPkg = resolveModulePath('nitro/package.json', { from: [nuxt.options.rootDir, ...nuxt.options.modulesDir, import.meta.url], try: true })
   const nitroDir = nitroPkg && dirname(nitroPkg)

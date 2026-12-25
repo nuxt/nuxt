@@ -9,9 +9,9 @@ import { NitroDevExternalsPlugin } from '../src/vite.ts'
 const nitroDir = dirname(resolveModulePath('nitro/package.json', { from: import.meta.url }))
 const distDir = fileURLToPath(new URL('../src/', import.meta.url))
 
-function resolveId (importer: string | undefined, runner?: string) {
+function resolveId (importer: string | undefined, { runner, noExternals }: { runner?: string, noExternals?: boolean } = {}) {
   const nuxt = { options: { rootDir: distDir, modulesDir: [], nitro: {} } } as unknown as Nuxt
-  const plugin = NitroDevExternalsPlugin(nuxt, { options: { devServer: { runner } } } as unknown as Nitro)
+  const plugin = NitroDevExternalsPlugin(nuxt, { options: { devServer: { runner }, noExternals } } as unknown as Nitro)
   return (plugin.resolveId as unknown as { handler: (id: string, importer?: string) => string | undefined }).handler('h3', importer)
 }
 
@@ -27,6 +27,10 @@ describe('NitroDevExternalsPlugin', () => {
   })
 
   it('does nothing when the dev server does not run in Node', () => {
-    expect(resolveId('\0virtual', 'miniflare')).toBeUndefined()
+    expect(resolveId('\0virtual', { runner: 'miniflare' })).toBeUndefined()
+  })
+
+  it('does nothing when Nitro bundles every dependency', () => {
+    expect(resolveId('\0virtual', { noExternals: true })).toBeUndefined()
   })
 })
