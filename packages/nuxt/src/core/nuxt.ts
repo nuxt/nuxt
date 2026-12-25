@@ -49,6 +49,7 @@ import type { NuxtFramework } from './framework.ts'
 import { vueFramework } from './vue.ts'
 import { addAppPlugin, addBuiltinsAfterModules, addBuiltinsAfterServer, addBuiltinsBeforeModules } from './builtins.ts'
 import { stripDebugProxies, trackModuleMutations } from './debug-module-mutation.ts'
+import { addBuildDirReadme } from './build-dir-readme.ts'
 
 export function createNuxt (options: NuxtOptions): Nuxt {
   const hooks = createHooks<NuxtHooks>()
@@ -134,6 +135,8 @@ async function initNuxt (nuxt: Nuxt) {
       nuxt._devServerListener = server
     })
   }
+
+  addBuildDirReadme()
 
   if (!nuxt.options.compatibilityDate.default) {
     nuxt.options.compatibilityDate.default = fallbackCompatibilityDate
