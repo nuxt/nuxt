@@ -1,11 +1,11 @@
-import { readFile, readdir } from 'node:fs/promises'
-import { join, relative, resolve } from 'pathe'
+import { readFile, readdir, realpath, stat } from 'node:fs/promises'
+import { join, normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import { addDevServerHandler } from '@nuxt/kit'
-import { isWithinDir } from '@nuxt/kit/internal'
+import { isWithinDir, parseNodeModulePath } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtTemplate, RequestEvent } from 'nuxt/schema'
 
-import { isLoopbackAddress } from '../runtime/server/dev/peer.ts'
+import { createLocalDevGuard } from './chrome-devtools.ts'
 import { APP_SECRET_FILE } from './app-secret.ts'
 
 /**
@@ -20,15 +20,18 @@ import { APP_SECRET_FILE } from './app-secret.ts'
 const BUILD_DIR_URL = '/.nuxt/'
 const BUILD_DIR_PATH_RE = /^\/\.nuxt(?:\/|$)/
 const ID_PREFIX = '@id/'
-/** build output, caches and dev server state: not useful to list, though they can still be read */
+/** build output, caches and dev server state: omitted from listings, though still readable */
 const UNLISTED_DIRS = new Set(['dist', 'cache', 'manifest', 'vite'])
 const UNLISTED_FILES = new Set(['nuxt.lock', 'nuxt.json'])
-/** files that must not be served */
+/** files and server output directories that contain secrets (such as `appSecret`) and must not be served */
 const PRIVATE_FILES = new Set([APP_SECRET_FILE])
-/** virtual modules that must not be served: nitro's serialises the runtime config, including `appSecret` */
-const PRIVATE_MODULES = new Set(['#nitro/virtual/runtime-config'])
+const PRIVATE_DIRS = new Set(['dev', 'prerender'])
+const PRIVATE_MODULES = new Set([
+  '#nitro/virtual/runtime-config',
+  '#internal/nuxt/runtime-config-schema',
+  'virtual:nuxt-vite-server/runtime-config',
+])
 const WIN32_SEPARATOR_RE = /\\/
-const NODE_MODULES_PACKAGE_RE = /\/node_modules\/((?:@[^/]+\/)?[^/]+)\//g
 const TEXT_TYPE = 'text/plain; charset=utf-8'
 
 interface BuildDirEntry {
@@ -46,22 +49,38 @@ interface BuildDirResponse {
   body: string
 }
 
-/** Ids of virtual modules that have no path in the build directory. */
+function isPrivatePath (relativePath: string): boolean {
+  const lower = relativePath.toLowerCase()
+  if (PRIVATE_FILES.has(lower)) {
+    return true
+  }
+  const slash = lower.indexOf('/')
+  return PRIVATE_DIRS.has(slash === -1 ? lower : lower.slice(0, slash))
+}
+
+function isPrivateModuleId (id: string, buildDir: string): boolean {
+  if (PRIVATE_MODULES.has(id)) {
+    return true
+  }
+  const modulePath = id.startsWith('#build/') ? resolve(buildDir, id.slice('#build/'.length)) : normalize(id)
+  return isWithinDir(modulePath, buildDir) && isPrivatePath(relative(buildDir, modulePath))
+}
+
 function listModuleIds (nuxt: Nuxt) {
-  const { buildDir } = nuxt.options
+  const buildDir = resolve(nuxt.options.buildDir)
   // each template is stored under its absolute path and its `#build/` alias
   const ids = Object.keys(nuxt.vfs).filter(id => !id.startsWith('#build/') && !isWithinDir(id, buildDir) && !WIN32_SEPARATOR_RE.test(id))
   for (const source of nuxt._vfsSources || []) {
     ids.push(...source.keys())
   }
-  return [...new Set(ids)].filter(id => !PRIVATE_MODULES.has(id)).sort()
+  return [...new Set(ids)].filter(id => !isPrivateModuleId(id, buildDir)).sort()
 }
 
 async function readModule (nuxt: Nuxt, id: string) {
-  if (PRIVATE_MODULES.has(id)) {
+  if (isPrivateModuleId(id, resolve(nuxt.options.buildDir))) {
     return
   }
-  if (id in nuxt.vfs) {
+  if (Object.hasOwn(nuxt.vfs, id)) {
     return nuxt.vfs[id]
   }
   for (const source of nuxt._vfsSources || []) {
@@ -76,51 +95,61 @@ async function listFiles (dir: string, prefix = ''): Promise<string[]> {
   const files: string[] = []
   for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
     const path = prefix + entry.name
-    if (entry.isDirectory() && !(prefix === '' && UNLISTED_DIRS.has(entry.name))) {
-      files.push(...await listFiles(join(dir, entry.name), path + '/'))
-    } else if (entry.isFile() && !PRIVATE_FILES.has(path) && !(prefix === '' && UNLISTED_FILES.has(entry.name))) {
+    const lowerName = entry.name.toLowerCase()
+    if (entry.isDirectory()) {
+      if (!(prefix === '' && (UNLISTED_DIRS.has(lowerName) || PRIVATE_DIRS.has(lowerName)))) {
+        files.push(...await listFiles(join(dir, entry.name), path + '/'))
+      }
+    } else if (entry.isFile() && !isPrivatePath(path) && !(prefix === '' && UNLISTED_FILES.has(lowerName))) {
       files.push(path)
     }
   }
   return files
 }
 
-/** Nuxt's own templates, which have no `_path` as they are not added with `addTemplate`. */
-async function getCoreTemplateFilenames () {
-  // imported when needed, as `templates.ts` and `app.ts` import each other
-  const templates = await import('./templates.ts')
-  return new Set(Object.values(templates).map(template => template.filename))
+let coreTemplateFilenames: Promise<Set<string | undefined>> | undefined
+
+function getCoreTemplateFilenames () {
+  // `app.ts` and `templates.ts` import each other, so load `app.ts` first
+  return coreTemplateFilenames ??= import('./app.ts')
+    .then(() => import('./templates.ts'))
+    .then(templates => new Set(Object.values(templates).map(template => template.filename)))
 }
 
-/** The package (or project file) that added a template, if known. */
-function describeTemplateSource (template: NuxtTemplate, rootDir: string, coreTemplates: Set<string | undefined>) {
+function describeTemplateSource (template: NuxtTemplate | undefined, rootDir: string, coreTemplates: Set<string | undefined>) {
+  if (!template) {
+    return
+  }
   if (!template._path) {
     return coreTemplates.has(template.filename) ? 'nuxt' : undefined
   }
-  // the last `node_modules` segment is the package that called `addTemplate`
-  const packageName = [...template._path.matchAll(NODE_MODULES_PACKAGE_RE)].pop()?.[1]
-  return packageName || relative(rootDir, template._path)
-}
-
-async function createDescriber (nuxt: Nuxt) {
-  const coreTemplates = await getCoreTemplateFilenames()
-  return (path: string) => {
-    const template = nuxt.apps.default?.templates.find(t => t.filename === path)
-    return template ? describeTemplateSource(template, nuxt.options.rootDir, coreTemplates) : undefined
-  }
+  return parseNodeModulePath(template._path).name || relative(rootDir, template._path)
 }
 
 async function listBuildDir (nuxt: Nuxt): Promise<BuildDirEntry[]> {
-  const describe = await createDescriber(nuxt)
+  const [coreTemplates, diskFiles] = await Promise.all([
+    getCoreTemplateFilenames(),
+    listFiles(nuxt.options.buildDir),
+  ])
+  const templates = new Map<string, NuxtTemplate>()
+  for (const template of nuxt.apps.default?.templates || []) {
+    if (template.filename && !templates.has(template.filename)) {
+      templates.set(template.filename, template)
+    }
+  }
+  const describe = (path: string) => describeTemplateSource(templates.get(path), nuxt.options.rootDir, coreTemplates)
+
   const entries = new Map<string, BuildDirEntry>()
   for (const id in nuxt.vfs) {
     if (id.startsWith('#build/')) {
       const path = id.slice('#build/'.length)
-      entries.set(path, { path, virtual: true, source: describe(path) })
+      if (!isPrivatePath(path)) {
+        entries.set(path, { path, virtual: true, source: describe(path) })
+      }
     }
   }
   // templates written to disk are in both, and listed as on disk
-  for (const path of await listFiles(nuxt.options.buildDir)) {
+  for (const path of diskFiles) {
     entries.set(path, { path, virtual: false, source: describe(path) })
   }
   const files = [...entries.values()].sort((a, b) => a.path.localeCompare(b.path))
@@ -129,30 +158,49 @@ async function listBuildDir (nuxt: Nuxt): Promise<BuildDirEntry[]> {
 }
 
 async function readBuildDir (nuxt: Nuxt, path: string): Promise<(BuildDirEntry & { content: string }) | undefined> {
-  if (path.startsWith(ID_PREFIX)) {
-    let id: string
-    try {
-      id = decodeURIComponent(path.slice(ID_PREFIX.length))
-    } catch {
-      return
-    }
-    const content = await readModule(nuxt, id)
-    return content === undefined ? undefined : { path, virtual: true, content }
-  }
-  const { buildDir } = nuxt.options
+  const buildDir = resolve(nuxt.options.buildDir)
   const file = resolve(buildDir, path)
-  // case-insensitive file systems (macOS, Windows) open `APP-SECRET` as `app-secret`
-  if (!file.startsWith(withTrailingSlash(buildDir)) || PRIVATE_FILES.has(relative(buildDir, file).toLowerCase())) {
+  if (file === buildDir || !isWithinDir(file, buildDir)) {
     return
   }
-  const virtualContent = nuxt.vfs['#build/' + path]
-  const diskContent = await readFile(file, 'utf8').catch(() => undefined)
+  const relPath = relative(buildDir, file)
+  if (isPrivatePath(relPath)) {
+    return
+  }
+
+  const virtualKey = '#build/' + relPath
+  const virtualContent = Object.hasOwn(nuxt.vfs, virtualKey) ? nuxt.vfs[virtualKey] : undefined
+  let onDisk = false
+  let diskContent: string | undefined
+
+  const [canonicalBuildDir, canonicalFile] = await Promise.all([
+    realpath(buildDir).then(normalize).catch(() => undefined),
+    realpath(file).then(normalize).catch(() => undefined),
+  ])
+  if (canonicalFile) {
+    if (!canonicalBuildDir || canonicalFile === canonicalBuildDir || !isWithinDir(canonicalFile, canonicalBuildDir) || isPrivatePath(relative(canonicalBuildDir, canonicalFile))) {
+      return
+    }
+    if (virtualContent !== undefined) {
+      onDisk = await stat(canonicalFile).then(s => s.isFile(), () => false)
+    } else {
+      diskContent = await readFile(canonicalFile, 'utf8').catch(() => undefined)
+      onDisk = diskContent !== undefined
+    }
+  }
+
   const content = virtualContent ?? diskContent
   if (content === undefined) {
     return
   }
-  const describe = await createDescriber(nuxt)
-  return { path, virtual: diskContent === undefined, source: describe(path), content }
+  const coreTemplates = await getCoreTemplateFilenames()
+  const template = nuxt.apps.default?.templates.find(t => t.filename === relPath)
+  return {
+    path: relPath,
+    virtual: !onDisk,
+    source: describeTemplateSource(template, nuxt.options.rootDir, coreTemplates),
+    content,
+  }
 }
 
 function renderListing (nuxt: Nuxt, dir: string, entries: BuildDirEntry[]) {
@@ -164,7 +212,12 @@ function renderListing (nuxt: Nuxt, dir: string, entries: BuildDirEntry[]) {
       modules.push(decodeURIComponent(entry.path.slice(ID_PREFIX.length)))
     } else if (entry.virtual) {
       const source = entry.source || 'unknown'
-      virtual.set(source, [...virtual.get(source) || [], entry.path])
+      const group = virtual.get(source)
+      if (group) {
+        group.push(entry.path)
+      } else {
+        virtual.set(source, [entry.path])
+      }
     } else {
       onDisk.push(entry.path)
     }
@@ -180,7 +233,6 @@ function renderListing (nuxt: Nuxt, dir: string, entries: BuildDirEntry[]) {
         'Append a path to this URL to read a file (`routes.mjs` is `#build/routes.mjs`), or a directory with a trailing `/`. Send `accept: application/json` for JSON.',
         '',
       ]
-  // Nuxt's own files first, then by package
   const sources = [...virtual.keys()].sort((a, b) => Number(b === 'nuxt') - Number(a === 'nuxt') || a.localeCompare(b))
   if (sources.length) {
     lines.push('## In memory only, by what adds them', '', ...sources.map(source => `- ${source}: ${virtual.get(source)!.join(', ')}`), '')
@@ -203,10 +255,27 @@ export async function handleBuildDirRequest (nuxt: Nuxt, pathname: string, accep
   // some browsers download `text/markdown` rather than show it
   const markdownType = accept?.includes('text/html') ? TEXT_TYPE : 'text/markdown; charset=utf-8'
   const encodedPath = pathname.slice(BUILD_DIR_URL.length)
+
+  if (encodedPath.startsWith(ID_PREFIX) && encodedPath !== ID_PREFIX) {
+    let id: string
+    try {
+      id = decodeURIComponent(encodedPath.slice(ID_PREFIX.length))
+    } catch {
+      return { status: 400, type: TEXT_TYPE, body: 'Malformed path.\n' }
+    }
+    const content = await readModule(nuxt, id)
+    if (content === undefined) {
+      return { status: 404, type: markdownType, body: `\`${BUILD_DIR_URL}${encodedPath}\` was not found. \`${BUILD_DIR_URL}\` lists every file.\n` }
+    }
+    const entry: BuildDirEntry & { content: string } = { path: encodedPath, virtual: true, content }
+    return json
+      ? { status: 200, type: 'application/json', body: JSON.stringify(entry) }
+      : { status: 200, type: TEXT_TYPE, body: content }
+  }
+
   let path: string
   try {
-    // a module id stays encoded, as it is listed
-    path = encodedPath.startsWith(ID_PREFIX) ? encodedPath : decodeURI(encodedPath)
+    path = decodeURIComponent(encodedPath)
   } catch {
     return { status: 400, type: TEXT_TYPE, body: 'Malformed path.\n' }
   }
@@ -237,19 +306,25 @@ const RESPONSE_HEADERS = {
 }
 
 /**
- * Answers a request for the build directory, as a portable dev server handler.
+ * Handles requests for the build directory as a portable dev server handler.
  *
- * It discloses local state (generated code, server virtual modules), so trust follows the
- * socket, as for the other dev endpoints: origin headers are forgeable over a direct connection.
+ * Requires both a loopback peer address and a local allowed-host request so neither
+ * non-loopback clients nor DNS-rebinding pages can read local build state.
  */
 export function createBuildDirHandler (nuxt: Nuxt): (event: RequestEvent) => Promise<Response> {
+  const isTrustedRequest = createLocalDevGuard(nuxt)
   return async (event) => {
-    // the server runtime's request (srvx) exposes the peer address
-    const trusted = isLoopbackAddress((event.req as Request & { ip?: string }).ip)
-    const response = trusted
-      ? await handleBuildDirRequest(nuxt, event.url.pathname, event.req.headers.get('accept')) ?? { status: 404, type: TEXT_TYPE, body: '' }
-      : { status: 403, type: TEXT_TYPE, body: 'Forbidden' }
-    return new Response(response.body, { status: response.status, headers: { ...RESPONSE_HEADERS, 'content-type': response.type } })
+    if (!isTrustedRequest(event)) {
+      return new Response('Forbidden', { status: 403, headers: { ...RESPONSE_HEADERS, 'content-type': TEXT_TYPE } })
+    }
+    if (event.req.method !== 'GET' && event.req.method !== 'HEAD') {
+      return new Response('Method Not Allowed', { status: 405, headers: { ...RESPONSE_HEADERS, 'allow': 'GET, HEAD', 'content-type': TEXT_TYPE } })
+    }
+    const response = await handleBuildDirRequest(nuxt, event.url.pathname, event.req.headers.get('accept')) ?? { status: 404, type: TEXT_TYPE, body: '' }
+    return new Response(event.req.method === 'HEAD' ? null : response.body, {
+      status: response.status,
+      headers: { ...RESPONSE_HEADERS, 'content-type': response.type },
+    })
   }
 }
 

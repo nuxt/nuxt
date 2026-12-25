@@ -69,11 +69,19 @@ export function toDevToolsPath (path: string, env: NodeJS.ProcessEnv = process.e
   return platform === 'win32' ? path.replaceAll('/', '\\') : path
 }
 
-export function createChromeDevtoolsHandler (nuxt: Nuxt): (event: RequestEvent) => Promise<string | { workspace: { uuid: string, root: string } }> {
+export function createLocalDevGuard (nuxt: Nuxt): (event: Pick<RequestEvent, 'req'>) => boolean {
   let viteAllowedHosts: string[] | true | undefined
   nuxt.hook('vite:serverCreated', (server) => {
     viteAllowedHosts = server.config.server.allowedHosts
   })
+  return (event) => {
+    const allowedHosts = toDevAllowedHosts(resolveAllowedHosts(nuxt.options, viteAllowedHosts))
+    return isLoopbackAddress(getPeerIP(event)) && isLocalDevRequest(event, allowedHosts)
+  }
+}
+
+export function createChromeDevtoolsHandler (nuxt: Nuxt): (event: RequestEvent) => Promise<string | { workspace: { uuid: string, root: string } }> {
+  const isTrustedRequest = createLocalDevGuard(nuxt)
 
   let projectConfiguration: Promise<{ uuid: string }> | undefined
   const getProjectConfiguration = () => projectConfiguration ??= (async () => {
@@ -93,8 +101,7 @@ export function createChromeDevtoolsHandler (nuxt: Nuxt): (event: RequestEvent) 
   })()
 
   return async (event) => {
-    const allowedHosts = toDevAllowedHosts(resolveAllowedHosts(nuxt.options, viteAllowedHosts))
-    if (!isLoopbackAddress(getPeerIP(event)) || !isLocalDevRequest(event, allowedHosts)) {
+    if (!isTrustedRequest(event)) {
       event.res.status = 403
       return 'Forbidden'
     }
