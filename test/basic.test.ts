@@ -1798,44 +1798,29 @@ describe('composables', () => {
     await page.close()
   })
 
-  it.skipIf(!once)('`callOnce` navigation mode in middleware should survive hydration', async () => {
+  it.skipIf(!once)('`callOnce` navigation mode in middleware should survive hydration and rerun on client navigation', async () => {
     const html = await $fetch<string>('/once-nav-mw')
 
     expect(html).toContain('once-nav-mw.vue')
     expect(html).toContain('once-mw: 1')
+    expect(html).toContain('once-plugin-mw: 1')
+    expect(html).toContain('once-mw-skip: 1')
     expect(html).toContain('once-mw-nav')
+
+    const res = await fetch('/once-nav-mw?redirect=1', { redirect: 'manual' })
+    expect(res.status).toEqual(302)
+    expect(res.headers.get('location')).toEqual('/once-nav-mw?redirect=2')
+    expect(res.headers.get('x-once-redir')).toEqual('1')
 
     const { page } = await renderPage('/once-nav-mw')
     expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 1')
-    await page.close()
-  })
-
-  it.skipIf(!once)('`callOnce` navigation mode should reuse a plugin key in middleware on the initial server navigation', async () => {
-    const html = await $fetch<string>('/once-nav-plugin')
-
-    expect(html).toContain('once-nav-plugin.vue')
-    expect(html).toContain('once-plugin-mw: 1')
-  })
-
-  it.skipIf(!once)('`callOnce` navigation mode should keep a middleware key across an internal server redirect', async () => {
-    const res = await fetch('/navigate-once-redir', { redirect: 'manual' })
-
-    expect(res.status).toEqual(302)
-    expect(res.headers.get('location')).toEqual('/navigate-once-redir-dest')
-    expect(res.headers.get('x-once-redir')).toEqual('1')
-  })
-
-  it.skipIf(!once)('`callOnce` navigation mode should expire a skipped hydration key on the next client navigation', async () => {
-    const html = await $fetch<string>('/once-nav-skip')
-
-    expect(html).toContain('once-nav-skip.vue')
-    expect(html).toContain('once-mw-skip: 1')
-
-    const { page } = await renderPage('/once-nav-skip')
+    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 1')
     expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 1')
 
-    await page.click('#once-nav-skip-next')
-    await page.waitForFunction(() => window.useNuxtApp?.()?._route.fullPath === '/once-nav-skip?n=1')
+    await page.click('#once-nav-next')
+    await page.waitForFunction(() => window.useNuxtApp?.()?._route.fullPath === '/once-nav-mw?n=1')
+    expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 2')
+    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 2')
     expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 2')
     await page.close()
   })

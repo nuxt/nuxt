@@ -130,7 +130,7 @@ describe('universal router', () => {
     expect(calls).toEqual([])
   })
 
-  it('keeps a navigation-mode callOnce key when middleware runs', async () => {
+  it('keeps a navigation-mode callOnce key across middleware and redirects', async () => {
     const nuxtApp = useNuxtApp()
     let calls = 0
     const removeMiddleware = addRouteMiddleware(async (to) => {
@@ -140,20 +140,28 @@ describe('universal router', () => {
       await callOnce('universal-call-once-mw', () => {
         calls++
       }, { mode: 'navigation' })
+      if (to.path === '/call-once-mw-redir') {
+        return navigateTo('/call-once-mw-dest')
+      }
     })
-
-    try {
-      await navigateTo('/call-once-mw-1')
-      expect(calls).toBe(1)
-      expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(true)
-
-      await navigateTo('/call-once-mw-2')
-      expect(calls).toBe(2)
-    } finally {
+    onTestFinished(() => {
       removeMiddleware()
       nuxtApp.payload.once.delete('universal-call-once-mw')
       nuxtApp.payload.onceNav?.delete('universal-call-once-mw')
-    }
+    })
+
+    await navigateTo('/call-once-mw-1')
+    expect(calls).toBe(1)
+    expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(true)
+
+    await navigateTo('/call-once-mw-redir')
+    expect(useRouter().currentRoute.value.fullPath).toBe('/call-once-mw-dest')
+    expect(calls).toBe(2)
+    expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(true)
+
+    await navigateTo('/call-once-other')
+    expect(nuxtApp.payload.once.has('universal-call-once-mw')).toBe(false)
+    expect(nuxtApp.payload.onceNav?.has('universal-call-once-mw')).toBe(false)
   })
 })
 

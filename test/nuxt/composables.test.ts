@@ -2243,35 +2243,32 @@ describe('callOnce', () => {
     })
 
     // https://github.com/nuxt/nuxt/issues/31483
-    it.runIf(options?.mode === 'navigation')('should keep the key when called from route middleware', async () => {
+    it.runIf(options?.mode === 'navigation')('should keep the key when called from route middleware and across redirects', async () => {
       const fn = vi.fn()
       const removeMiddleware = addRouteMiddleware(async (to) => {
         if (!to.path.startsWith('/call-once-mw')) {
           return
         }
         await callOnce('call-once-mw-key', fn, { mode: 'navigation' })
+        if (to.path === '/call-once-mw-redir') {
+          return navigateTo('/call-once-mw-dest')
+        }
       })
-      onTestFinished(() => {
-        removeMiddleware()
-        nuxtApp.payload.once.delete('call-once-mw-key')
-      })
+      onTestFinished(removeMiddleware)
 
       await navigateTo('/call-once-mw-1')
       expect(fn).toHaveBeenCalledTimes(1)
       expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(true)
+      expect(nuxtApp.payload.onceNav?.has('call-once-mw-key')).toBe(true)
 
-      await navigateTo('/call-once-mw-2')
+      await navigateTo('/call-once-mw-redir')
+      expect(useRouter().currentRoute.value.fullPath).toBe('/call-once-mw-dest')
       expect(fn).toHaveBeenCalledTimes(2)
-    })
+      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(true)
 
-    it.runIf(options?.mode === 'navigation')('should drop tracked navigation keys after they expire', async () => {
-      const fn = vi.fn()
-      await callOnce('nav-clear', fn, { mode: 'navigation' })
-      expect(nuxtApp.payload.onceNav?.has('nav-clear')).toBe(true)
-
-      await navigateTo('/nav-clear-away')
-      expect(nuxtApp.payload.once.has('nav-clear')).toBe(false)
-      expect(nuxtApp.payload.onceNav?.has('nav-clear')).toBe(false)
+      await navigateTo('/call-once-other')
+      expect(nuxtApp.payload.once.has('call-once-mw-key')).toBe(false)
+      expect(nuxtApp.payload.onceNav?.has('call-once-mw-key')).toBe(false)
     })
 
     it.runIf(options?.mode === 'navigation')('should rerun on every consecutive navigation', async () => {
@@ -2382,8 +2379,17 @@ describe('callOnce', () => {
       await expect(execute()).rejects.toThrow('fail')
       expect(fn).toHaveBeenCalledTimes(1)
 
-      await execute()
-      expect(fn).toHaveBeenCalledTimes(2)
+      if (options?.mode === 'navigation') {
+        expect(nuxtApp.payload.onceNav?.has('retry-key')).toBe(false)
+        await callOnce('retry-key', fn, { mode: 'render' })
+        expect(fn).toHaveBeenCalledTimes(2)
+        await navigateTo('/call-once-retry-cleanup')
+        await callOnce('retry-key', fn, { mode: 'render' })
+        expect(fn).toHaveBeenCalledTimes(2)
+      } else {
+        await execute()
+        expect(fn).toHaveBeenCalledTimes(2)
+      }
     })
   })
 })

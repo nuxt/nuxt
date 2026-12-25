@@ -274,7 +274,6 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
       data: shallowReactive({}),
       state: reactive({}),
       once: new Set<string>(),
-      onceNav: new Set<string>(),
       _errors: shallowReactive({}),
     }),
     static: {

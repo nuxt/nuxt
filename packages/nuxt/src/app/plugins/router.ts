@@ -161,11 +161,15 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
 
     const route: Route = reactive(getRouteFromPath(initialURL, baseURL))
     let navigationCounter = 0
-    async function handleNavigation (url: string | Partial<Route>, replace?: boolean): Promise<void> {
+    async function handleNavigation (url: string | Partial<Route>, replace?: boolean, isRedirect?: boolean): Promise<void> {
       const navigationId = ++navigationCounter
       try {
         // Resolve route
         const to = getRouteFromPath(url, baseURL)
+
+        if (import.meta.client && !isRedirect) {
+          resetCallOnceNavigationKeys(nuxtApp)
+        }
 
         // Run beforeEach hooks, bailing if a later navigation supersedes this one (#31762)
         for (const middleware of hooks['navigate:before']) {
@@ -174,7 +178,7 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
           // Cancel navigation
           if (result === false || result instanceof Error) { return }
           // Redirect
-          if (typeof result === 'string' && result.length) { return await handleNavigation(result, true) }
+          if (typeof result === 'string' && result.length) { return await handleNavigation(result, true, true) }
         }
 
         for (const handler of hooks['resolve:before']) {
@@ -353,10 +357,6 @@ const plugin: Plugin<{ route: Route, router: Router }> & ObjectPlugin<{ route: R
           }
         }
       }
-
-      router.beforeEach(() => {
-        resetCallOnceNavigationKeys(nuxtApp)
-      })
 
       router.beforeEach(async (to, from) => {
         if (import.meta.server) {

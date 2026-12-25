@@ -286,11 +286,17 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     // documents: a client-side navigation would render them with (and keep
     // alive) the JavaScript they are meant to be served without
     if (import.meta.client) {
+      let lastNavigation: RouteLocationNormalized | RouteLocationNormalized['redirectedFrom']
       router.beforeEach((to) => {
         if (nuxtApp.isHydrating) { return }
         if (getRouteRules({ path: to.path }).noScripts) {
           window.location.assign(router.resolve(to.fullPath).href)
           return false
+        }
+        const navigation = to.redirectedFrom ?? to
+        if (lastNavigation !== navigation) {
+          lastNavigation = navigation
+          resetCallOnceNavigationKeys(nuxtApp)
         }
       })
     }
@@ -309,9 +315,6 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const initialLayout = nuxtApp.payload.state._layout
-    router.beforeEach(() => {
-      resetCallOnceNavigationKeys(nuxtApp)
-    })
     let runningMiddleware = 0
     router.beforeEach(async (to, from) => {
       if (import.meta.server) {
