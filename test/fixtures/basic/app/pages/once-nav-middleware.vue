@@ -1,9 +1,6 @@
 <script setup>
 definePageMeta({
-  middleware: defineNuxtRouteMiddleware(async () => {
-    const counter = useState('once-middleware', () => 0)
-    await callOnce('once-middleware', () => { counter.value++ }, { mode: 'navigation' })
-  }),
+  middleware: 'once-nav',
 })
 
 const counter = useState('once-middleware')
