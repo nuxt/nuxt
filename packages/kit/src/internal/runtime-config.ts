@@ -977,40 +977,20 @@ function expandSchemaDefaults (node: RuntimeConfigSchemaNode): RuntimeConfigSche
 }
 
 /**
- * Merge a server builder's runtime config with Nuxt's `runtimeConfig`: keep any keys the builder
- * added or overrode, fill keys only present on Nuxt's config, and restore `null` defaults that
- * the builder coerced to `''`.
+ * The runtime config a server builder resolved, with the `null` defaults in Nuxt's `runtimeConfig`
+ * that the builder dropped or coerced to `''` restored. Any other key the builder's config does not
+ * have was removed from it, and stays out of the server.
  */
 export function resolveServerRuntimeConfig (nuxtConfig: Record<string, unknown> | undefined, builderConfig: Record<string, unknown> | undefined): Record<string, unknown> {
   if (!builderConfig) {
     return klona(nuxtConfig ?? {})
   }
-  const merged = klona(builderConfig)
-  if (nuxtConfig) {
-    fillMissingAndNulls(merged, nuxtConfig)
-  }
-  return merged
+  const resolved = klona(builderConfig)
+  restoreNestedNulls(resolved, nuxtConfig)
+  return resolved
 }
 
-function fillMissingAndNulls (target: Record<string, unknown>, source: Record<string, unknown>): void {
-  for (const key in source) {
-    if (!Object.hasOwn(source, key) || key === '__proto__') {
-      continue
-    }
-    const sourceValue = source[key]
-    if (!Object.hasOwn(target, key) || target[key] === undefined) {
-      target[key] = klona(sourceValue)
-    } else if (sourceValue === null && target[key] === '') {
-      target[key] = null
-    } else if (Array.isArray(target[key]) && Array.isArray(sourceValue)) {
-      restoreNestedNulls(target[key], sourceValue)
-    } else if (isPlainRecord(target[key]) && isPlainRecord(sourceValue)) {
-      fillMissingAndNulls(target[key], sourceValue)
-    }
-  }
-}
-
-/** Restore the `null` values within an array, unless its length changed and its items no longer line up. */
+/** Arrays whose length changed are left as they are, as their items no longer line up. */
 function restoreNestedNulls (target: unknown, source: unknown): void {
   if (Array.isArray(target) && Array.isArray(source)) {
     if (target.length !== source.length) {
@@ -1021,7 +1001,10 @@ function restoreNestedNulls (target: unknown, source: unknown): void {
   }
   const values = target as Record<string, unknown>
   for (const [key, value] of Object.entries(source)) {
-    if (value === null && values[key] === '') {
+    if (key === '__proto__') {
+      continue
+    }
+    if (value === null && (values[key] === undefined || values[key] === '')) {
       values[key] = null
     } else {
       restoreNestedNulls(values[key], value)

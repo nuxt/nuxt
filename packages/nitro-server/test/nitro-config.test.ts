@@ -862,6 +862,32 @@ describe('nitro config from nuxt options', () => {
     })
   })
 
+  it.each([
+    ['replaces the runtime config in `nitro:config`', {
+      'nitro:config' (config: NitroConfig) {
+        const { secret: _secret, ...rest } = config.runtimeConfig!
+        config.runtimeConfig = { ...rest, public: {} }
+      },
+    }],
+    ['deletes from the runtime config in `nitro:init`', {
+      'nitro:init' (nitro: Nitro) {
+        delete nitro.options.runtimeConfig.secret
+        delete (nitro.options.runtimeConfig.public as Record<string, unknown>).hidden
+      },
+    }],
+  ])('leaves out keys when a module %s', async (_label, hooks) => {
+    await withNitro({
+      modules: [(_options: unknown, nuxt: Nuxt) => { nuxt.hooks.addHooks(hooks as never) }],
+      runtimeConfig: { secret: 'secret', plainNull: null, public: { hidden: 'hidden' } } as NuxtConfig['runtimeConfig'],
+    }, async (nitro) => {
+      const { default: schema, runtimeConfig } = await loadSchemaModule(nitro)
+      expect(runtimeConfig).not.toHaveProperty('secret')
+      expect(runtimeConfig.public).toEqual({})
+      expect(runtimeConfig.plainNull).toBeNull()
+      expect(schema.p).not.toHaveProperty('secret')
+    })
+  })
+
   it('merges `nitro.tracingChannel` over `tracingChannel`', async () => {
     await withNitro({
       tracingChannel: { h3: false },

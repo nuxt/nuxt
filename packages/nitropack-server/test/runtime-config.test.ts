@@ -97,7 +97,7 @@ describe('getRuntimeConfigSchemaModule', () => {
     const [schema, runtimeConfig, ...rest] = getRuntimeConfigSchemaModule(nuxt, nitro).split('\n')
     expect(rest.join('\n')).not.toContain('strictPaths')
     expect(JSON.parse(schema!.replace(/^export default /, ''))).toMatchObject({ p: { token: 's', port: 'n', nullable: { o: ['z', 's'] } }, r: ['token'] })
-    expect(JSON.parse(runtimeConfig!.replace(/^export const runtimeConfig = /, ''))).toEqual({ token: '', port: 3000, nullable: null, public: {}, app: {} })
+    expect(JSON.parse(runtimeConfig!.replace(/^export const runtimeConfig = /, ''))).toEqual({ token: '', port: 3000, nullable: null, public: {} })
     expect(rest).toEqual([
       'export const skipEnvPaths = ["app.buildAssetsDir","app.buildId","app.baseURL"]',
       'export const buildTimeValues = {"app.buildAssetsDir":"/_nuxt/","app.buildId":"build-id","app.baseURL":"/"}',

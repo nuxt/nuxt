@@ -652,14 +652,15 @@ describe('resolveServerRuntimeConfig', () => {
     vi.restoreAllMocks()
   })
 
-  it('should restore null defaults without duplicating arrays or overwriting builder overrides', () => {
+  it('should only restore null defaults, without adding keys the builder left out', () => {
     mockKlona.mockImplementation(value => structuredClone(value))
     const nuxtConfig = {
       count: null,
       overridden: null,
       tags: ['a'],
       nested: { url: null, onlyInNuxt: 'yes' },
-      addedLate: { k: 1 },
+      onlyInNuxt: { k: 1 },
+      dropped: null,
     }
     const builderConfig = {
       count: '',
@@ -673,8 +674,8 @@ describe('resolveServerRuntimeConfig', () => {
       count: null,
       overridden: 42,
       tags: ['a'],
-      nested: { url: null, onlyInBuilder: 'nitro', onlyInNuxt: 'yes' },
-      addedLate: { k: 1 },
+      nested: { url: null, onlyInBuilder: 'nitro' },
+      dropped: null,
       nitro: { openAPI: { route: '/_openapi.json' } },
     })
   })
