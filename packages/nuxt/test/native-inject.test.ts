@@ -18,6 +18,7 @@ const modules: Record<string, string> = {
     import stub from '/stub.js'
     import load from '/load.js'
     import withAttr from '/with-attr.js'
+    import { helper as exportedHelper, value as exportedValue } from '/exported.js'
     import dep from '/node_modules/dep/index.js'
     import included from '/node_modules/included/index.js'
     import virtual from 'virtual:provided'
@@ -32,6 +33,8 @@ const modules: Record<string, string> = {
       stub: stub(),
       fetch: load(),
       withAttr,
+      exportedHelper: exportedHelper(),
+      exportedValue,
       dep, included, virtual, query, excluded,
       key, mounted, order,
     }
@@ -60,6 +63,7 @@ const modules: Record<string, string> = {
   '/stub.js': 'export default () => useScriptStub()',
   '/load.js': 'export default () => $fetch()',
   '/with-attr.js': 'export default jsonData.ok',
+  '/exported.js': 'const value = helper(); export { helper, value }',
   '/data.json': '{"ok":true}',
   '#app/composables/script-stubs': `export const useScriptStub = () => 'stub'`,
   '#build/fetch': `export const $fetch = () => 'fetch'`,
@@ -158,6 +162,8 @@ it('respects Nuxt filters and injects imports before other transforms', async ()
     stub: 'stub',
     fetch: 'fetch',
     withAttr: true,
+    exportedHelper: 'helper',
+    exportedValue: 'helper',
     dep: 'undefined',
     included: 'function',
     virtual: 'function',
@@ -171,8 +177,8 @@ it('respects Nuxt filters and injects imports before other transforms', async ()
   expect(native.scriptOnlyHtml).toBe(js.scriptOnlyHtml)
   expect(native.values).toEqual(js.values)
   expect(native.sawFlatPlugins).toBe(true)
-  expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/ScriptOnly.vue', '/custom.js', '/key.js', '/main.js', '/mounted.js', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/state.js', '/stub.js', '/utils.js', '/with-attr.js'])
-  expect(native.transformed).toEqual(['\0provided.js', '/App.vue', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/stub.js', '/with-attr.js'])
+  expect(js.transformed).toEqual(['\0provided.js', '/App.vue', '/ScriptOnly.vue', '/custom.js', '/exported.js', '/key.js', '/main.js', '/mounted.js', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/state.js', '/stub.js', '/utils.js', '/with-attr.js'])
+  expect(native.transformed).toEqual(['\0provided.js', '/App.vue', '/exported.js', '/node_modules/included/index.js', '/ordered.js', '/other.js', '/stub.js', '/with-attr.js'])
 })
 
 it.each<[string, Partial<UnimportOptions>]>([

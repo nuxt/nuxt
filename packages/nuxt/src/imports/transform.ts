@@ -19,6 +19,7 @@ const DOLLAR_FETCH_RE = /(?<![\w$.])\$fetch\b/
 const SCRIPT_STUBS = '#app/composables/script-stubs'
 const NATIVE_JS_ID_RE = new RegExp('^[^?]*' + JS_ID_RE.source)
 const NATIVE_MODULE_TYPES = new Set(['js', 'jsx', 'ts', 'tsx'])
+const LOCAL_EXPORT_RE = /\bexport\s*\{[^}]*\}(?!\s*from\b)/
 const IDENT_RE = /[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*/gu
 
 interface TransformPluginOptions {
@@ -510,7 +511,7 @@ export const TransformPlugin = ({ ctx, options, sourcemap, refreshImports, getIm
                 if (from === SCRIPT_STUBS || skipped.has(name) || (source && source !== from)) { return true }
                 source = from
               }
-              return false
+              return !!source && LOCAL_EXPORT_RE.test(code)
             })
 
             return {
