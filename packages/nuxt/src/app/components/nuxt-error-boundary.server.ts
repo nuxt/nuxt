@@ -1,13 +1,13 @@
 import { defineComponent, getCurrentInstance, onErrorCaptured, useId } from 'vue'
 import type { ComponentPublicInstance, DefineSetupFnComponent, SlotsType, VNode } from 'vue'
 import { ssrRenderSlot } from 'vue/server-renderer'
-import { stringify } from 'devalue'
 
 import { useNuxtApp } from '../nuxt'
 import type { NuxtApp } from '../nuxt'
 import { clearNuxtState, useState } from '../composables/state'
 import { _invokeAppErrorHandler, createError, isUntrustedError } from '../composables/error'
 import type { NuxtError } from '../composables/error'
+import { stringifyPayload } from '../internal/stringify-payload'
 import { createIdScope, isVaporSlot, resetIdScope } from './utils'
 import { captureTeleports, createBuffer, settleBuffer } from './ssr-buffer'
 import type { SSRBuffer, SSRBufferItem } from './ssr-buffer'
@@ -46,7 +46,7 @@ const noop = () => {}
 
 function canSerialise (getValue: () => unknown, nuxtApp: NuxtApp): boolean {
   try {
-    stringify(getValue(), nuxtApp.ssrContext?.['~payloadReducers'])
+    stringifyPayload(getValue(), nuxtApp.ssrContext?.['~payloadReducers'])
     return true
   } catch {
     return false

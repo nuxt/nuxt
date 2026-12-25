@@ -1238,7 +1238,7 @@ describe('compiled route rules', () => {
   })
 
   it('should only use `force-cache` for immutable prerendered payloads', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{"payload":[{"data":1},{}]}')))
     try {
       await loadPayload('/pre/thing')
       expect(fetchSpy.mock.calls[0]![1]).toMatchObject({ cache: 'force-cache' })
@@ -1255,7 +1255,7 @@ describe('compiled route rules', () => {
   })
 
   it('should match route rules once per payload load', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{"payload":[{"data":1},{}]}')))
     try {
       routeRulesMatcher.calls = 0
       await loadPayload('/pre/matched', { fresh: true })

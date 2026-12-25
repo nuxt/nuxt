@@ -21,6 +21,10 @@ const devReducers: Record<string, (data: any) => any> = {
   Symbol: data => typeof data === 'symbol' ? data.description ?? '' : undefined,
 }
 
+function reduceRegExp (data: any) {
+  return Object.prototype.toString.call(data) === '[object RegExp]' ? [data.source, data.flags] : undefined
+}
+
 interface NuxtDevAsyncContext {
   logs: LogObject[]
   event: H3Event
@@ -29,6 +33,7 @@ interface NuxtDevAsyncContext {
 function appendLogs (ctx: NuxtDevAsyncContext, bodyAppend: string[]) {
   try {
     const reducers = Object.assign(Object.create(null), devReducers, ctx.event.context['~payloadReducers'])
+    reducers.RegExp ??= reduceRegExp
     bodyAppend.unshift(`<script type="application/json" data-nuxt-logs="${appId}">${stringify(ctx.logs, reducers)}</script>`)
   } catch (e) {
     serverDiagnostics.NUXT_E8003({ error: e instanceof Error ? e.toString() : undefined, cause: e })

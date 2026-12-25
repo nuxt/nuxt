@@ -162,6 +162,10 @@ Nuxt exposes the following properties through `ssrContext`:
   })
   ```
 
+  A reducer is only called with objects and functions. Return the data to send to the client, which can be any value the payload supports, or a falsy value to leave the object to other reducers.
+
+  The names of types that payloads already support, such as `Date`, `Map`, `RegExp` or `URL`, are reserved.
+
 ### `isHydrating`
 
 Use `nuxtApp.isHydrating` (boolean) to check if the Nuxt app is hydrating on the client side.

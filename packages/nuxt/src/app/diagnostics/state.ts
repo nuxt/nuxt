@@ -65,5 +65,10 @@ export const stateDiagnostics = !import.meta.dev
           fix: 'Set the cookie in a plugin, route middleware, or the setup of a page or layout that no async component of your own wraps, which run before the headers are sent, or opt the route out of streaming with `routeRules: { \'/path\': { streaming: false } }`.',
           docs: false,
         },
+        NUXT_E7013: {
+          why: (p: { name: string }) => `A payload reducer or reviver is named \`${p.name}\`, which is reserved for a built-in type.`,
+          fix: 'Remove it if the built-in support is enough, or use another name in both `definePayloadReducer` and `definePayloadReviver`.',
+          docs: false,
+        },
       },
     })

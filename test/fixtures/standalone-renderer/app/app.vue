@@ -16,6 +16,18 @@ if (path.startsWith('/prefetch-links')) {
     ssrContext!.payload.prefetchLinks = [{ rel: 'preload', as: 'script', href: '/next-page.js' }]
   })
 }
+if (path.startsWith('/regexp')) {
+  await useAsyncData('patterns', () => Promise.resolve([/a\/b/gi, /<\/script>/, /["'`]/u]))
+}
+if (path.startsWith('/custom-regexp')) {
+  class Pattern extends RegExp { label = 'custom' }
+  definePayloadReducer('Pattern', data => data instanceof Pattern && [data.source, data.label])
+  await useAsyncData('patterns', () => Promise.resolve([new Pattern('a'), /b/]))
+}
+if (path.startsWith('/sparse-array')) {
+  await useAsyncData('dense', () => Promise.resolve([1, undefined, 3]))
+  await useAsyncData('sparse', () => Promise.resolve({ rows: Object.assign([1], { 2: 3 }) }))
+}
 if (path.startsWith('/response-header')) {
   const header = useResponseHeader('x-written')
   const before = String(header.value)

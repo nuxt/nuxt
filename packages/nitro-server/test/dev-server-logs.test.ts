@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import { consola } from 'consola'
+import { parse } from 'devalue'
 import type { NitroApp } from 'nitro/types'
 
 const hooks = createHooks<Record<string, (...args: any[]) => any>>()
@@ -65,8 +66,8 @@ describe('dev server logs plugin', () => {
     expect(html).toContain('logged during streamed render')
   })
 
-  async function collectLogs (stack: string[], options: { type?: string, host?: 'nuxt4' | 'nuxt5' } = {}) {
-    const { type = 'log', host = 'nuxt5' } = options
+  async function collectLogs (stack: string[], options: { type?: string, host?: 'nuxt4' | 'nuxt5', args?: unknown[], bodyAppend?: string[] } = {}) {
+    const { type = 'log', host = 'nuxt5', args = ['message'], bodyAppend } = options
     const reporters: Array<{ log: (entry: any) => void }> = []
     vi.spyOn(consola, 'addReporter').mockImplementation((reporter) => {
       reporters.push(reporter as any)
@@ -91,7 +92,8 @@ describe('dev server logs plugin', () => {
     hooks.hook('dev:ssr-logs', ({ logs }) => { collected.push(...logs) })
     const nitroApp = {
       fetch: async () => {
-        reporters[0]!.log({ type, level: 2, args: ['message'] })
+        reporters[0]!.log({ type, level: 2, args })
+        if (bodyAppend) { await hooks.callHook('render:html', { bodyAppend }, { streaming: false }) }
         await hooks.callHook('response')
         return new Response('')
       },
@@ -100,6 +102,20 @@ describe('dev server logs plugin', () => {
     await nitroApp.fetch(new Request('http://127.0.0.1/'))
     return collected
   }
+
+  it('writes a logged regular expression as its source and flags when no app was rendered', async () => {
+    const bodyAppend: string[] = []
+    await collectLogs(['setup (file:///app/app/pages/index.vue:2:9)'], { args: [/a\/b/gi, runInNewContext('/foo/gi')], bodyAppend })
+    const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!, { RegExp: data => ({ reduced: data }) })
+    expect(log.args).toEqual([{ reduced: ['a\\/b', 'gi'] }, { reduced: ['foo', 'gi'] }])
+  })
+
+  it('leaves a logged regular expression to devalue on a nuxt 4 host, whose app has no reviver for it', async () => {
+    const bodyAppend: string[] = []
+    await collectLogs(['setup (file:///app/app/pages/index.vue:2:9)'], { args: [/a\/b/gi], bodyAppend, host: 'nuxt4' })
+    const [log] = parse(/>(.*)<\/script>/s.exec(bodyAppend[0]!)![1]!)
+    expect(log.args).toEqual([/a\/b/gi])
+  })
 
   it('omits nuxt server runtime frames from a log trace', async () => {
     const [log] = await collectLogs([

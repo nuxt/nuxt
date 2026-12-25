@@ -331,6 +331,7 @@ describe('NuxtErrorBoundary (server)', () => {
   it.each([
     ['data', { data: { run: () => 1 } }],
     ['body', { body: { run: () => 1 } }],
+    ['a sparse array', { data: Object.assign([1], { 2: 3 }) }],
   ])('leaves out %s that the payload cannot serialise', async (_, details) => {
     const error = createError({ status: 418, message: 'unserialisable boom', fatal: true, ...details })
     const Fails = defineComponent({ setup: () => { throw error } })

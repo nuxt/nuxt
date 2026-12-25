@@ -8,7 +8,7 @@ import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nu
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
 import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
-import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
+import { expectNoClientErrors, gotoPath, parseData, parsePayloadFile, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyComponentResolution
 /** The built vite projects with and without the app manifest, for client navigation and payloads. */
@@ -1092,20 +1092,28 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
 describe.skipIf(!once)('rich payloads', () => {
   it('correctly serializes and revivifies complex types', async () => {
     const html = await $fetch<string>('/json-payload')
+    const { page, pageErrors, consoleLogs } = await renderPage('/json-payload')
+    const text = await page.innerText('body')
+    await page.close()
     for (const test of [
       'Date: true',
       'BigInt: true',
+      'RegExp: true',
       'Error: true',
       'Shallow reactive: true',
       'Shallow ref: true',
       'Undefined ref: true',
-      'BigInt ref:',
+      'BigInt ref: true',
       'Reactive: true',
       'Ref: true',
       'Recursive objects: true',
+      'Cyclic objects: true',
     ]) {
       expect(html).toContain(test)
+      expect(text).toContain(test)
     }
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(log => log.type === 'error')).toEqual([])
   })
 })
 
@@ -2559,7 +2567,7 @@ describe.runIf(isDev && oncePerBuild && !isWebpack)('vite plugins', () => {
 describe.skipIf(isWindows)('payload rendering', () => {
   it.skipIf(!oncePerEnv)('renders a payload', async () => {
     const payload = await $fetch<string>('/random/a/_payload.json', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(typeof data.prerenderedAt).toEqual('number')
 
     expect(data.data).toMatchObject({
@@ -2602,14 +2610,14 @@ describe.skipIf(isWindows)('payload rendering', () => {
 
   it.skipIf(!once)('should not include server-component HTML in payload', async () => {
     const payload = await $fetch<string>('/prefetch/server-components/_payload.json', { responseType: 'text' })
-    const entries = Object.entries(parsePayload(payload))
+    const entries = Object.entries(parsePayloadFile(payload))
     const [key, serializedComponent] = entries.find(([key]) => key.startsWith('AsyncServerComponent')) || []
     expect(serializedComponent).toEqual(key)
   })
 
   it.skipIf(!once).each(['isr', 'swr'])('should render payload for %s routes', async (route) => {
     const payload = await $fetch<string>(`/${route}/_payload.json`, { responseType: 'text' })
-    expect(Array.isArray(parsePayload(payload).data[`${route}-data`])).toBe(true)
+    expect(Array.isArray(parsePayloadFile(payload).data[`${route}-data`])).toBe(true)
   })
 
   it.skipIf(!oncePerManifest)('preserves query parameters in extracted payloads for cached routes', async () => {
@@ -2633,7 +2641,7 @@ describe.skipIf(isWindows)('payload rendering', () => {
     await page.close()
 
     const payload = await $fetch<string>('/payload-query/_payload.json?page=2', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(data.data['payload-query-2']).toEqual({ page: 2 })
     expect(data.data['payload-query-1']).toBeUndefined()
   })
@@ -2652,19 +2660,19 @@ describe.skipIf(isWindows)('payload rendering', () => {
   // https://github.com/nuxt/nuxt/issues/34856
   it.skipIf(!once)('should render payload for SSR+SWR routes that opt out of a catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/route-rules/swr-in-spa/_payload.json', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
   })
 
   it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
-    expect(parsePayload(payload).data).toBeDefined()
+    expect(parsePayloadFile(payload).data).toBeDefined()
   })
 
   it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
-    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
+    expect(typeof parsePayloadFile(payload).prerenderedAt).toEqual('number')
   })
 
   it.skipIf(!oncePerBuild)('should resolve the app manifest on the server with the prerendered routes', async () => {

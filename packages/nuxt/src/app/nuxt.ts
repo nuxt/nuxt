@@ -310,7 +310,9 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
     _asyncDataPromises: Object.create(null),
     _asyncData: shallowReactive(Object.create(null)),
     _state: Object.create(null),
-    _payloadRevivers: {},
+    _payloadRevivers: {
+      RegExp: ([source, flags]: [string, string]) => new RegExp(source, flags),
+    },
     ...options,
   } as any as NuxtApp
 
