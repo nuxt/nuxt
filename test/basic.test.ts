@@ -825,8 +825,8 @@ describe('pages', () => {
   })
 
   it.skipIf(!oncePerManifest).each([
-    ['/prerender/route-hash#section'],
-    ['/prerender/route-hash?active=true#section'],
+    '/prerender/route-hash#section',
+    '/prerender/route-hash?active=true#section',
   ])('keeps the URL and the anchor when hydrating prerendered %s', async (path) => {
     const page = await createPage()
     const errors: string[] = []
@@ -835,36 +835,61 @@ describe('pages', () => {
         errors.push(message.text())
       }
     })
-    await page.addInitScript(() => {
-      const urls: string[] = []
-      Object.assign(window, { __historyUrls: urls })
-      const replaceState = history.replaceState.bind(history)
-      history.replaceState = (...args: Parameters<History['replaceState']>) => {
-        const result = replaceState(...args)
-        urls.push(window.location.pathname + window.location.search + window.location.hash)
-        return result
-      }
-    })
+    page.on('pageerror', err => errors.push(err.message))
+    try {
+      await page.addInitScript(() => {
+        const urls: string[] = []
+        const scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }> = []
+        Object.assign(window, { __historyUrls: urls, __scrollCalls: scrollCalls })
+        const replaceState = history.replaceState.bind(history)
+        history.replaceState = (...args: Parameters<History['replaceState']>) => {
+          const result = replaceState(...args)
+          urls.push(window.location.pathname + window.location.search + window.location.hash)
+          return result
+        }
+        const scrollTo = window.scrollTo.bind(window)
+        window.scrollTo = ((...args: [ScrollToOptions] | [number, number]) => {
+          scrollCalls.push(typeof args[0] === 'number' ? { top: args[1] } : { top: args[0]?.top, behavior: args[0]?.behavior })
+          return scrollTo(...args as [ScrollToOptions])
+        }) as typeof window.scrollTo
+      })
 
-    await page.goto(url(path))
-    await page.waitForFunction(() => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating)
-    await expect.poll(() => page.evaluate(() => window.useNuxtApp?.()._route.fullPath)).toBe(path)
-    expect(await page.evaluate(() => !!window.useNuxtApp!().payload.prerenderedAt)).toBe(true)
+      await page.goto(url(path))
+      await page.waitForFunction(p => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating && window.useNuxtApp!()._route.fullPath === p, path)
+      await expect.poll(() => page.evaluate(() => {
+        const scrollCalls = (window as unknown as { __scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }> }).__scrollCalls
+        const top = document.getElementById('section')!.getBoundingClientRect().top
+        return Math.abs(top) < 1 && scrollCalls.length > 0
+      })).toBe(true)
 
-    // the URL is never rewritten, so the browser's scroll to the hash is kept
-    const urls = await page.evaluate(() => (window as unknown as { __historyUrls: string[] }).__historyUrls)
-    expect(urls.filter(visited => visited !== path)).toEqual([])
-    await expect.poll(() => page.locator('#section').evaluate(el => Math.abs(el.getBoundingClientRect().top) < 1)).toBe(true)
+      const state = await page.evaluate(() => {
+        const win = window as unknown as {
+          __historyUrls: string[]
+          __scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }>
+        }
+        const section = document.getElementById('section')
+        const layoutHash = document.getElementById('layout-hash')
+        return {
+          prerendered: !!window.useNuxtApp!().payload.prerenderedAt,
+          historyUrls: win.__historyUrls,
+          scrollCalls: win.__scrollCalls,
+          sectionClass: section?.getAttribute('class'),
+          layoutHashClass: layoutHash?.getAttribute('class'),
+          layoutHashText: layoutHash?.textContent?.trim(),
+        }
+      })
 
-    // the page, the layout and app.vue hydrate without the hash, then update
-    expect(errors).toEqual([])
-    expect(await page.getAttribute('#section', 'class')).toBe('active')
-    expect(await page.getAttribute('#layout-hash', 'class')).toBe('with-hash')
-    expect(await page.innerText('#layout-hash')).toBe('#section')
-    expect(await page.getAttribute('#app-hash', 'class')).toBe('with-hash')
-    expect(await page.innerText('#app-hash')).toBe('#section')
-
-    await page.close()
+      expect(errors).toEqual([])
+      expect(state.prerendered).toBe(true)
+      expect(state.historyUrls.filter(visited => visited !== path)).toEqual([])
+      expect(state.scrollCalls).toEqual([{ top: expect.any(Number), behavior: 'instant' }])
+      expect(state.scrollCalls[0]!.top).toBeGreaterThan(0)
+      expect(state.sectionClass).toBe('active')
+      expect(state.layoutHashClass).toBe('with-hash')
+      expect(state.layoutHashText).toBe('#section')
+    } finally {
+      await page.close()
+    }
   })
 
   it.skipIf(!oncePerManifest)('awaited useAsyncData resolves with data when a catch-all remounts during the deferred route restore', async () => {

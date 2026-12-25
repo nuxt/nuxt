@@ -82,6 +82,12 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     const routes = routerOptions.routes ? await routerOptions.routes(_routes) ?? _routes : _routes
 
     let startPosition: Parameters<RouterScrollBehavior>[2] | null
+    let deferredPayloadPath: string | undefined
+
+    const resetScrollBehavior = () => {
+      // eslint-disable-next-line @typescript-eslint/no-deprecated
+      router.options.scrollBehavior = routerOptions.scrollBehavior
+    }
 
     const router = createRouter({
       ...routerOptions,
@@ -91,11 +97,13 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
           startPosition = savedPosition
           return
         }
+        if (deferredPayloadPath && to.fullPath === deferredPayloadPath) {
+          deferredPayloadPath = undefined
+          return
+        }
         // eslint-disable-next-line @typescript-eslint/no-deprecated
         if (routerOptions.scrollBehavior) {
-          // reset scroll behavior to initial value
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          router.options.scrollBehavior = routerOptions.scrollBehavior
+          resetScrollBehavior()
           if ('scrollRestoration' in window.history) {
             const unsub = router.beforeEach(() => {
               unsub()
@@ -460,30 +468,22 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
           if ('name' in payloadRoute) {
             ;(payloadRoute as { name: unknown }).name = undefined
           }
-          // Keep the URL, so the browser's scroll to its hash isn't cancelled
+          // Keep the URL so the browser's anchor scroll is not cancelled during hydration
           const replaceHistory = history.replace
           history.replace = (to, data) => {
-            if (to !== payloadRoute.fullPath) { replaceHistory(to, data) }
+            if (to !== payloadRoute.fullPath) { replaceHistory.call(history, to, data) }
           }
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          const scrollBehavior = router.options.scrollBehavior
-          const deferredScrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => to.fullPath === payloadRoute.fullPath ? undefined : scrollBehavior?.(to, from, savedPosition)
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          router.options.scrollBehavior = deferredScrollBehavior
+          deferredPayloadPath = payloadRoute.fullPath
           try {
             await router.replace({ ...payloadRoute, force: true })
           } finally {
             history.replace = replaceHistory
-            // eslint-disable-next-line @typescript-eslint/no-deprecated
-            if (router.options.scrollBehavior === deferredScrollBehavior) {
-              // eslint-disable-next-line @typescript-eslint/no-deprecated
-              router.options.scrollBehavior = scrollBehavior
-            }
           }
 
           const restoreDeferredRoute = () => {
             if (!nuxtApp['~restoreDeferredRoute']) { return }
             nuxtApp['~restoreDeferredRoute'] = undefined
+            deferredPayloadPath = undefined
             // Assign synchronously: `router.replace` only finalises `currentRoute` a microtask
             // later, after mounted hooks flush. Resolve fresh so `route.name` survives.
             const currentRoute = router.currentRoute as Ref<RouteLocationNormalizedLoadedGeneric>
@@ -494,7 +494,9 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             }
             currentRoute.value = restoredRoute
             syncCurrentRoute()
-            router.replace({ ...resolvedInitialRoute, force: true }).catch(() => {})
+            router.replace({ ...resolvedInitialRoute, force: true })
+              .catch(() => {})
+              .finally(resetScrollBehavior)
           }
           // `<NuxtPage>` calls this before its mounted hooks flush; the hook is the fallback when
           // there is no page to render.
@@ -506,14 +508,13 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             force: true,
           })
         }
-        // reset scroll behavior to initial value
-        if (pluginNavigatedAway || !hasDeferredRoute) {
-          // eslint-disable-next-line @typescript-eslint/no-deprecated
-          router.options.scrollBehavior = routerOptions.scrollBehavior
-        }
       } catch (error: any) {
         // We'll catch middleware errors or deliberate exceptions here
         await _showErrorUnlessCrawler(nuxtApp, error)
+      } finally {
+        if (!nuxtApp['~restoreDeferredRoute']) {
+          resetScrollBehavior()
+        }
       }
     })
 
