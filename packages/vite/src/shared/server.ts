@@ -2,6 +2,7 @@ import type { Nuxt, ViteConfig } from 'nuxt/schema'
 import { resolve } from 'pathe'
 import type { EnvironmentOptions } from 'vite'
 
+import { runsServerInNode } from '../utils/dev-runner.ts'
 import { getTranspilePatterns, getTranspileStrings } from '../utils/transpile.ts'
 import { useServerBuild } from '@nuxt/kit/internal'
 
@@ -9,7 +10,7 @@ export function ssr (nuxt: Nuxt) {
   const isEnvApi = !useServerBuild(nuxt).buildsSeparately
   return {
     external: isEnvApi
-      ? []
+      ? runsServerInNode(nuxt) ? ['@unhead/vue'] : []
       : [
           'nitro',
           'nitro/runtime-config',

@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { join, relative, resolve } from 'pathe'
+import process from 'node:process'
+import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addVitePlugin, createIsIgnored } from '@nuxt/kit'
 import { joinURL, withBase, withoutTrailingSlash } from 'ufo'
 import type { BuildEnvironment, Connect, DevEnvironment, ResolvedConfig, ViteDevServer, Plugin as VitePlugin } from 'vite'
@@ -14,7 +15,7 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, isWithinDir, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
@@ -48,6 +49,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
+    nuxt.options.vite.plugins.push(DeferredNitroAppPlugin(), NitroDevExternalsPlugin(nuxt, nitro))
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))
@@ -595,6 +597,111 @@ function NitroDefinePlugin (nuxt: Nuxt): VitePlugin {
         },
       },
     }),
+  }
+}
+
+const DEFERRED_NITRO_APP_ID = '\0nuxt:deferred-nitro-app'
+
+/**
+ * Let the server runtime start in the `ssr` environment without waiting for `nitro/app`, which that
+ * environment reads from the `nitro` one once the whole Nitro app is evaluated. The renderer awaits
+ * `ready()` before it handles a request, so the other exports are only called once it has loaded.
+ */
+function DeferredNitroAppPlugin (): VitePlugin {
+  const runtimeDir = resolve(distDir, 'runtime')
+  return {
+    name: 'nuxt:deferred-nitro-app',
+    enforce: 'pre',
+    applyToEnvironment: env => env.name === 'ssr',
+    resolveId: {
+      order: 'pre',
+      filter: { id: /^nitro\/app$/ },
+      handler (_id, importer) {
+        if (importer && isWithinDir(normalize(importer), runtimeDir)) {
+          return DEFERRED_NITRO_APP_ID
+        }
+      },
+    },
+    load: {
+      filter: { id: new RegExp(`^${escapeRE(DEFERRED_NITRO_APP_ID)}$`) },
+      handler () {
+        return [
+          `import ${JSON.stringify(resolve(distDir, 'runtime/utils/dev-preload'))}`,
+          'let app',
+          'export const ready = async () => { app ??= await import(\'nitro/app\') }',
+          ...['getRouteRules', 'useNitroApp', 'useNitroHooks'].map(name => `export const ${name} = (...args) => app.${name}(...args)`),
+          'ready().catch(() => {})',
+        ].join('\n')
+      },
+    },
+  }
+}
+
+const NITRO_DEV_NODE_EXTERNALS = [
+  'h3',
+  'srvx',
+  'rou3',
+  'crossws',
+  'ocache',
+  'unstorage',
+  '@unhead/vue',
+]
+const NITRO_DEV_NODE_EXTERNALS_RE = new RegExp(`^(?:${NITRO_DEV_NODE_EXTERNALS.join('|')})(?:/|$)`)
+
+/**
+ * Load the dependencies of the server runtime with Node in dev, rather than transforming them.
+ *
+ * Only imports made by Nitro, by this package or by a virtual module are resolved here. Any other
+ * importer may have its own copy of the same package.
+ */
+export function NitroDevExternalsPlugin (nuxt: Nuxt, nitro: Nitro): VitePlugin {
+  const runner = nitro.options.devServer?.runner || process.env.NITRO_DEV_RUNNER || 'node-worker'
+  const enabled = (runner === 'node-worker' || runner === 'node-process') && nitro.options.noExternals !== true
+  const resolvedCache = new Map<string, string | undefined>()
+  const nitroPkg = resolveModulePath('nitro/package.json', { from: [nuxt.options.rootDir, ...nuxt.options.modulesDir, import.meta.url], try: true })
+  const nitroDir = nitroPkg && dirname(nitroPkg)
+  const isRuntimeImporter = (importer: string | undefined) => {
+    if (!importer || !isAbsolute(importer)) { return true }
+    const file = normalize(importer)
+    return isWithinDir(file, distDir) || (!!nitroDir && isWithinDir(file, nitroDir) && !isWithinDir(file, join(nitroDir, 'node_modules')))
+  }
+
+  return {
+    name: 'nuxt:nitro-dev-externals',
+    enforce: 'pre',
+    applyToEnvironment: env => enabled && env.name === 'nitro',
+    config () {
+      if (!enabled) {
+        return
+      }
+      return {
+        environments: {
+          nitro: {
+            resolve: {
+              external: NITRO_DEV_NODE_EXTERNALS,
+              noExternal: ['@nuxt/nitro-server', '@nuxt/nitro-compat'],
+            },
+          },
+        },
+      }
+    },
+    resolveId: {
+      order: 'pre',
+      filter: { id: NITRO_DEV_NODE_EXTERNALS_RE },
+      handler (id, importer) {
+        if (!enabled || !isRuntimeImporter(importer)) {
+          return
+        }
+        if (!resolvedCache.has(id)) {
+          resolvedCache.set(id, resolveModulePath(id, {
+            from: [...nitroDir ? [nitroDir] : [], import.meta.url],
+            conditions: ['node', 'import', 'default'],
+            try: true,
+          }))
+        }
+        return resolvedCache.get(id)
+      },
+    },
   }
 }
 
