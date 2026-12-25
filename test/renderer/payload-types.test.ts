@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { withDiagnosticsAsync } from '../capture-console.ts'
-import { inlinePayload, render } from './harness'
+import { createEvent, inlinePayload, payloadError, render } from './harness'
 
 vi.mock('nuxt/internal/renderer-config', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(),
   NUXT_RUNTIME_PAYLOAD_EXTRACTION: true,
+  NUXT_SSR_STREAMING: true,
 }))
 
 describe('payload types', () => {
@@ -25,6 +26,13 @@ describe('payload types', () => {
     expect(captureError).toHaveBeenCalledWith(expect.objectContaining({
       message: 'The payload for `/sparse-array` contains a sparse array in `data["sparse"]`, which cannot be sent to the client.',
     }), expect.anything())
+  })
+
+  it('sends the error to the browser when a streamed payload contains a sparse array', async () => {
+    const event = createEvent('/sparse-array', { headers: { 'user-agent': 'Mozilla/5.0' } })
+    const { html } = await withDiagnosticsAsync(() => render('/sparse-array', { getRouteRules: () => ({ ssr: true, streaming: true }) }, event), ['NUXT_E8025', 'NUXT_E8025'])
+    expect(payloadError(html)).toMatchObject({ status: 500 })
+    expect(inlinePayload(html)).toMatchObject({ serverRendered: true, path: '/sparse-array' })
   })
 
   it('names the key of a sparse array in an extracted payload', async () => {
