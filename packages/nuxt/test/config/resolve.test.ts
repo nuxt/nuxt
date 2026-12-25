@@ -388,12 +388,12 @@ describe('components', () => {
 })
 
 describe('imports', () => {
-  const defaults = { autoImport: true, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
+  const defaults = { autoImport: true, nativeInject: false, scan: true, global: false, polyfills: true, dirs: [], imports: [], presets: [], transform: {} }
 
   it.each<[NuxtConfig['imports'], NuxtOptions['imports']]>([
     [undefined, defaults],
     [{}, defaults],
-    [{ autoImport: false, polyfills: false }, { ...defaults, autoImport: false, polyfills: false }],
+    [{ autoImport: false, nativeInject: true, polyfills: false }, { ...defaults, autoImport: false, nativeInject: true, polyfills: false }],
     [{ dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }, { ...defaults, dirs: ['utils/**'], presets: ['vue'], transform: { include: [/foo/] } }],
     [{ virtualImports: ['#custom'], commentsDisable: ['@off'] }, { ...defaults, virtualImports: ['#custom'], commentsDisable: ['@off'] }],
   ])('resolves %j', (imports, expected) => {
