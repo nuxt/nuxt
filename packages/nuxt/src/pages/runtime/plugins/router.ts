@@ -282,6 +282,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       }
     }
 
+    let restoringDeferredRoute = false
     // Routes served under a `noScripts` route rule must be loaded as full
     // documents: a client-side navigation would render them with (and keep
     // alive) the JavaScript they are meant to be served without
@@ -294,6 +295,11 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
           return false
         }
         const navigation = to.redirectedFrom ?? to
+        if (restoringDeferredRoute && navigation.fullPath === resolvedInitialRoute.fullPath) {
+          restoringDeferredRoute = false
+          lastNavigation = navigation
+          return
+        }
         if (lastNavigation !== navigation) {
           lastNavigation = navigation
           resetCallOnceNavigationKeys(nuxtApp)
@@ -482,7 +488,10 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             }
             currentRoute.value = restoredRoute
             syncCurrentRoute()
-            router.replace({ ...resolvedInitialRoute, force: true }).catch(() => {})
+            restoringDeferredRoute = true
+            router.replace({ ...resolvedInitialRoute, force: true }).catch(() => {}).finally(() => {
+              restoringDeferredRoute = false
+            })
           }
           // `<NuxtPage>` calls this before its mounted hooks flush; the hook is the fallback when
           // there is no page to render.
