@@ -11,22 +11,32 @@ const preloadHints = {
 
 const reloadNuxtApp = vi.fn()
 
-interface AsyncLayout { __asyncLoader: () => Promise<unknown>, __asyncResolved?: unknown }
+const tick = () => new Promise<void>(resolve => setTimeout(resolve))
 
-/**
- * Set the plugin up on an app of its own. On the app of the test environment, the plugin that is
- * already installed would schedule the same work first and own it. The plugin and the layouts are
- * loaded afresh, so that every test starts from a layout that has not loaded.
- */
+interface AsyncLayout { __asyncLoader: () => Promise<unknown>, __asyncResolved?: boolean }
+
+function createAsyncLayout (): AsyncLayout {
+  const layout: AsyncLayout = {
+    __asyncResolved: false,
+    __asyncLoader: () => {
+      layout.__asyncResolved = true
+      return Promise.resolve({})
+    },
+  }
+  return layout
+}
+
 async function installPlugin (routeComponents: unknown[] = []) {
   vi.resetModules()
+  const layout = createAsyncLayout()
   vi.doMock('#app/internal/preload-hints', () => preloadHints)
   vi.doMock('#app/composables/chunk', () => ({ reloadNuxtApp }))
+  vi.doMock('#build/layouts', () => ({ default: { default: layout } }))
   const guards: Array<(to: { path: string, fullPath: string, meta: Record<string, unknown> }, from: { path: string }) => unknown> = []
-  // islands are only enabled in an app that has server components or pages
   vi.doMock('#build/nuxt.config.mjs', async importOriginal => ({
     ...await importOriginal<Record<string, unknown>>(),
     componentIslands: true,
+    routeChunkHints: true,
   }))
   vi.doMock('#app/composables/router', async importOriginal => ({
     ...await importOriginal<Record<string, unknown>>(),
@@ -42,10 +52,7 @@ async function installPlugin (routeComponents: unknown[] = []) {
       }),
     }),
   }))
-  const [{ default: plugin }, { default: layouts }] = await Promise.all([
-    import('../../../packages/nuxt/src/pages/runtime/plugins/prefetch.client'),
-    import('#build/layouts.mjs'),
-  ])
+  const { default: plugin } = await import('../../packages/nuxt/src/pages/runtime/plugins/prefetch.client')
 
   const hooks = new Map<string, (...args: unknown[]) => unknown>()
   const work: unknown[] = []
@@ -57,7 +64,7 @@ async function installPlugin (routeComponents: unknown[] = []) {
   return {
     mount: () => hooks.get('app:mounted')!(),
     navigate: (fullPath: string, from = '/', meta: Record<string, unknown> = {}) => guards.map(guard => guard({ path: fullPath.replace(/[?#].*$/, ''), fullPath, meta }, { path: from })),
-    layout: layouts.default as unknown as AsyncLayout,
+    layout,
     async prefetch (url: string) {
       await hooks.get('link:prefetch')!(url)
       await Promise.all(work)
@@ -72,6 +79,7 @@ function withConnection (connection: { saveData?: boolean, effectiveType?: strin
 afterEach(() => {
   vi.doUnmock('#app/internal/preload-hints')
   vi.doUnmock('#app/composables/chunk')
+  vi.doUnmock('#build/layouts')
   vi.doUnmock('#build/nuxt.config.mjs')
   vi.doUnmock('#app/composables/router')
   vi.clearAllMocks()
@@ -140,9 +148,19 @@ describe('navigating with `experimental.routeChunkHints`', () => {
     expect(others).toEqual([])
     const settled = vi.fn()
     void (pending as Promise<void>).then(settled, settled)
-    await new Promise(resolve => setTimeout(resolve))
+    await tick()
     expect(settled).not.toHaveBeenCalled()
     expect(reloadNuxtApp).toHaveBeenCalledExactlyOnceWith({ path: '/second?query=1', persistState: true, force: true })
+  })
+
+  it('does not install the layout guard after a preload failed before mount', async () => {
+    const { mount, navigate } = await installPlugin()
+    failPreload()
+    mount()
+
+    const results = navigate('/second')
+    expect(results).toHaveLength(1)
+    expect(reloadNuxtApp).toHaveBeenCalledExactlyOnceWith({ path: '/second', persistState: true, force: true })
   })
 
   it('reloads for a navigation already waiting on a layout whose hint failed', async () => {
@@ -152,7 +170,7 @@ describe('navigating with `experimental.routeChunkHints`', () => {
 
     navigate('/first', '/', { layout: 'default' })
     failPreload()
-    await new Promise(resolve => setTimeout(resolve))
+    await tick()
     expect(reloadNuxtApp).toHaveBeenCalledExactlyOnceWith({ path: '/first', persistState: true, force: true })
   })
 
@@ -164,7 +182,7 @@ describe('navigating with `experimental.routeChunkHints`', () => {
     navigate('/first', '/', { layout: 'default' })
     failPreload()
     navigate('/second')
-    await new Promise(resolve => setTimeout(resolve))
+    await tick()
     expect(reloadNuxtApp).toHaveBeenCalledExactlyOnceWith({ path: '/second', persistState: true, force: true })
   })
 
@@ -173,11 +191,12 @@ describe('navigating with `experimental.routeChunkHints`', () => {
     mount()
     layout.__asyncLoader = vi.fn().mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(undefined)
 
-    navigate('/first', '/', { layout: 'default' })
-    navigate('/second', '/', { layout: 'default' })
-    await new Promise(resolve => setTimeout(resolve))
+    const [superseded] = navigate('/first', '/', { layout: 'default' })
+    const [current] = navigate('/second', '/', { layout: 'default' })
+    await expect(superseded).resolves.toBeUndefined()
+    await expect(current).resolves.toBeUndefined()
     failPreload()
-    await new Promise(resolve => setTimeout(resolve))
+    await tick()
     expect(reloadNuxtApp).not.toHaveBeenCalled()
   })
 

@@ -156,7 +156,7 @@ describe('getRendererConfig', () => {
       })}`,
     )
     expect(getRendererConfig({}, withApp(enabled, { module: false, crossOrigin: false }))).toContain('"moduleScripts":false,"crossOrigin":false')
-    const report = vi.spyOn(configDiagnostics, 'NUXT_B5039').mockImplementation(() => ({}) as any)
+    const report = vi.spyOn(configDiagnostics, 'NUXT_B5057').mockImplementation(() => ({}) as any)
     const undeclared = withApp(enabled)
     expect(getRendererConfig({}, undeclared)).toContain('export const NUXT_PRELOAD_MODULES = undefined')
     getRendererConfig({}, undeclared)

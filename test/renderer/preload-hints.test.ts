@@ -107,6 +107,18 @@ describe('the renderer', () => {
     expect(new Set(hints.files.map(file => file.file)).size).toBe(hints.files.length)
   })
 
+  it('deduplicates chunks that share the same output file under different manifest ids', async () => {
+    config.patchPrecomputed = (precomputed) => {
+      const panelDeps = precomputed.dependencies['components/DeferredPanel.vue']
+      const firstScript = Object.values(panelDeps.preload).find((r: any) => r.resourceType === 'script')
+      panelDeps.preload['virtual:alias-to-same-file'] = { ...firstScript as object }
+    }
+    const { hints } = await renderHints()
+
+    expect(new Set(hints.files.map(file => file.file)).size).toBe(hints.files.length)
+    expect(new Set(hints.pages.panelKey).size).toBe(hints.pages.panelKey!.length)
+  })
+
   it('does not serve the hints of another build', async () => {
     const { response } = await render('/__nuxt_preload/previous.json')
     expect(response.status).toBe(404)

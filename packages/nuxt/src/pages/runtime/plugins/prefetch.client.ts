@@ -29,53 +29,73 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   setup (nuxtApp) {
     const router = useRouter()
 
-    if (routeChunkHints && canPrefetch()) {
-      warmRouteChunkHints()
-    }
-
-    function reloadToNavigation (fullPath: string) {
-      // every reload follows a navigation, so reloading the same path twice is not a loop
-      reloadNuxtApp({ path: router.resolve(fullPath).href, persistState: true, force: true })
-      // the navigation is left pending rather than cancelled, which would have the router move
-      // the history back from an entry the browser has already moved to
-      return new Promise<void>(() => {})
-    }
-
-    const preloadFailure = new Promise<true>((resolve) => {
-      if (routeChunkHints) {
-        onFailedPreload(() => resolve(true))
-      }
-    })
-
-    // Force layout prefetch on route changes
-    let stopLoadingLayouts: (() => void) | undefined
-    let latestNavigationId = 0
-    nuxtApp.hooks.hook('app:mounted', () => {
-      stopLoadingLayouts = router.beforeEach(async (to, from) => {
-        // a newer navigation cancels this one, so only the latest navigation may reload
-        const navigationId = ++latestNavigationId
-        const layout = to?.meta?.layout
-        if (typeof layout === 'string' && layout in layouts) {
-          // a navigation already waiting on a layout whose hint failed would otherwise never settle
-          const failed = await Promise.race([preloadFailure, Promise.resolve(_loadAsyncComponent(layouts[layout])).then(() => false)])
-          if (failed && navigationId === latestNavigationId && to.path !== from.path) {
-            return reloadToNavigation(to.fullPath)
-          }
-        }
-      })
-    })
-
     if (routeChunkHints) {
+      if (canPrefetch()) {
+        warmRouteChunkHints()
+      }
+
+      let preloadFailed = false
+      let stopLoadingLayouts: (() => void) | undefined
+      let latestNavigationId = 0
+      let settleWaiting: ((failed: boolean) => void) | undefined
+
+      function reloadToNavigation (fullPath: string) {
+        // every reload follows a navigation, so reloading the same path twice is not a loop
+        reloadNuxtApp({ path: router.resolve(fullPath).href, persistState: true, force: true })
+        // the navigation is left pending rather than cancelled, which would have the router move
+        // the history back from an entry the browser has already moved to
+        return new Promise<void>(() => {})
+      }
+
+      nuxtApp.hooks.hook('app:mounted', () => {
+        if (preloadFailed) { return }
+        stopLoadingLayouts = router.beforeEach(async (to, from) => {
+          const navigationId = ++latestNavigationId
+          settleWaiting?.(false)
+          settleWaiting = undefined
+          const layout = to?.meta?.layout
+          if (typeof layout === 'string' && layout in layouts) {
+            const loading = _loadAsyncComponent(layouts[layout])
+            if (!loading) { return }
+            let resolve!: (failed: boolean) => void
+            const waiting = new Promise<boolean>((r) => { resolve = r })
+            settleWaiting = resolve
+            // a navigation already waiting on a layout whose hint failed would otherwise never settle
+            const failed = await Promise.race([waiting, Promise.resolve(loading).then(() => false)])
+              .finally(() => {
+                if (settleWaiting === resolve) {
+                  settleWaiting = undefined
+                }
+              })
+            if (failed && navigationId === latestNavigationId && to.path !== from.path) {
+              return reloadToNavigation(to.fullPath)
+            }
+          }
+        })
+      })
+
       onFailedPreload(() => {
+        preloadFailed = true
         stopLoadingLayouts?.()
+        settleWaiting?.(true)
+        settleWaiting = undefined
         router.beforeEach((to, from) => {
-          // a newer navigation supersedes every navigation still waiting on a layout
           latestNavigationId++
           // the browser would not load a new document for a hash alone
           if (to.path === from.path) {
             return
           }
           return reloadToNavigation(to.fullPath)
+        })
+      })
+    } else {
+      // Force layout prefetch on route changes
+      nuxtApp.hooks.hook('app:mounted', () => {
+        router.beforeEach(async (to) => {
+          const layout = to?.meta?.layout
+          if (typeof layout === 'string' && layout in layouts) {
+            await _loadAsyncComponent(layouts[layout])
+          }
         })
       })
     }

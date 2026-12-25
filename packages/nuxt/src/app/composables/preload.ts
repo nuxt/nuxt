@@ -84,9 +84,10 @@ export function prefetchRouteComponents (to: RouteLocationRaw, router: Router): 
 
   if (!matched.length) { return }
 
+  const load = routeChunkHints ? prefetchRouteComponentChunks : loadRouteComponents
   const scheduler = tryUseNuxtApp()?._prefetch
   if (!scheduler) {
-    void (routeChunkHints ? prefetchRouteComponentChunks(matched) : loadRouteComponents(matched))
+    void load(matched)
     return
   }
 
@@ -97,6 +98,6 @@ export function prefetchRouteComponents (to: RouteLocationRaw, router: Router): 
     scope: 'navigation',
     group: prefetchGroup(fullPath),
     // a duplicate or dequeued task does not load again; the first one owns the work
-    run: signal => signal.aborted ? undefined : routeChunkHints ? prefetchRouteComponentChunks(matched) : loadRouteComponents(matched),
+    run: signal => signal.aborted ? undefined : load(matched),
   })
 }

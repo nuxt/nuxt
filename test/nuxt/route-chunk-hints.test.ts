@@ -1,7 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import layouts from '#build/layouts.mjs'
-
 const documentHints = { url: '/__nuxt_preload/test.json' }
 
 const layoutFiles = [
@@ -53,10 +51,6 @@ afterEach(() => {
 })
 
 describe('experimental.routeChunkHints', () => {
-  it('does not evaluate the layout of the initial route', () => {
-    expect((layouts.default as { __asyncResolved?: unknown }).__asyncResolved).toBeFalsy()
-  })
-
   it('fetches the chunks of a layout without evaluating them', async () => {
     const { preloadLayoutChunks, fetch } = await withHints()
 
@@ -66,7 +60,6 @@ describe('experimental.routeChunkHints', () => {
       { rel: 'preload', as: 'style', href: '/_nuxt/layout.css', crossOrigin: '' },
     ]))
     expect(fetch).toHaveBeenCalledExactlyOnceWith('/__nuxt_preload/test.json', { priority: 'low' })
-    expect((layouts.default as { __asyncResolved?: unknown }).__asyncResolved).toBeFalsy()
   })
 
   it('fetches the chunks of route components from the hints of the build', async () => {
@@ -321,6 +314,7 @@ describe('experimental.routeChunkHints', () => {
   it.each([
     ['lack the table of layouts', { files: buildHints.files, pages: buildHints.pages }],
     ['lack the table of route components', { files: buildHints.files, layouts: buildHints.layouts }],
+    ['use arrays as tables', { files: buildHints.files, layouts: [], pages: [] }],
     ['list something other than files', { ...buildHints, files: 'files' }],
     ['map to something other than indices', { ...buildHints, layouts: { default: { 0: 0 } }, pages: { 'page-key': {} } }],
     ['are another response', { error: 'not found' }],

@@ -8,16 +8,26 @@ interface DocumentHints {
   url?: string
 }
 
+interface RetryState {
+  after: number
+  delay: number
+}
+
 let documentHints: DocumentHints | false | undefined
 let buildHints: Promise<RouteChunkHints | null> | undefined
-const hintsRetry = { after: 0, delay: 1000 }
+const hintsRetry: RetryState = { after: 0, delay: 1000 }
 const relSupport = new Map<string, boolean>()
 const requested = new Set<string>()
-const fileRetries = new Map<string, { after: number, delay: number }>()
+const fileRetries = new Map<string, RetryState>()
 let preloadFailed = false
 const preloadFailureListeners: Array<() => void> = []
 let assetsURL: string | undefined
 let nonce: string | null | undefined
+
+function backoff (state: RetryState): void {
+  state.after = Date.now() + state.delay
+  state.delay *= 2
+}
 
 // `false` in a build without hints, where the renderer writes nothing
 function readDocumentHints (): DocumentHints | false {
@@ -42,14 +52,15 @@ function readDocumentHints (): DocumentHints | false {
 }
 
 function loadHints (): Promise<RouteChunkHints | null> {
-  const url = (readDocumentHints() as DocumentHints).url
+  const doc = readDocumentHints()
+  const url = doc && doc.url
   if (!url) {
     return Promise.resolve(null)
   }
   if (!buildHints && Date.now() >= hintsRetry.after) {
     buildHints = fetch(url, { priority: 'low' })
       .then(response => response.ok
-        ? response.json().then(hints => isHints(hints) ? supported(hints as RouteChunkHints) : null)
+        ? response.json().then(hints => isHints(hints) ? supported(hints) : null)
         : retryHints())
       .catch(retryHints)
   }
@@ -59,22 +70,21 @@ function loadHints (): Promise<RouteChunkHints | null> {
 // a failed request is not kept as the answer: a later prefetch asks again, with the delay doubled
 function retryHints (): null {
   buildHints = undefined
-  hintsRetry.after = Date.now() + hintsRetry.delay
-  hintsRetry.delay *= 2
+  backoff(hintsRetry)
   return null
 }
 
-function isHints (value: any): boolean {
+function isHints (value: any): value is RouteChunkHints {
   return Array.isArray(value?.files) && isTable(value.layouts) && isTable(value.pages)
 }
 
 function isTable (value: unknown): boolean {
-  return !!value && typeof value === 'object'
+  return !!value && typeof value === 'object' && !Array.isArray(value)
 }
 
 // A browser that cannot act on a hint fires neither `load` nor `error` for its link, so the
 // prefetch that waits for it would never end.
-function supported<T extends { files: PreloadHint[] }> (hints: T): T | null {
+function supported (hints: RouteChunkHints): RouteChunkHints | null {
   for (const file of hints.files) {
     if (!isHint(file)) {
       continue
@@ -112,6 +122,7 @@ function isHintsURL (url: string): boolean {
 // hint at all.
 function preloadFiles (files: PreloadHint[], indices: number[]): Promise<void> {
   assetsURL ??= new URL(buildAssetsURL('/'), document.baseURI).href
+  const now = Date.now()
   const wanted = new Map<string, PreloadHint>()
   for (const index of indices) {
     const hint = files[index]
@@ -125,7 +136,7 @@ function preloadFiles (files: PreloadHint[], indices: number[]): Promise<void> {
       continue
     }
     // only chunks of this build: a file in the hints could otherwise resolve outside the build assets
-    if (href.startsWith(assetsURL) && !requested.has(href) && (fileRetries.get(href)?.after ?? 0) <= Date.now()) {
+    if (href.startsWith(assetsURL) && !requested.has(href) && (fileRetries.get(href)?.after ?? 0) <= now) {
       wanted.set(href, hint)
     }
   }
@@ -138,8 +149,11 @@ function preloadFiles (files: PreloadHint[], indices: number[]): Promise<void> {
       requested.add(link.href)
     }
   }
-  if (wanted.size && nonce === undefined) {
-    // the nonce a strict `script-src`/`style-src` policy expects, read where Vite's preload helper reads it
+  if (!wanted.size) {
+    return Promise.resolve()
+  }
+  if (nonce === undefined) {
+    // Carry the document's CSP nonce onto dynamically inserted resource hints.
     const meta = document.querySelector<HTMLMetaElement>('meta[property=csp-nonce]')
     nonce = meta?.nonce || meta?.getAttribute('nonce') || null
   }
@@ -159,7 +173,10 @@ function preloadFiles (files: PreloadHint[], indices: number[]): Promise<void> {
       link.setAttribute('nonce', nonce)
     }
     pending.push(new Promise((resolve) => {
-      link.addEventListener('load', () => resolve(), { once: true })
+      link.addEventListener('load', () => {
+        fileRetries.delete(href)
+        resolve()
+      }, { once: true })
       link.addEventListener('error', () => {
         if (hint.rel === 'modulepreload') {
           retryFile(link, href)
@@ -180,8 +197,7 @@ function retryFile (link: HTMLLinkElement, href: string): void {
   link.remove()
   requested.delete(href)
   const retry = fileRetries.get(href) || { after: 0, delay: 1000 }
-  retry.after = Date.now() + retry.delay
-  retry.delay *= 2
+  backoff(retry)
   fileRetries.set(href, retry)
 }
 
@@ -221,7 +237,7 @@ export async function preloadLayoutChunks (name: string): Promise<boolean> {
     return false
   }
   const hints = await loadHints()
-  const indices = hints?.layouts[name]
+  const indices = hints && Object.hasOwn(hints.layouts, name) ? hints.layouts[name] : undefined
   if (hints && Array.isArray(indices)) {
     await preloadFiles(hints.files, indices)
   }
@@ -253,16 +269,16 @@ export async function preloadRouteChunks (components: unknown[]): Promise<boolea
   }
   const hints = keys.length ? await loadHints() : null
   if (hints) {
-    const indices = new Set<number>()
+    const indices: number[] = []
     for (const key of keys) {
-      const chunks = hints.pages[key]
+      const chunks = Object.hasOwn(hints.pages, key) ? hints.pages[key] : undefined
       if (Array.isArray(chunks)) {
-        for (const index of chunks) {
-          indices.add(index)
-        }
+        indices.push(...chunks)
       }
     }
-    await preloadFiles(hints.files, [...indices])
+    if (indices.length) {
+      await preloadFiles(hints.files, indices)
+    }
   }
   return true
 }

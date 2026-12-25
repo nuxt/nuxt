@@ -190,7 +190,7 @@ test.describe('route chunk hints', () => {
     await markDocument(page)
 
     const hints = await readHints(page, 'alt')
-    const layout = hints.layout.find(hint => hint.file.endsWith('.js'))!.file
+    const layout = hints.layout.find(hint => hint.file.endsWith('.css'))!.file
 
     let fail!: () => void
     const failing = new Promise<void>((resolve) => { fail = resolve })
@@ -212,16 +212,17 @@ test.describe('route chunk hints', () => {
   })
 
   test('goes back in the history after a preload failed', async ({ page, goto }) => {
-    await goto('/')
+    await goto('/#anchor')
     await page.evaluate(() => (window as any).useNuxtApp().$router.push('/again'))
     await expect(page).toHaveURL(/\/again$/)
     await markDocument(page)
     await failPreload(page)
 
-    await page.goBack()
+    await Promise.all([page.waitForEvent('load'), page.goBack()])
     await expect(page.locator('#other')).toBeVisible()
     await settle(page)
     expect(new URL(page.url()).pathname).toBe('/')
+    expect(new URL(page.url()).hash).toBe('#anchor')
     expect(await isMarkedDocument(page)).toBe(false)
 
     await page.goForward()

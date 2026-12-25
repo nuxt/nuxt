@@ -1,5 +1,4 @@
 <script lang="ts">
-// runs when the chunk is evaluated, which a prefetch must not do
 performance.mark('evaluated:page')
 </script>
 

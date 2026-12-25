@@ -227,12 +227,12 @@ function getPreloadModules (nuxt: Nuxt): string {
     // the renderer config is read more than once
     if (!warned.has(nuxt)) {
       warned.add(nuxt)
-      configDiagnostics.NUXT_B5039()
+      configDiagnostics.NUXT_B5057()
     }
     return 'undefined'
   }
   const layouts: Record<string, string> = {}
-  for (const layout of Object.values(app.layouts)) {
+  for (const layout of Object.values(app.layouts || {})) {
     layouts[layout.name] = relative(nuxt.options.srcDir, layout.file)
   }
   const pages: Record<string, string> = {}
