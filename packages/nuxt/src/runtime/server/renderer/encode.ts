@@ -38,7 +38,10 @@ function resolveTranscoder (): NodeBuffer | undefined {
   }
 }
 
-function writeUtf8 (target: Buffer, chunk: string, offset: number): number {
+function writeUtf8 (target: Uint8Array, chunk: string, offset: number): number {
+  if (!hasBuffer) {
+    return textEncoder.encodeInto(chunk, target.subarray(offset)).written
+  }
   if (nodeBuffer && chunk.length >= MIN_TRANSCODE_LENGTH && NON_LATIN1_RE.test(chunk)) {
     const size = chunk.length * 2
     if (!utf16Scratch || utf16Scratch.length < size) {
@@ -56,7 +59,7 @@ function writeUtf8 (target: Buffer, chunk: string, offset: number): number {
       }
     }
   }
-  return target.write(chunk, offset)
+  return (target as Buffer).write(chunk, offset)
 }
 
 /**
@@ -82,18 +85,28 @@ export function encodeDocument (chunks: string[]): Uint8Array<ArrayBuffer> {
   return encodeVia(chunks, scratch)
 }
 
-/** Coalesce small chunks and write each piece, carrying a trailing high surrogate to the next write. */
-function writeChunks (chunks: string[], write: (chunk: string, offset: number) => number): number {
+function writeChunks (chunks: string[], target: Uint8Array): number {
   let offset = 0
   let batch = ''
   let carry = ''
-
-  function flush (chunk: string): void {
+  for (let i = 0; i < chunks.length; i++) {
+    let chunk = chunks[i]!
+    if (!chunk.length) { continue }
+    if (chunk.length < MAX_BATCH_CHUNK) {
+      batch += chunk
+      if (batch.length < BATCH_SIZE) { continue }
+      chunk = batch
+      batch = ''
+    } else if (batch) {
+      chunk = batch
+      batch = ''
+      i--
+    }
     if (carry) {
       chunk = carry + chunk
       carry = ''
     }
-    offset += write(chunk, offset)
+    offset += writeUtf8(target, chunk, offset)
     // checked once written, when the chunk is already flat; a lone high surrogate is written as U+FFFD
     const last = chunk.charCodeAt(chunk.length - 1)
     if (last >= 0xD800 && last <= 0xDBFF) {
@@ -101,41 +114,20 @@ function writeChunks (chunks: string[], write: (chunk: string, offset: number) =
       carry = chunk.slice(-1)
     }
   }
-
-  for (const chunk of chunks) {
-    if (!chunk.length) { continue }
-    if (chunk.length >= MAX_BATCH_CHUNK) {
-      if (batch) {
-        flush(batch)
-        batch = ''
-      }
-      flush(chunk)
-    } else if (batch.length + chunk.length >= BATCH_SIZE) {
-      flush(batch + chunk)
-      batch = ''
-    } else {
-      batch += chunk
-    }
-  }
-
   if (carry || batch) {
-    offset += write(carry + batch, offset)
+    offset += writeUtf8(target, carry + batch, offset)
   }
   return offset
 }
 
 function encodeVia (chunks: string[], target: Uint8Array): Uint8Array<ArrayBuffer> {
-  if (hasBuffer) {
-    const offset = writeChunks(chunks, (chunk, offset) => writeUtf8(target as Buffer, chunk, offset))
-    return Buffer.from(target.subarray(0, offset)) as Uint8Array<ArrayBuffer>
-  }
-  const offset = writeChunks(chunks, (chunk, offset) => textEncoder.encodeInto(chunk, target.subarray(offset)).written)
-  return target.slice(0, offset)
+  const offset = writeChunks(chunks, target)
+  return hasBuffer ? Buffer.from(target.subarray(0, offset)) as Uint8Array<ArrayBuffer> : target.slice(0, offset)
 }
 
 function encodeExact (chunks: string[]): Uint8Array<ArrayBuffer> {
   let size = 0
   for (const chunk of chunks) { size += Buffer.byteLength(chunk) }
   const bytes = Buffer.allocUnsafe(size)
-  return bytes.subarray(0, writeChunks(chunks, (chunk, offset) => writeUtf8(bytes, chunk, offset))) as Uint8Array<ArrayBuffer>
+  return bytes.subarray(0, writeChunks(chunks, bytes)) as Uint8Array<ArrayBuffer>
 }
