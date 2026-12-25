@@ -1,6 +1,6 @@
 import { resolve } from 'pathe'
 import { joinRelativeURL } from 'ufo'
-import { addTemplate } from '@nuxt/kit'
+import { addAppServerEnvironment, addTemplate } from '@nuxt/kit'
 import { getServerRuntime, isWithinDir, resolveSpaLoadingTemplate, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
@@ -78,10 +78,9 @@ function AppServerEnvironmentsPlugin (nuxt: Nuxt): Plugin {
     enforce: 'pre',
     // resolved before any plugin container is created, and so before any scoping check
     configResolved (config) {
-      nuxt._appServerEnvironments ??= new Set()
       for (const [name, environment] of Object.entries(config.environments)) {
         if (environment.consumer === 'server') {
-          nuxt._appServerEnvironments.add(name)
+          addAppServerEnvironment(name, undefined, nuxt)
         }
       }
     },

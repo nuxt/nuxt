@@ -338,6 +338,16 @@ export interface NuxtServerBuild {
   getServerBuildCacheKey?: (environment: BuildEnvironment) => Promise<string | undefined>
 }
 
+export interface AppServerEnvironmentOptions {
+  /**
+   * Apply the import protection of the Vue app to the environment.
+   *
+   * @default true
+   * @remarks `false` leaves imports such as `nuxt/server` unchecked in the environment.
+   */
+  importProtection?: boolean
+}
+
 export interface Nuxt {
   // Private fields.
   '__name': string
@@ -372,13 +382,25 @@ export interface Nuxt {
   '_devServerListener'?: import('node:http').Server | import('node:https').Server | import('node:http2').Http2SecureServer
   /**
    * Names of the bundler environments that build the app for the server, beyond `ssr`.
-   * Plugins registered with `addVitePlugin()` apply to these too, so that an environment a
-   * deploy target owns can bundle the app. Registered by the server builder, which is the
-   * only place that knows whether a server environment renders or is a runtime of its own
-   * (as Nitro's is).
+   * Plugins registered with `addVitePlugin()` apply to these too, so that an environment a deploy target owns can bundle the app.
+   * Registered with `addAppServerEnvironment()`, by the server builder or by a module that adds an environment rendering the app.
+   * Nitro's own environments are runtimes of their own and are never registered.
    * @internal
    */
   '_appServerEnvironments'?: Set<string>
+  /**
+   * Options given to `addAppServerEnvironment()`, by environment name.
+   * Names added to `_appServerEnvironments` directly have no entry.
+   * @internal
+   */
+  '_appServerEnvironmentOptions'?: Map<string, AppServerEnvironmentOptions>
+  /**
+   * Name the builder gives the build that renders the app on the server.
+   * Builders other than webpack and rspack set it before calling their config hooks.
+   * @default 'server'
+   * @internal
+   */
+  '_appServerBuildName'?: string
   /**
    * Module options functions collected from moduleDependencies.
    * @internal
