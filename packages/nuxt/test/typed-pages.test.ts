@@ -28,12 +28,13 @@ vi.mock('@nuxt/kit', async (original) => {
  * The test project `vue-router` resolves from, when set. This workspace installs `vue-router`,
  * and Nuxt resolves it from its own directory, so a test project would always have it.
  */
-const routerResolution = vi.hoisted(() => ({ projectDir: '' }))
+const routerResolution = vi.hoisted(() => ({ projectDir: '', hidden: new Set<string>() }))
 vi.mock('exsolve', async (original) => {
   const mod = await original<typeof import('exsolve')>()
   return {
     ...mod,
     resolveModulePath: (id: string, options: Parameters<typeof mod.resolveModulePath>[1] = {}) => {
+      if (routerResolution.hidden.has(id)) { return undefined }
       if (!routerResolution.projectDir || !/^vue-router(?:$|\/)/.test(id)) {
         return mod.resolveModulePath(id, options)
       }
@@ -46,6 +47,7 @@ beforeEach(() => {
   missingPackages.clear()
   ensureDependencyInstalled.mockClear()
   routerResolution.projectDir = ''
+  routerResolution.hidden.clear()
 })
 
 describe('typed pages', () => {
@@ -214,5 +216,83 @@ describe('pages without a usable vue-router', () => {
         : `Pages need \`vue-router@${range}\`, which the project does not have installed.`,
       fix: `Run \`npm i "vue-router@${range}"\` to install it.`,
     }), version ? ['NUXT_B1023', 'NUXT_B1038'] : 'NUXT_B1038')
+  })
+})
+
+describe('content mapper', () => {
+  const routerPlugin = 'vue-router/content-mapper/sfc-typed-router'
+
+  /** A project with a page, and `@vue/content-mapper` installed when `installed` is set. */
+  function createProject (installed = true) {
+    const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-typed-pages-mapper-'))
+    onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    // the workspace `vue-router` is the one the project resolves
+    routerResolution.projectDir = pagesFixtureDir
+    writeFileSync(join(rootDir, 'package.json'), JSON.stringify({ name: 'app', private: true }))
+    mkdirSync(join(rootDir, 'pages'), { recursive: true })
+    writeFileSync(join(rootDir, 'pages/index.vue'), '<template><div /></template>\n')
+    if (installed) {
+      const dir = join(rootDir, 'node_modules/@vue/content-mapper')
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: '@vue/content-mapper', version: '1.0.0', type: 'module', exports: './index.mjs' }))
+      writeFileSync(join(dir, 'index.mjs'), 'export {}\n')
+    }
+    return rootDir
+  }
+
+  async function prepare (rootDir: string, overrides: Record<string, any> = {}) {
+    const buildDir = join(rootDir, '.nuxt')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+
+    const nuxt = await loadNuxt({
+      cwd: rootDir,
+      ready: true,
+      overrides: { _prepare: true, buildDir, experimental: { typedPages: true }, ...overrides },
+    })
+    onTestFinished(() => nuxt.close())
+
+    await runWithNuxtContext(nuxt, () => nuxt.callHook('app:templatesGenerated', {} as any, [], undefined))
+    await writeTypes(nuxt)
+    const read = (file: string) => JSON.parse(readFileSync(join(buildDir, file), 'utf8'))
+    return { nuxt, app: read('tsconfig.app.json'), legacy: read('tsconfig.json') }
+  }
+
+  it('adds the typed router plugin to the content mapper', async () => {
+    const rootDir = createProject()
+    const { nuxt, app, legacy } = await prepare(rootDir)
+
+    const [mapper] = app.contentMappers
+    expect(mapper).toMatchObject({
+      package: '@vue/content-mapper',
+      extensions: ['.vue'],
+      options: { plugins: [{ name: routerPlugin, options: { rootDir: nuxt.options.rootDir } }] },
+    })
+    expect(mapper.include).toEqual(app.include)
+    expect(legacy.contentMappers[0].include).toEqual(legacy.include)
+    // `vue-tsc` keeps using the Volar plugins
+    expect(app.vueCompilerOptions.plugins).toContainEqual({ name: 'vue-router/volar/sfc-typed-router', options: { rootDir: nuxt.options.rootDir } })
+  })
+
+  it('does not duplicate a typed router plugin the user listed', async () => {
+    const { app } = await prepare(createProject(), {
+      typescript: { appTsConfig: { contentMappers: [{ package: '@vue/content-mapper', options: { plugins: [routerPlugin] } }] } },
+    })
+
+    expect(app.contentMappers).toHaveLength(1)
+    expect(app.contentMappers[0].options.plugins).toEqual([routerPlugin])
+  })
+
+  it('leaves the content mapper out of the typed router when its plugin does not resolve', async () => {
+    routerResolution.hidden.add(routerPlugin)
+    const { app } = await prepare(createProject())
+
+    expect(app.contentMappers[0].options).toBeUndefined()
+  })
+
+  it('does not configure the content mapper when it is not installed', async () => {
+    const { app } = await prepare(createProject(false))
+
+    expect(app.contentMappers).toBeUndefined()
   })
 })

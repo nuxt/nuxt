@@ -27,7 +27,15 @@ export type WatchEvent = 'add' | 'addDir' | 'change' | 'unlink' | 'unlinkDir'
 
 // If the user does not have `@vue/language-core` installed, RawVueCompilerOptions will be typed as `any`,
 // thus making the whole `VueTSConfig` type `any`. We only augment TSConfig if RawVueCompilerOptions is available.
-export type VueTSConfig = 0 extends 1 & RawVueCompilerOptions ? TSConfig : TSConfig & { vueCompilerOptions?: RawVueCompilerOptions }
+export type VueTSConfig = (0 extends 1 & RawVueCompilerOptions ? TSConfig : TSConfig & { vueCompilerOptions?: RawVueCompilerOptions }) & { contentMappers?: TSContentMapper[] }
+
+// read by TypeScript 7.1 and later, ignored by earlier versions
+export interface TSContentMapper {
+  package: string
+  extensions?: string[]
+  include?: string[]
+  options?: Record<string, any>
+}
 
 export interface NuxtPageMeta {
   [key: PropertyKey]: unknown

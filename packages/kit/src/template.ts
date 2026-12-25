@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
-import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference } from '@nuxt/schema'
+import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference, VueTSConfig } from '@nuxt/schema'
 import { defu } from 'defu'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
@@ -367,6 +367,8 @@ function directoryPaths (alias: string, absolutePath: string, relativePath: stri
 // Exclude bridge alias types to support Volar
 const excludedAlias = [/^@vue\/.*$/, /^#internal\/nuxt/]
 
+const CONTENT_MAPPER = '@vue/content-mapper'
+
 // Left out of the server tsconfig: these resolve only in the app environment.
 const appOnlyAlias = [/^@vue\/.*$/, 'vue', /vue-router/, 'vite/client', 'vue-demi', /^#app/, /^#imports/]
 
@@ -378,8 +380,8 @@ interface GenerateTypesReturn {
   nodeDeclaration: string
   serverTsConfig: TSConfig
   serverDeclaration: string
-  tsConfig: TSConfig
-  legacyTsConfig: TSConfig
+  tsConfig: VueTSConfig
+  legacyTsConfig: VueTSConfig
 }
 export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> {
   // `typesDir` is resolved by the schema; the fallback is for hand-constructed options
@@ -635,7 +637,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     exclude: [...exclude],
   } satisfies TSConfig) as TSConfig
 
-  const tsConfig: TSConfig = defu(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
+  const tsConfig: VueTSConfig = defu(nuxt.options.typescript?.appTsConfig, baseTsConfig, {
     compilerOptions: { tsBuildInfoFile: tsBuildInfoFile('tsconfig.app') },
   } satisfies TSConfig)
 
@@ -701,6 +703,14 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   tsConfig.compilerOptions.paths ||= {}
   tsConfig.include ||= []
   tsConfig.exclude ||= []
+
+  // TypeScript 7.1 type-checks `.vue` files through this content mapper, TypeScript 6 and `vue-tsc` ignore the key
+  const hasContentMapper = await Promise.all(nestedModulesDirs.map(parent => readPackageJSON(CONTENT_MAPPER, { parent }).then(pkg => !!pkg?.name, () => false))).then(r => r.some(Boolean))
+  // entries are changed below and by `prepare:types` hooks, so copy the user's
+  tsConfig.contentMappers &&= structuredClone(tsConfig.contentMappers)
+  if (hasContentMapper && !tsConfig.contentMappers?.some(mapper => mapper.package === CONTENT_MAPPER)) {
+    tsConfig.contentMappers = [...tsConfig.contentMappers || [], { package: CONTENT_MAPPER, extensions: ['.vue'] }]
+  }
 
   serverTsConfig.compilerOptions ||= {}
   serverTsConfig.compilerOptions.paths ||= {}
@@ -821,7 +831,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   pruneDependencyExcludes(serverTsConfig, serverDependencyExcludes, nuxt.options.typescript?.serverTsConfig?.exclude ?? [], typesDir)
 
   // Legacy tsConfig for backward compatibility
-  const legacyTsConfig: TSConfig = defu({}, {
+  const legacyTsConfig: VueTSConfig = defu({}, {
     ...tsConfig,
     compilerOptions: {
       ...tsConfig.compilerOptions,
@@ -829,6 +839,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     },
     include: [...tsConfig.include, ...legacyInclude],
     exclude: [...userExclude, ...legacyExclude],
+    ...(tsConfig.contentMappers && { contentMappers: structuredClone(tsConfig.contentMappers) }),
   })
 
   // layer directories containing the project root would match every alias, so we ignore them
@@ -892,6 +903,15 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   resolveConfig(sharedTsConfig, './nuxt.shared.d.ts')
   resolveConfig(serverTsConfig, './nuxt.server.d.ts')
   resolveConfig(legacyTsConfig, './nuxt.d.ts')
+
+  // Without `include`, `.vue` files in `node_modules` load as source instead of their `.d.vue.ts` declarations.
+  // This runs after `prepare:types`, so the `include` additions of modules are final.
+  for (const config of [tsConfig, legacyTsConfig]) {
+    const mapper = config.contentMappers?.find(mapper => mapper.package === CONTENT_MAPPER)
+    if (mapper) {
+      mapper.include ||= [...config.include!]
+    }
+  }
 
   const renderDeclaration = (references: TSReference[], body: string[] = []) => [
     ...references.map(ref => renderReference(ref, typesDir)),

@@ -512,6 +512,75 @@ describe('tsConfig generation', () => {
     }
   })
 
+  describe('content mapper', () => {
+    const contentMapperPackage = () => fakePackage('@vue/content-mapper', 'export default {}')
+
+    it('should not configure the content mapper when it is not installed', async () => {
+      const { tsConfig, legacyTsConfig } = await _generateTypes(mockNuxt)
+      expect(tsConfig.contentMappers).toBeUndefined()
+      expect(legacyTsConfig.contentMappers).toBeUndefined()
+    })
+
+    it('should configure the content mapper with the final app `include`', async () => {
+      await withTempDir(contentMapperPackage(), async (rootDir) => {
+        const nuxt = mockNuxtWithOptions({ modulesDir: [join(rootDir, 'node_modules')] })
+        onPrepareTypes(nuxt, ({ tsConfig }) => {
+          tsConfig.include.push('/my-app/from-module/**/*')
+        })
+
+        const { tsConfig, legacyTsConfig, nodeTsConfig, serverTsConfig } = await _generateTypes(nuxt)
+
+        expect(tsConfig.contentMappers).toEqual([{ package: '@vue/content-mapper', extensions: ['.vue'], include: tsConfig.include }])
+        expect(tsConfig.contentMappers![0]!.include).toContain('../from-module/**/*')
+        expect(tsConfig.contentMappers![0]!.include).toContain('./nuxt.d.ts')
+        // the legacy tsconfig has its own `include`
+        expect(legacyTsConfig.contentMappers).toEqual([{ package: '@vue/content-mapper', extensions: ['.vue'], include: legacyTsConfig.include }])
+        expect(legacyTsConfig.include).not.toEqual(tsConfig.include)
+        expect(nodeTsConfig).not.toHaveProperty('contentMappers')
+        expect(serverTsConfig).not.toHaveProperty('contentMappers')
+      })
+    })
+
+    it('should keep user-provided content mappers and fill in a missing `include`', async () => {
+      await withTempDir(contentMapperPackage(), async (rootDir) => {
+        const userMappers = [
+          { package: 'other-mapper', extensions: ['.svelte'] },
+          { package: '@vue/content-mapper', extensions: ['.vue'], options: { plugins: ['my-plugin'] } },
+        ]
+        const nuxt = mockNuxtWithOptions({
+          modulesDir: [join(rootDir, 'node_modules')],
+          typescript: { appTsConfig: { contentMappers: userMappers } },
+        })
+
+        const { tsConfig } = await _generateTypes(nuxt)
+
+        expect(tsConfig.contentMappers).toEqual([
+          { package: 'other-mapper', extensions: ['.svelte'] },
+          { package: '@vue/content-mapper', extensions: ['.vue'], options: { plugins: ['my-plugin'] }, include: tsConfig.include },
+        ])
+        // the user's config is not modified
+        expect(userMappers[1]).not.toHaveProperty('include')
+      })
+    })
+
+    it('should keep a user-provided `include`', async () => {
+      await withTempDir(contentMapperPackage(), async (rootDir) => {
+        const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+          modulesDir: [join(rootDir, 'node_modules')],
+          typescript: { tsConfig: { contentMappers: [{ package: '@vue/content-mapper', include: ['app/**/*'] }] } },
+        }))
+        expect(tsConfig.contentMappers).toEqual([{ package: '@vue/content-mapper', include: ['app/**/*'] }])
+      })
+    })
+
+    it('should keep user-provided content mappers when the content mapper is not installed', async () => {
+      const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+        typescript: { appTsConfig: { contentMappers: [{ package: 'other-mapper' }] } },
+      }))
+      expect(tsConfig.contentMappers).toEqual([{ package: 'other-mapper' }])
+    })
+  })
+
   it('should keep type references for a package registered by path', async () => {
     await withTempDir(fakePackage('installed-by-path', 'export default {}'), async (rootDir) => {
       const { declaration, nodeDeclaration } = await _generateTypes(mockNuxtWithOptions({
