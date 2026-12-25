@@ -436,6 +436,35 @@ describe('tsConfig generation', () => {
     }
   })
 
+  it('should let user options replace the default ES lib version', async () => {
+    const global = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        tsConfig: { compilerOptions: { lib: ['ES2022'] } },
+        serverTsConfig: { compilerOptions: { lib: ['ES2021'] } },
+      },
+    }))
+    expect(global.tsConfig.compilerOptions?.lib).toEqual(['ES2022', 'dom', 'dom.iterable', 'webworker'])
+    expect(global.serverTsConfig.compilerOptions?.lib).toEqual(['ES2021', 'webworker', 'dom.iterable'])
+    expect(global.legacyTsConfig.compilerOptions?.lib).toEqual(['ES2022', 'dom', 'dom.iterable', 'webworker'])
+
+    const app = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        tsConfig: { compilerOptions: { lib: ['ES2022'] } },
+        appTsConfig: { compilerOptions: { lib: ['ES2023', 'DOM'] } },
+      },
+    }))
+    expect(app.tsConfig.compilerOptions?.lib).toEqual(['ES2023', 'DOM', 'dom.iterable', 'webworker'])
+  })
+
+  it('should keep the default ES lib when user lib only adds sub-libs', async () => {
+    const { tsConfig } = await _generateTypes(mockNuxtWithOptions({
+      typescript: {
+        tsConfig: { compilerOptions: { lib: ['esnext.decorators'] } },
+      },
+    }))
+    expect(tsConfig.compilerOptions?.lib).toEqual(['esnext.decorators', 'ESNext', 'dom', 'dom.iterable', 'webworker'])
+  })
+
   it('should resolve the node tsconfig as nodenext so unloadable syntax is reported', async () => {
     const { tsConfig, nodeTsConfig, sharedTsConfig } = await _generateTypes(mockNuxtWithOptions({
       future: { compatibilityVersion: 5 },

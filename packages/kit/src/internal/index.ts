@@ -37,6 +37,7 @@ export { tryGetPackageScope } from './package-json.ts'
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
+export { mergeTsConfig } from './tsconfig.ts'
 export { addBuildInputs, getBuildCacheDir, getDependencyHash, hashBuildValue, isBuildCacheEnabled } from './build-cache.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
