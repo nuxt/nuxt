@@ -8,6 +8,7 @@ import { onServerPrefetch as markServerPrefetch } from './server-prefetch'
 import { useRoute } from './router'
 import { getAppManifest, getRouteRules } from './manifest'
 import { stateDiagnostics } from '../diagnostics/state'
+import { createPayloadReducer } from '../internal/payload-reducer'
 
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
 import { baseURL } from '#internal/nuxt/paths'
@@ -382,8 +383,7 @@ export function definePayloadReducer (
     if (import.meta.dev) {
       warnOnBuiltInType(name)
     }
-    useNuxtApp().ssrContext!['~payloadReducers'][name] = data =>
-      (typeof data === 'object' ? data !== null : typeof data === 'function') && reduce(data)
+    useNuxtApp().ssrContext!['~payloadReducers'][name] = createPayloadReducer(reduce)
   }
 }
 
