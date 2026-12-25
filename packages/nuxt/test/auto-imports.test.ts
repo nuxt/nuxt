@@ -524,17 +524,22 @@ describe('imports:rescan', () => {
   const pauseNextScan = () => new Promise<() => void>((resolve) => {
     pauseHook = resolve
   })
-  const duringScan = async (trigger: () => Promise<void>, whilePaused: () => Promise<Array<Promise<void>>>) => {
-    const paused = pauseNextScan()
-    const first = trigger()
-    const release = await paused
-    let followUp: Array<Promise<void>>
-    try {
-      followUp = await whilePaused()
-    } finally {
-      release()
+  /** Runs each `whilePaused` callback during a successive pass of the scan that `trigger` starts. */
+  const duringScan = async (trigger: () => Promise<void>, ...whilePaused: Array<() => Promise<Array<Promise<void>>>>) => {
+    let paused = pauseNextScan()
+    const scans = [trigger()]
+    for (const [index, callback] of whilePaused.entries()) {
+      const release = await paused
+      try {
+        scans.push(...await callback())
+        if (index < whilePaused.length - 1) {
+          paused = pauseNextScan()
+        }
+      } finally {
+        release()
+      }
     }
-    await Promise.all([first, ...followUp])
+    await Promise.all(scans)
   }
   const writeComposable = async (name: string, code: string, mtime?: Date) => {
     const file = join(rootDir, 'composables', name)
@@ -701,29 +706,38 @@ describe('imports:rescan', () => {
   it('repeats stale scans when another change arrives during a follow-up scan', async () => {
     await writeComposable('useLoop.ts', 'export const usePassOne = () => 1\n', new Date(Date.now() + 5000))
 
-    const firstPaused = pauseNextScan()
-    const firstScan = watch('change', 'composables/useLoop.ts')
-    const releaseFirst = await firstPaused
-
-    await writeComposable('useLoop.ts', 'export const usePassTwo = () => 2\n', new Date(Date.now() + 6000))
-    const secondScan = watch('change', 'composables/useLoop.ts')
-    const secondPaused = pauseNextScan()
-    releaseFirst()
-    const releaseSecond = await secondPaused
-
-    let thirdScan: Promise<void> | undefined
-    try {
-      await writeComposable('useLoop.ts', 'export const usePassThree = () => 3\n', new Date(Date.now() + 7000))
-      thirdScan = watch('change', 'composables/useLoop.ts')
-    } finally {
-      releaseSecond()
-    }
-    await Promise.all([firstScan, secondScan, thirdScan])
+    await duringScan(
+      () => watch('change', 'composables/useLoop.ts'),
+      async () => {
+        await writeComposable('useLoop.ts', 'export const usePassTwo = () => 2\n', new Date(Date.now() + 6000))
+        return [watch('change', 'composables/useLoop.ts')]
+      },
+      async () => {
+        await writeComposable('useLoop.ts', 'export const usePassThree = () => 3\n', new Date(Date.now() + 7000))
+        return [watch('change', 'composables/useLoop.ts')]
+      },
+    )
 
     const resolved = await names()
     expect(extendCalls).toBe(3)
     expect(resolved).toContain('usePassThree')
     expect(resolved).not.toContain('usePassTwo')
+  })
+
+  it('dedupes a second notification that arrives during the follow-up scan', async () => {
+    const file = await writeComposable('useFollowUp.ts', 'export const useBefore = () => 1\n', new Date(Date.now() + 8000))
+
+    await duringScan(
+      () => watch('change', 'composables/useFollowUp.ts'),
+      async () => {
+        await writeComposable('useFollowUp.ts', 'export const useAfter = () => 2\n', new Date(Date.now() + 9000))
+        return [watch('change', 'composables/useFollowUp.ts')]
+      },
+      () => Promise.resolve([hotUpdate(file)]),
+    )
+
+    expect(extendCalls).toBe(2)
+    expect(await names()).toContain('useAfter')
   })
 
   it('rescans when a subdirectory inside composables is unlinked', async () => {

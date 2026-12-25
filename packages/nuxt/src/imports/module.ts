@@ -314,8 +314,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       }
     }
 
-    function isScanned (path: string) {
-      const modified = getModifiedTime(path)
+    function isScanned (path: string, modified: number | undefined) {
       return modified === undefined ? !lastScannedFiles.has(path) : lastScannedFiles.has(path) && modified < lastScanStartedAt
     }
 
@@ -330,16 +329,20 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       }
       // a file can be recreated with an older modification time
       const forceRescan = event !== undefined && event !== 'change'
+      const modified = getModifiedTime(path)
       if (pendingRegeneration) {
         // a change may land after the in-flight scan has already read the directory, so schedule an
-        // extra pass unless this is the file that triggered the scan and it has not changed since
-        staleScan ||= forceRescan || pendingTrigger?.path !== path || pendingTrigger.modified !== getModifiedTime(path)
+        // extra pass unless this is the file that last triggered one and it has not changed since
+        if (forceRescan || pendingTrigger?.path !== path || pendingTrigger.modified !== modified) {
+          staleScan = true
+          pendingTrigger = { path, modified }
+        }
         return pendingRegeneration
       }
-      if (!forceRescan && isScanned(path)) {
+      if (!forceRescan && isScanned(path, modified)) {
         return Promise.resolve()
       }
-      pendingTrigger = { path, modified: getModifiedTime(path) }
+      pendingTrigger = { path, modified }
       pendingRegeneration = (async () => {
         try {
           do {
