@@ -43,8 +43,8 @@ export const LazyHydrationTransformPlugin = (options: LoaderOptions) => createUn
         if (!template) {
           return
         }
+        const { parse, walk } = await import('ultrahtml')
         try {
-          const { parse, walk } = await import('ultrahtml')
           const ast = parse(template)
 
           const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
