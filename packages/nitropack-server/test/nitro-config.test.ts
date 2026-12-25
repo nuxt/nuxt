@@ -1001,10 +1001,10 @@ describe('nitro config', () => {
   }, 60_000)
 
   it.each([
-    [{ typescript: { tsConfig: { compilerOptions: { lib: ['ES2022'] } } } }, ['ES2022', 'webworker', 'dom.iterable']],
+    [{ typescript: { tsConfig: { compilerOptions: { lib: ['ES2022'] } } } }, ['esnext', 'webworker', 'dom.iterable']],
     [{ typescript: { serverTsConfig: { compilerOptions: { lib: ['ES2022'] } } } }, ['ES2022', 'webworker', 'dom.iterable']],
     [{ nitro: { typescript: { tsConfig: { compilerOptions: { lib: ['ES2022'] } } } } }, ['ES2022', 'webworker', 'dom.iterable']],
-  ] satisfies Array<[NuxtConfig, string[]]>)('replaces the default ES lib in the server tsconfig (%j)', async (overrides, lib) => {
+  ] satisfies Array<[NuxtConfig, string[]]>)('applies the server ES lib to the nitro tsconfig (%j)', async (overrides, lib) => {
     await withNitro(overrides, (nitro) => {
       expect(nitro.options.typescript.tsConfig?.compilerOptions?.lib).toEqual(lib)
     })

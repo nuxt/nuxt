@@ -17,7 +17,7 @@ import { DEFAULT_JS_FILE_EXTENSIONS } from './constants.ts'
 import { distDirURL, filterInPlace } from './utils.ts'
 import { directoryToURL } from './internal/esm.ts'
 import { isWithinDir } from './internal/paths.ts'
-import { mergeTsConfig } from './internal/tsconfig.ts'
+import { APP_ONLY_COMPILER_OPTIONS, mergeTsConfig } from './internal/tsconfig.ts'
 import { resolveDeclarationPathSync } from './types.ts'
 import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
 import { runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
@@ -644,10 +644,9 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   // Nuxt's defaults. The `node` and `shared` environments load `nuxt.config` and modules, so
   // they inherit that baseline minus the app-only (DOM/Vue) options, and always emit nothing,
   // scan no ambient types, and start from empty `paths` (filled in below).
-  const appOnlyCompilerOptions = ['lib', 'libReplacement', 'jsx', 'jsxImportSource', 'noUncheckedSideEffectImports', 'experimentalDecorators'] as const
   const nonAppCompilerOptions = (configName: string): NonNullable<TSConfig['compilerOptions']> => {
     const compilerOptions = { tsBuildInfoFile: tsBuildInfoFile(configName), ...baseTsConfig.compilerOptions }
-    for (const key of appOnlyCompilerOptions) {
+    for (const key of APP_ONLY_COMPILER_OPTIONS) {
       delete compilerOptions[key]
     }
     return { ...compilerOptions, noEmit: true, types: [], paths: {} }

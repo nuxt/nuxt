@@ -2,6 +2,8 @@ import { createDefu } from 'defu'
 
 const ES_VERSION_LIB_RE = /^es(?:\d+|next)$/i
 
+export const APP_ONLY_COMPILER_OPTIONS = ['lib', 'libReplacement', 'jsx', 'jsxImportSource', 'noUncheckedSideEffectImports', 'experimentalDecorators'] as const
+
 /**
  * Merges config objects like `defu`, except that it recognises TypeScript's runtime `lib`
  * option: a user-supplied ES version replaces the default one instead of being appended after it.
