@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import { build as viteBuild } from 'vite'
+import type { Plugin } from 'vite'
 import type { Nuxt, NuxtConfig } from '@nuxt/schema'
 import { setBuildOutput } from '@nuxt/kit'
 
@@ -86,64 +87,64 @@ async function build (options: { extraPages: number, sharedVersion: number, colo
   return { chunks, contents, stylesheets, importsEntrySpecifier }
 }
 
+async function compile (version: number, overrides: Partial<Plugin> = {}) {
+  const root = join(tmpDir, 'multi-input')
+  await writeFiles(root, {
+    'index.html': '<!doctype html><html><head><script type="module" src="./entry.js"></script></head><body></body></html>',
+    'style.css': `body { color: ${version === 1 ? 'red' : 'blue'}; }`,
+    'entry.js': `import './style.css'; export const value = ${JSON.stringify(`version ${version}`)}; console.log(value);`,
+    'other.js': 'import { value } from "./entry.js"; export const read = () => value;',
+    'host.js': 'export const load = () => import("./other.js");',
+  })
+  const nuxt = {
+    buildOutputs: {},
+    options: {
+      dev: false,
+      experimental: { entryImportMap: true },
+      app: { buildAssetsDir: '/_nuxt/' },
+    },
+  } as unknown as Nuxt
+  const result = await viteBuild({
+    root,
+    configFile: false,
+    logLevel: 'silent',
+    plugins: [{ ...StableEntryPlugin(nuxt), ...overrides }],
+    build: {
+      write: false,
+      minify: false,
+      target: 'esnext',
+      modulePreload: { polyfill: false },
+      rolldownOptions: {
+        input: {
+          index: join(root, 'index.html'),
+          entry: join(root, 'entry.js'),
+          other: join(root, 'other.js'),
+          host: join(root, 'host.js'),
+        },
+        preserveEntrySignatures: 'strict',
+        output: {
+          entryFileNames: '_nuxt/[name].[hash].js',
+          chunkFileNames: '_nuxt/[name].[hash].js',
+          assetFileNames: '_nuxt/[name].[hash][extname]',
+        },
+      },
+    },
+  })
+  const { output } = (Array.isArray(result) ? result[0]! : result) as {
+    output: Array<
+      | { type: 'chunk', name: string, fileName: string, code: string }
+      | { type: 'asset', fileName: string, source: string | Uint8Array }
+    >
+  }
+  return { output, entryChunkOutput: await nuxt.buildOutputs.entryChunkName() }
+}
+
 describe('stable entry', () => {
   afterAll(async () => {
     await rm(tmpDir, { recursive: true, force: true })
   })
 
   it('keeps HTML entry tags while stabilizing preloads for dynamically imported JS entries', async () => {
-    const root = join(tmpDir, 'multi-input')
-    async function compile (version: number) {
-      await writeFiles(root, {
-        'index.html': '<!doctype html><html><head><script type="module" src="./entry.js"></script></head><body></body></html>',
-        'style.css': `body { color: ${version === 1 ? 'red' : 'blue'}; }`,
-        'entry.js': `import './style.css'; export const value = ${JSON.stringify(`version ${version}`)}; console.log(value);`,
-        'other.js': 'import { value } from "./entry.js"; export const read = () => value;',
-        'host.js': 'export const load = () => import("./other.js");',
-      })
-      const nuxt = {
-        buildOutputs: {},
-        options: {
-          dev: false,
-          experimental: { entryImportMap: true },
-          app: { buildAssetsDir: '/_nuxt/' },
-        },
-      } as unknown as Nuxt
-      const result = await viteBuild({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [StableEntryPlugin(nuxt)],
-        build: {
-          write: false,
-          minify: false,
-          target: 'esnext',
-          modulePreload: { polyfill: false },
-          rolldownOptions: {
-            input: {
-              index: join(root, 'index.html'),
-              entry: join(root, 'entry.js'),
-              other: join(root, 'other.js'),
-              host: join(root, 'host.js'),
-            },
-            preserveEntrySignatures: 'strict',
-            output: {
-              entryFileNames: '_nuxt/[name].[hash].js',
-              chunkFileNames: '_nuxt/[name].[hash].js',
-              assetFileNames: '_nuxt/[name].[hash][extname]',
-            },
-          },
-        },
-      })
-      const { output } = (Array.isArray(result) ? result[0]! : result) as {
-        output: Array<
-          | { type: 'chunk', name: string, fileName: string, code: string }
-          | { type: 'asset', fileName: string, source: string | Uint8Array }
-        >
-      }
-      return { output, entryChunkOutput: await nuxt.buildOutputs.entryChunkName() }
-    }
-
     const before = await compile(1)
     const after = await compile(2)
 
@@ -166,6 +167,15 @@ describe('stable entry', () => {
       return next && next.code !== chunk.code
     })
     expect(collisions.map(chunk => chunk.name)).toEqual([])
+  })
+
+  it('includes the preload list format in the hash of chunks with dynamic imports', async () => {
+    const unversioned = await compile(1, { augmentChunkHash: undefined })
+    const versioned = await compile(1)
+    const fileName = ({ output }: typeof versioned, name: string) => output.find(item => item.type === 'chunk' && item.name === name)!.fileName
+
+    expect(fileName(versioned, 'host')).not.toBe(fileName(unversioned, 'host'))
+    expect(fileName(versioned, 'other')).toBe(fileName(unversioned, 'other'))
   })
 
   it('emits identical content for unchanged chunks when the entry, its static imports, and its stylesheets change', async () => {

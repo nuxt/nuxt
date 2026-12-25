@@ -58,6 +58,9 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
 
       return s.hasChanged() ? generateTransform(s, chunk.fileName) : undefined
     },
+    // Preload lists are written after hashing, so the hash has to identify their format:
+    // removing or changing this value reuses filenames that may be cached with other content.
+    augmentChunkHash: chunk => chunk.dynamicImports.length ? 'preload-without-entry' : undefined,
     generateBundle: {
       order: 'pre',
       handler (_options, bundle) {
