@@ -824,6 +824,89 @@ describe('pages', () => {
     await page.close()
   })
 
+  it.skipIf(!oncePerManifest).each([
+    '/prerender/route-hash#section',
+    '/prerender/route-hash?active=true#section',
+  ])('keeps the URL and the anchor when hydrating prerendered %s', async (path) => {
+    const page = await createPage()
+    const errors: string[] = []
+    page.on('console', (message) => {
+      if (message.type() === 'error') {
+        errors.push(message.text())
+      }
+    })
+    page.on('pageerror', err => errors.push(err.message))
+    try {
+      await page.addInitScript(() => {
+        const urls: string[] = []
+        const scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }> = []
+        Object.assign(window, { __historyUrls: urls, __scrollCalls: scrollCalls })
+        const replaceState = history.replaceState.bind(history)
+        history.replaceState = (...args: Parameters<History['replaceState']>) => {
+          const result = replaceState(...args)
+          urls.push(window.location.pathname + window.location.search + window.location.hash)
+          return result
+        }
+        const scrollTo = window.scrollTo.bind(window)
+        window.scrollTo = ((...args: [ScrollToOptions] | [number, number]) => {
+          scrollCalls.push(typeof args[0] === 'number' ? { top: args[1] } : { top: args[0]?.top, behavior: args[0]?.behavior })
+          return scrollTo(...args as [ScrollToOptions])
+        }) as typeof window.scrollTo
+      })
+
+      await page.goto(url(path))
+      await page.waitForFunction(p => window.useNuxtApp?.() && !window.useNuxtApp!().isHydrating && window.useNuxtApp!()._route.fullPath === p, path)
+      await expect.poll(() => page.evaluate(() => {
+        const scrollCalls = (window as unknown as { __scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }> }).__scrollCalls
+        const top = document.getElementById('section')!.getBoundingClientRect().top
+        return Math.abs(top) < 1 && scrollCalls.length > 0
+      })).toBe(true)
+
+      const state = await page.evaluate(() => {
+        const win = window as unknown as {
+          __historyUrls: string[]
+          __scrollCalls: Array<{ top?: number, behavior?: ScrollBehavior }>
+        }
+        const section = document.getElementById('section')
+        const layoutHash = document.getElementById('layout-hash')
+        return {
+          prerendered: !!window.useNuxtApp!().payload.prerenderedAt,
+          historyUrls: win.__historyUrls,
+          scrollCalls: win.__scrollCalls,
+          sectionClass: section?.getAttribute('class'),
+          layoutHashClass: layoutHash?.getAttribute('class'),
+          layoutHashText: layoutHash?.textContent?.trim(),
+        }
+      })
+
+      expect(errors).toEqual([])
+      expect(state.prerendered).toBe(true)
+      expect(state.historyUrls.filter(visited => visited !== path)).toEqual([])
+      expect(state.scrollCalls).toEqual([{ top: expect.any(Number), behavior: 'instant' }])
+      expect(state.scrollCalls[0]!.top).toBeGreaterThan(0)
+      expect(state.sectionClass).toBe('active')
+      expect(state.layoutHashClass).toBe('with-hash')
+      expect(state.layoutHashText).toBe('#section')
+    } finally {
+      await page.close()
+    }
+  })
+
+  it.skipIf(!oncePerManifest)('keeps a `scrollBehavior` set during setup when restoring the deferred route', async () => {
+    const { page } = await renderPage('/prerender/custom-scroll-behavior?foo=bar')
+
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.query.foo === 'bar' && !window.useNuxtApp!().isHydrating)
+    // the restore navigation settles after the route is assigned
+    await page.waitForTimeout(100)
+    const isCustom = await page.evaluate(() => {
+      const { $router } = window.useNuxtApp!() as unknown as { $router: { options: { scrollBehavior?: () => unknown } } }
+      return $router.options.scrollBehavior?.() === false
+    })
+    expect(isCustom).toBe(true)
+
+    await page.close()
+  })
+
   it.skipIf(!oncePerManifest)('awaited useAsyncData resolves with data when a catch-all remounts during the deferred route restore', async () => {
     const { page, pageErrors, consoleLogs } = await renderPage('/prerender/catchall/a/b/?test=true')
 
