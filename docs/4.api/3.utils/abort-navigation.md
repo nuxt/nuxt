@@ -33,7 +33,7 @@ Without `err` (or with an empty string `''`), `abortNavigation` returns `false`.
 With any other `err`, `abortNavigation` throws the error created by `createError` and does not return.
 
 - **Returning `false`**: On the server, and during initial hydration of a client-only render with pages enabled, returning `false` from middleware makes Nuxt show the error page with status `404`. When pages are disabled, the lightweight router cancels that initial client-only hydration without calling `showError`. On a subsequent client navigation, returning `false` cancels the navigation.
-- **Throwing an error**: On the server and during initial load (with pages enabled), any error thrown by `abortNavigation` opens the error page. On subsequent client navigations, passing `fatal: true` causes Nuxt to call `showError` before throwing, which opens the error page instead of only aborting the navigation.
+- **Throwing an error**: With pages enabled, any error thrown by `abortNavigation` on the server or during initial load opens the error page. On subsequent client navigations, passing `fatal: true` causes Nuxt to call `showError` before throwing, which opens the error page instead of only aborting the navigation.
 
 ## Example
 
