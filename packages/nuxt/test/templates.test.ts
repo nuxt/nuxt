@@ -11,6 +11,7 @@ import ts from 'typescript'
 // exports and crash before any assertions run.
 import '../src/core/app.ts'
 import { appConfigDeclarationTemplate, appConfigTemplate, dollarFetchClientTemplate, dollarFetchTemplate, inlineAppConfigTemplate, nuxtConfigTemplate, pluginsDeclaration, publicPathTemplate, schemaNodeTemplate, schemaTemplate, sharedAppConfigDeclarationTemplate } from '../src/core/templates.ts'
+import { hintPrerenderedLinksEnabled } from '../src/core/utils/prerender-hints.ts'
 
 import type { Nuxt, NuxtApp, NuxtPlugin } from 'nuxt/schema'
 import type { RuntimeConfigSchemaNode } from '@nuxt/schema/internal'
@@ -35,6 +36,15 @@ function makeNuxt (overrides: Record<string, any> = {}, serverBuild?: Partial<Nu
 function makeApp (configs: string[] = []): NuxtApp {
   return { configs } as unknown as NuxtApp
 }
+
+describe('hintPrerenderedLinksEnabled', () => {
+  it('follows the builder default unless crawlLinks is set', () => {
+    expect(hintPrerenderedLinksEnabled(undefined, true)).toBe(true)
+    expect(hintPrerenderedLinksEnabled(undefined, false)).toBe(false)
+    expect(hintPrerenderedLinksEnabled(true, false)).toBe(true)
+    expect(hintPrerenderedLinksEnabled(false, true)).toBe(false)
+  })
+})
 
 describe('appConfigTemplate', () => {
   it('does not merge at runtime when there are no app config layers', async () => {
