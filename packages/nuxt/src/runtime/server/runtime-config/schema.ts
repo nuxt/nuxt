@@ -3,6 +3,11 @@ import type { RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/s
 export interface RuntimeConfigEnvOptions {
   env: Record<string, string | undefined>
   prefix: string
+  /**
+   * Expand placeholders in the string value of `node`. An environment variable for which this
+   * returns `undefined` is parsed first, and expanded if the result is a string.
+   */
+  expand?: (value: string, node: RuntimeConfigSchemaNode) => string | undefined
   /** Treat an empty string as a value for a required string, rather than as an unset placeholder. */
   emptyIsValue?: boolean
   /** Values whose environment variables are ignored at runtime because the build sets them. */
@@ -77,7 +82,8 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
     if (fixed) {
       reportSkipped(issue.path, issue.env, envValue, target[key], options)
     }
-    const raw = fixed ? undefined : envValue
+    const expanded = fixed || envValue === undefined ? undefined : options.expand?.(envValue, child)
+    const raw = fixed ? undefined : expanded ?? envValue
     const required = !!node.r?.includes(key)
 
     let value = target[key]
@@ -162,6 +168,11 @@ function applyObject (target: Record<string, unknown>, node: RuntimeConfigSchema
         issues.push(issue)
       }
       continue
+    }
+    if (options.expand && expanded === undefined && typeof value === 'string') {
+      const previous = value
+      value = options.expand(value, 's') ?? value
+      overridden ||= value !== previous
     }
     if (!check(value, child)) {
       reject(key, { ...issue, received: value })

@@ -178,14 +178,14 @@ describe('useRuntimeConfig', () => {
     })
   })
 
-  function resolveWithExpansion (runtimeConfig: Record<string, unknown>, node: Record<string, unknown>, env: Record<string, string>) {
+  function resolveWithExpansion (runtimeConfig: Record<string, unknown>, node: Record<string, unknown>, env: Record<string, string>, compatibilityVersion = 4) {
     const key = Object.keys(runtimeConfig)[0]!
     vi.spyOn(context, 'useNuxt').mockReturnValue({
       _version: '4.3.0',
       options: {
         runtimeConfig,
         nitro: { runtimeConfig, experimental: { envExpansion: true } },
-        future: { compatibilityVersion: 4 },
+        future: { compatibilityVersion },
         _runtimeConfigSchemas: [{ path: [key], node, required: false }],
       },
     } as any)
@@ -233,6 +233,18 @@ describe('useRuntimeConfig', () => {
   ])('should expand an override for %s (%j) by its schema on Nuxt 4: %s', (_label, node, override, expected) => {
     expect(resolveWithExpansion({ value: '' }, node as never, { NUXT_VALUE: override, HOST: 'example.com' }))
       .toEqual({ config: { value: expected }, issues: [] })
+  })
+
+  it.each([
+    ['by the union member that is selected', { kind: 'array', value: [] }, { o: [
+      { p: { kind: { e: ['array'] }, value: { a: 's' } } },
+      { p: { kind: { e: ['string'] }, value: 's' } },
+    ] }, { NUXT_SESSION_VALUE: '["{{HOST}}"]' }, { kind: 'array', value: ['{{HOST}}'] }],
+    ['within JSON a placeholder is replaced with', { url: '' }, { p: { url: 's' } }, { NUXT_SESSION: '{{SESSION}}', SESSION: '{"url":"{{HOST}}"}' }, { url: 'example.com' }],
+    ['when an array member rejects the value', '', { o: [{ a: 'n' }, 's'] }, { NUXT_SESSION: '["{{HOST}}"]' }, '["example.com"]'],
+    ['once when union members share a key', { url: '{{X}}' }, { o: [{ p: { url: 's' } }, { p: { url: 's', other: 's' } }] }, { X: '{{HOST}}' }, { url: '{{HOST}}' }],
+  ])('should expand placeholders %s on Nuxt 4', (_label, session, node, env, expected) => {
+    expect(resolveWithExpansion({ session }, node, { HOST: 'example.com', ...env } as unknown as Record<string, string>, 5)).toEqual({ config: { session: expected }, issues: [] })
   })
 
   it('should report the environment variable that was read on Nuxt 4', () => {

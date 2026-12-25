@@ -6,7 +6,7 @@ import { snakeCase } from 'scule'
 import type { NitroConfig, Nuxt } from '@nuxt/schema'
 import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchemaNode, RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
 
-import { applyRuntimeConfigSchema, toEnvKey } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
+import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import { resolveAppBaseURL } from './base-url.ts'
 import { readNuxtVersion } from '../compatibility.ts'
@@ -834,11 +834,7 @@ export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>
     return { config: applyEnv(config, options), issues: [] }
   }
   const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas, { infer })
-  if (options.envExpansion) {
-    expandDescribedValues(config, schema)
-  }
-  const envSchema = options.envExpansion ? expandSchemaDefaults(schema) as RuntimeConfigSchemaObject : schema
-  const issues = applyRuntimeConfigSchema(config, envSchema, legacy ? singlePrefixOptions(options, schema) : options)
+  const issues = applyRuntimeConfigSchema(config, schema, legacy ? singlePrefixOptions(options) : options)
   if (legacy) {
     for (const issue of issues) {
       const nitroEnv = options.prefix + issue.env.slice(options.altPrefix.length)
@@ -873,107 +869,35 @@ function runtimeConfigEnvOptions (nuxt: Nuxt, runtimeConfig: Record<string, unkn
   }
 }
 
-/** Options that give the same values as `options` when only `altPrefix` is read, without expansion. */
-function singlePrefixOptions (options: ReturnType<typeof runtimeConfigEnvOptions>, schema: RuntimeConfigSchemaObject): ReturnType<typeof runtimeConfigEnvOptions> {
-  const env: Record<string, string | undefined> = {}
-  for (const prefix of [options.altPrefix, options.prefix]) {
-    for (const name in process.env) {
-      const value = process.env[name]
-      if (name.startsWith(prefix) && value !== undefined) {
-        env[options.altPrefix + name.slice(prefix.length)] = value
-      }
+/** Options that give the same values as `options` when only `altPrefix` is read. */
+function singlePrefixOptions (options: ReturnType<typeof runtimeConfigEnvOptions>) {
+  const env = { ...process.env }
+  for (const name in process.env) {
+    if (name.startsWith(options.prefix)) {
+      env[options.altPrefix + name.slice(options.prefix.length)] = process.env[name]
     }
   }
-  if (options.envExpansion) {
-    Object.assign(env, expandOverrides(env, schema, options.altPrefix))
-  }
-  return { ...options, env, prefix: options.altPrefix, envExpansion: false }
+  return { ...options, env, prefix: options.altPrefix, expand: options.envExpansion ? expandUnlessJSON : undefined }
 }
 
-/** The environment variables that override the values `node` describes, with placeholders expanded. */
-function expandOverrides (env: Record<string, string | undefined>, node: RuntimeConfigSchemaObject, prefix: string, parentKey = ''): Record<string, string> {
-  const expanded: Record<string, string> = {}
-  for (const key in node.p) {
-    const child = node.p[key]!
-    const envPath = parentKey ? `${parentKey}_${key}` : key
-    const name = prefix + toEnvKey(envPath)
-    const raw = env[name]
-    if (raw !== undefined) {
-      expanded[name] = expandOverride(raw, child)
-    }
-    for (const member of objectMembers(child)) {
-      Object.assign(expanded, expandOverrides(env, member, prefix, envPath))
+/** Expand `value`, unless it is JSON that `node` may accept, whose strings are expanded once parsed. */
+function expandUnlessJSON (value: string, node: RuntimeConfigSchemaNode): string | undefined {
+  if (!isScalarNode(node)) {
+    try {
+      JSON.parse(value)
+      return
+    } catch {
+      // not JSON, so expanded as a string
     }
   }
-  return expanded
+  return expandEnv(value)
 }
 
-/**
- * Expand an environment variable. JSON is parsed first if the first member of `node` that accepts
- * it is not a string, so that it stays valid when an expanded value contains quotes.
- */
-function expandOverride (raw: string, node: RuntimeConfigSchemaNode): string {
-  const expanded = expandEnv(raw)
-  if (expanded === raw) {
-    return raw
+function isScalarNode (node: RuntimeConfigSchemaNode): boolean {
+  if (typeof node === 'string') {
+    return node !== '*'
   }
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return expanded
-  }
-  const members = typeof node === 'object' && 'o' in node ? node.o : [node]
-  for (const member of members) {
-    if (member === 's') {
-      return expanded
-    }
-    if (member === '*') {
-      return typeof parsed === 'string' ? JSON.stringify(expandEnv(parsed)) : raw
-    }
-    if (typeof member === 'object' && 'a' in member && Array.isArray(parsed)) {
-      return raw
-    }
-    if (isObjectNode(member) && isPlainRecord(parsed)) {
-      for (const objectMember of objectMembers(node)) {
-        expandDescribedValues(parsed, objectMember)
-      }
-      return JSON.stringify(parsed)
-    }
-  }
-  return expanded
-}
-
-function objectMembers (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaObject[] {
-  return (typeof node === 'object' && 'o' in node ? node.o : [node]).filter(isObjectNode)
-}
-
-/** Expand the strings `node` describes. Arrays are left as they are, as they are at runtime. */
-function expandDescribedValues (config: Record<string, unknown>, node: RuntimeConfigSchemaObject): void {
-  for (const key in node.p) {
-    const value = config[key]
-    if (typeof value === 'string') {
-      config[key] = expandEnv(value)
-    } else if (isPlainRecord(value)) {
-      for (const member of objectMembers(node.p[key]!)) {
-        expandDescribedValues(value, member)
-      }
-    }
-  }
-}
-
-/** A copy of `node` with the strings in its object defaults expanded. */
-function expandSchemaDefaults (node: RuntimeConfigSchemaNode): RuntimeConfigSchemaNode {
-  if (isObjectNode(node)) {
-    const p = Object.fromEntries(Object.entries(node.p).map(([key, child]) => [key, expandSchemaDefaults(child)]))
-    if (!node.d) {
-      return { ...node, p }
-    }
-    const d = structuredClone(node.d)
-    expandDescribedValues(d, node)
-    return { ...node, p, d }
-  }
-  return typeof node === 'object' && 'o' in node ? { o: node.o.map(expandSchemaDefaults) } : node
+  return 'e' in node || ('o' in node && node.o.every(isScalarNode))
 }
 
 /**
