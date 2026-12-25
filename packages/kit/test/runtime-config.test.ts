@@ -202,6 +202,14 @@ describe('useRuntimeConfig', () => {
     )).toEqual({ config: { auth: { token: 'a"b\\c', tags: ['{{TOKEN}}'] } }, issues: [] })
   })
 
+  it('should expand defaults within a nullable object on Nuxt 4', () => {
+    expect(resolveWithExpansion(
+      { session: { url: '{{HOST}}/api', nested: { url: '{{HOST}}' }, tags: ['{{HOST}}'] } },
+      { o: [{ p: { url: 's', nested: { p: { url: 's' } }, tags: { a: 's' } } }, 'z'] },
+      { HOST: 'example.com' },
+    )).toEqual({ config: { session: { url: 'example.com/api', nested: { url: 'example.com' }, tags: ['{{HOST}}'] } }, issues: [] })
+  })
+
   it('should report the environment variable that was read on Nuxt 4', () => {
     const runtimeConfig = { port: 1, size: 1 }
     vi.spyOn(context, 'useNuxt').mockReturnValue({

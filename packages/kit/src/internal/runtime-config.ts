@@ -916,8 +916,8 @@ function expandDescribedValues (config: Record<string, unknown>, node: RuntimeCo
       if (isPlainRecord(value)) {
         expandDescribedValues(value, child)
       }
-    } else if (typeof value === 'string') {
-      config[key] = expandEnv(value)
+    } else if (typeof value === 'string' || (typeof child === 'object' && 'o' in child && child.o.some(isObjectNode))) {
+      config[key] = expandStrings(value)
     }
   }
 }
