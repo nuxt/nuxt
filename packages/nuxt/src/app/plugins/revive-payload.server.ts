@@ -1,6 +1,6 @@
 import { isReactive, isRef, isShallow, toRaw } from 'vue'
-import { definePayloadReducer } from '../composables/payload'
 import { isNuxtError } from '../composables/error'
+import { createPayloadReducer } from '../internal/payload-reducer'
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
 
@@ -35,11 +35,27 @@ if (componentIslands) {
   reducers.push(['Island', data => data && data?.__nuxt_island && isValidIslandKey(data.__nuxt_island.key) && data.__nuxt_island])
 }
 
+/** Whether a reducer above may match `data`. */
+function isReducible (data: any): boolean {
+  return !!(data.__v_isRef || data.__v_isReactive || data.__v_isReadonly || data.__nuxt_island) || isNuxtError(data)
+}
+
 const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   name: 'nuxt:revive-payload:server',
-  setup () {
+  setup (nuxtApp) {
+    const payloadReducers = nuxtApp.ssrContext!['~payloadReducers']
+    // most values match no reducer, so each is checked once for all of them
+    let checked: object | undefined
+    let reducible = false
+    const matches = (data: object) => {
+      if (data !== checked) {
+        checked = data
+        reducible = isReducible(data)
+      }
+      return reducible
+    }
     for (const [reducer, fn] of reducers) {
-      definePayloadReducer(reducer, fn)
+      payloadReducers[reducer] = createPayloadReducer(fn, matches)
     }
   },
 })

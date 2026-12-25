@@ -1,4 +1,5 @@
 import { stringify } from 'devalue'
+import { createPayloadReducer } from './payload-reducer'
 
 export class SparseArrayError extends Error {
   constructor () {
@@ -15,9 +16,7 @@ const options: Parameters<typeof stringify>[2] = {
   },
 }
 
-function reduceRegExp (data: unknown): [source: string, flags: string] | false {
-  return typeof data === 'object' && Object.prototype.toString.call(data) === '[object RegExp]' && [(data as RegExp).source, (data as RegExp).flags]
-}
+const reduceRegExp = createPayloadReducer(data => Object.prototype.toString.call(data) === '[object RegExp]' && [data.source, data.flags])
 
 export function stringifyPayload (data: unknown, reducers: Record<string, (data: any) => any> | undefined): string {
   // `RegExp` is last, as the first reducer that matches is used and an app can have its own for a subclass
