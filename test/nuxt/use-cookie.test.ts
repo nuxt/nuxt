@@ -133,8 +133,8 @@ describe('useCookie', () => {
 
   it('should round-trip strings and only quote those that would be coerced', async () => {
     const cases: [value: string, quoted: boolean][] = [
-      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['007', false], ['-1.5e3', false], [' 42 ', false], ['-', false], ['[', false], ['\u00A0true', false],
-      ['0', true], ['42', true], ['-1.5', true], ['true', true], ['null', true], ['undefined', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
+      ['plain', false], ['nl', false], ['true-ish', false], ['2024-01-01', false], ['007', false], ['-', false], ['[', false], ['\u00A0true', false],
+      ['0', true], ['42', true], ['-1.5', true], ['-1.5e3', true], ['9007199254740993', true], [' 42 ', true], ['true', true], ['null', true], ['undefined', true], [' false ', true], ['{"a":1}', true], ['[1]', true],
     ]
     for (const [index, [value, quoted]] of cases.entries()) {
       useCookie(`round-trip-${index}`, { default: () => value })

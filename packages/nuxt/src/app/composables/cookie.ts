@@ -15,16 +15,20 @@ import { cookieStore } from '#build/nuxt.config.mjs'
 
 const JSON_VALUE_RE = /^[ \t\n\r]*(?:["[{]|(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)[ \t\n\r]*$)/
 
-function parseCookieValue (value: string) {
-  if (value === 'undefined') { return undefined }
+function tryParseJson (value: string) {
   // avoid throwing in JSON.parse for plain strings
   if (!JSON_VALUE_RE.test(value)) { return value }
   try {
-    const parsed = JSON.parse(value)
-    // avoid coercing number-like strings that lose precision or overflow (e.g. '4e71375682906041' -> Infinity)
-    if (typeof parsed === 'number' && String(parsed) !== value) { return value }
-    return parsed
+    return JSON.parse(value)
   } catch { return value }
+}
+
+function parseCookieValue (value: string) {
+  if (value === 'undefined') { return undefined }
+  const parsed = tryParseJson(value)
+  // avoid coercing number-like strings that lose precision or overflow (e.g. '4e71375682906041' -> Infinity)
+  if (typeof parsed === 'number' && String(parsed) !== value) { return value }
+  return parsed
 }
 
 type _CookieOptions = Omit<CookieSerializeOptions, 'encode'>
@@ -80,7 +84,7 @@ const CookieDefaults = {
   watch: true,
   decode: val => val ? parseCookieValue(decodeURIComponent(val)) : val,
   // JSON-quote strings that would be coerced on decode (e.g. '42', 'true', 'null', 'undefined')
-  encode: val => encodeURIComponent(typeof val === 'string' && typeof parseCookieValue(val) === 'string' ? val : JSON.stringify(val)),
+  encode: val => encodeURIComponent(typeof val === 'string' && val !== 'undefined' && typeof tryParseJson(val) === 'string' ? val : JSON.stringify(val)),
   refresh: false,
 } satisfies UseCookieOptions<any>
 
