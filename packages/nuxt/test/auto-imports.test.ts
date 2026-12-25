@@ -3,12 +3,13 @@ import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { parseSync } from 'rolldown/utils'
 import * as VueFunctions from 'vue'
 import type { Import, Unimport } from 'unimport'
 import { createUnimport, scanDirExports } from 'unimport'
 import type { Plugin } from 'vite'
+import type { WatchEvent } from 'nuxt/schema'
 import { registry as scriptRegistry } from '@nuxt/scripts/registry'
 import { runWithNuxtContext } from '@nuxt/kit'
 import { createApp } from '../src/core/app.ts'
@@ -509,154 +510,248 @@ describe('imports:hot-update', () => {
 })
 
 describe('imports:rescan', () => {
-  it('drops the exports of a deleted barrel file', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
-    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+  let rootDir: string
+  let nuxt: Awaited<ReturnType<typeof loadNuxt>>
+  let ctx: Unimport
+  let hotUpdate: (file: string) => Promise<void>
+  let logs: ReturnType<typeof captureConsole>
+  let extendCalls = 0
+  let pauseHook: ((release: () => void) => void) | undefined
+  let activeRelease: (() => void) | undefined
+
+  const names = async () => (await ctx.getImports()).map(i => i.as ?? i.name)
+  const watch = (event: WatchEvent, path: string) => Promise.resolve(runWithNuxtContext(nuxt, () => nuxt.callHook('builder:watch', event, path)))
+  const pauseNextScan = () => new Promise<() => void>((resolve) => {
+    pauseHook = resolve
+  })
+  const duringScan = async (trigger: () => Promise<void>, whilePaused: () => Promise<Array<Promise<void>>>) => {
+    const paused = pauseNextScan()
+    const first = trigger()
+    const release = await paused
+    let followUp: Array<Promise<void>>
+    try {
+      followUp = await whilePaused()
+    } finally {
+      release()
+    }
+    await Promise.all([first, ...followUp])
+  }
+  const writeComposable = async (name: string, code: string, mtime?: Date) => {
+    const file = join(rootDir, 'composables', name)
+    await writeFile(file, code)
+    if (mtime) {
+      await utimes(file, mtime, mtime)
+    }
+    return file
+  }
+
+  beforeAll(async () => {
+    rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-rescan-'))
     await linkWorkspacePackages(rootDir)
     await mkdir(join(rootDir, 'composables'))
     await mkdir(join(rootDir, 'internal'))
     await writeFile(join(rootDir, 'internal/foo.ts'), 'export const useFoo = () => 1\n')
-    await writeFile(join(rootDir, 'composables/index.ts'), 'export * from \'../internal/foo\'\n')
-    const logs = captureConsole()
-    onTestFinished(logs.restore)
+    await writeComposable('index.ts', 'export * from \'../internal/foo\'\n')
+    logs = captureConsole()
 
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { srcDir: rootDir, logLevel: 'silent' } })
-    onTestFinished(() => nuxt.close())
-    let ctx: Unimport | undefined
+    nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
+    nuxt.hook('imports:dirs', (dirs) => { dirs.push(join(rootDir, 'composables/**')) })
     nuxt.hook('imports:context', (c) => { ctx = c })
-    await nuxt.ready()
-    const names = async () => (await ctx!.getImports()).map(i => i.as ?? i.name)
-    expect(await names()).toContain('useFoo')
-
-    await rm(join(rootDir, 'composables/index.ts'))
-    await nuxt.callHook('builder:watch', 'unlink', 'composables/index.ts')
-    expect(await names()).not.toContain('useFoo')
-    logs.expectNoLogs()
-  })
-
-  it('dedupes simultaneous builder:watch and hotUpdate rescans for the same edit', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-dedupe-'))
-    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
-    await mkdir(join(rootDir, 'composables'))
-    const file = join(rootDir, 'composables/useCounter.ts')
-    await writeFile(file, 'export const useCounter = () => 1\n')
-
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
-    onTestFinished(() => nuxt.close())
-
-    let extendCalls = 0
-    let initialScanDoneAt = 0
-    nuxt.hook('imports:extend', () => {
-      initialScanDoneAt ||= Date.now()
-      extendCalls++
-    })
-    await nuxt.ready()
-
-    const config: { plugins: unknown[] } = { plugins: [] }
-    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
-    const transformPlugin = config.plugins.find((p: any) => p?.name === 'nuxt:imports-transform') as any
-    const hotUpdateHandler: ((this: unknown, ctx: unknown) => Promise<void>) | undefined = transformPlugin?.hotUpdate?.handler
-    expect(hotUpdateHandler).toBeTypeOf('function')
-
-    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
-    await writeFile(file, 'export const useCounter = () => 2\n')
-    const editedAt = new Date(initialScanDoneAt + 1000)
-    await utimes(file, editedAt, editedAt)
-
-    extendCalls = 0
-    await Promise.all([
-      nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts'),
-      hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] }),
-    ])
-    expect(extendCalls).toBe(1)
-  })
-
-  it('queues a follow-up scan when a change with an older mtime or add/unlink arrives during an in-flight scan', async () => {
-    const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-imports-recreate-'))
-    onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
-    await mkdir(join(rootDir, 'composables'))
-    const file = join(rootDir, 'composables/useCounter.ts')
-    await writeFile(file, 'export const useOld = () => 1\n')
-    const olderTime = new Date(Date.now() - 10_000)
-    await utimes(file, olderTime, olderTime)
-
-    const nuxt = await loadNuxt({ cwd: rootDir, ready: false, overrides: { dev: true, srcDir: rootDir, logLevel: 'silent' } })
-    onTestFinished(() => nuxt.close())
-
-    let ctx: Unimport | undefined
-    nuxt.hook('imports:context', (c) => { ctx = c })
-
-    let releaseScan: (() => void) | undefined
-    let blockNextScan = false
-    let scanPaused: (() => void) | undefined
-    const pause = () => new Promise<void>((resolve) => {
-      blockNextScan = true
-      scanPaused = resolve
-    })
     nuxt.hook('imports:extend', async () => {
-      if (blockNextScan) {
-        blockNextScan = false
-        scanPaused?.()
-        await new Promise<void>((resolve) => { releaseScan = resolve })
+      extendCalls++
+      if (pauseHook) {
+        const notify = pauseHook
+        pauseHook = undefined
+        await new Promise<void>((resolve) => {
+          activeRelease = resolve
+          notify(resolve)
+        })
+        activeRelease = undefined
       }
     })
     await nuxt.ready()
 
-    // 1. Change restoring an older mtime during an in-flight scan must still rescan
-    const newerTime = new Date(Date.now() + 2000)
-    await writeFile(file, 'export const useMid = () => 2\n')
-    await utimes(file, newerTime, newerTime)
-    let paused = pause()
-    const firstChange = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
-    await paused
+    const config: { plugins: unknown[] } = { plugins: [{ name: 'vite:vue', api: { options: {} } }] }
+    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
+    const transformPlugin = config.plugins.flat().find((p: any) => p?.name === 'nuxt:imports-transform') as any
+    const hotUpdateHandler = transformPlugin?.hotUpdate?.handler as ((this: unknown, ctx: unknown) => Promise<void>) | undefined
+    expect(hotUpdateHandler).toBeTypeOf('function')
+    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
+    hotUpdate = file => runWithNuxtContext(nuxt, () => hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] }))
+  })
 
-    await writeFile(file, 'export const useRestored = () => 3\n')
-    await utimes(file, olderTime, olderTime)
-    const restoredChange = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
-    releaseScan?.()
-    await Promise.all([firstChange, restoredChange])
-    expect((await ctx!.getImports()).map(i => i.as || i.name)).toContain('useRestored')
+  afterAll(async () => {
+    try {
+      logs?.expectNoLogs()
+    } finally {
+      logs?.restore()
+      await nuxt?.close()
+      if (rootDir) {
+        await rm(rootDir, { recursive: true, force: true })
+      }
+    }
+  })
 
-    // 2. Unlink + add recreating a file with unchanged mtime during an in-flight scan must rescan
-    paused = pause()
-    const addTrigger = nuxt.callHook('builder:watch', 'add', 'composables/useCounter.ts')
-    await paused
+  beforeEach(() => {
+    extendCalls = 0
+    pauseHook = undefined
+  })
+
+  afterEach(() => {
+    activeRelease?.()
+    activeRelease = undefined
+  })
+
+  it('drops the exports of a deleted barrel file', async () => {
+    expect(await names()).toContain('useFoo')
+
+    await rm(join(rootDir, 'composables/index.ts'))
+    await watch('unlink', 'composables/index.ts')
+    expect(await names()).not.toContain('useFoo')
+  })
+
+  it('dedupes simultaneous builder:watch and hotUpdate rescans in either order', async () => {
+    const file = await writeComposable('useDedupe.ts', 'export const useDedupe = () => 1\n', new Date(Date.now() - 10_000))
+    await watch('add', 'composables/useDedupe.ts')
+
+    await writeComposable('useDedupe.ts', 'export const useDedupeWatchFirst = () => 2\n', new Date(Date.now() + 1000))
+    extendCalls = 0
+    await Promise.all([watch('change', 'composables/useDedupe.ts'), hotUpdate(file)])
+    expect(extendCalls).toBe(1)
+    expect(await names()).toContain('useDedupeWatchFirst')
+
+    await writeComposable('useDedupe.ts', 'export const useDedupeHmrFirst = () => 3\n', new Date(Date.now() + 2000))
+    extendCalls = 0
+    await Promise.all([hotUpdate(file), watch('change', 'composables/useDedupe.ts')])
+    expect(extendCalls).toBe(1)
+    expect(await names()).toContain('useDedupeHmrFirst')
+  })
+
+  it('skips old-mtime changes for an already-scanned file but rescans an idle add', async () => {
+    const oldTime = new Date(Date.now() - 10_000)
+    const file = await writeComposable('useScanned.ts', 'export const useScanned = () => 1\n', oldTime)
+    await watch('add', 'composables/useScanned.ts')
+    expect(await names()).toContain('useScanned')
+
+    extendCalls = 0
+    await watch('change', 'composables/useScanned.ts')
+    await hotUpdate(file)
+    expect(extendCalls).toBe(0)
 
     await rm(file)
-    await writeFile(file, 'export const useNew = () => 4\n')
-    await utimes(file, olderTime, olderTime)
-    const unlinkScan = nuxt.callHook('builder:watch', 'unlink', 'composables/useCounter.ts')
-    const addScan = nuxt.callHook('builder:watch', 'add', 'composables/useCounter.ts')
-    releaseScan?.()
-    await Promise.all([addTrigger, unlinkScan, addScan])
+    await writeComposable('useScanned.ts', 'export const useRecreatedScanned = () => 2\n', oldTime)
+    await watch('add', 'composables/useScanned.ts')
 
-    const names = (await ctx!.getImports()).map(i => i.as || i.name)
-    expect(names).toContain('useNew')
-    expect(names).not.toContain('useRestored')
+    expect(extendCalls).toBe(1)
+    const resolved = await names()
+    expect(resolved).toContain('useRecreatedScanned')
+    expect(resolved).not.toContain('useScanned')
+  })
 
-    // 3. Same-length, same-mtime, same-inode rewrite delivered via hotUpdate during an in-flight scan must rescan
-    const config: { plugins: unknown[] } = { plugins: [] }
-    await nuxt.callHook('vite:extend', { nuxt, config: config as any })
-    const transformPlugin = config.plugins.find((p: any) => p?.name === 'nuxt:imports-transform') as any
-    const hotUpdateHandler: ((this: unknown, ctx: unknown) => Promise<void>) | undefined = transformPlugin?.hotUpdate?.handler
-    const mockEnv = { moduleGraph: { invalidateModule: () => {} } }
+  it('does not dedupe opposite-source notifications for different files with identical bytes', async () => {
+    const code = 'export default () => 1\n'
+    await writeComposable('useFirstPath.ts', code, new Date(Date.now() + 1000))
 
+    await duringScan(
+      () => watch('change', 'composables/useFirstPath.ts'),
+      async () => [hotUpdate(await writeComposable('useSecondPath.ts', code, new Date(Date.now() + 2000)))],
+    )
+
+    expect(extendCalls).toBe(2)
+    const resolved = await names()
+    expect(resolved).toContain('useFirstPath')
+    expect(resolved).toContain('useSecondPath')
+  })
+
+  it('queues a follow-up scan when a change with an older mtime arrives during an in-flight scan', async () => {
+    const olderTime = new Date(Date.now() - 10_000)
+    await writeComposable('useMtime.ts', 'export const useMid = () => 1\n', new Date(Date.now() + 2000))
+
+    await duringScan(
+      () => watch('change', 'composables/useMtime.ts'),
+      async () => {
+        await writeComposable('useMtime.ts', 'export const useRestored = () => 2\n', olderTime)
+        return [watch('change', 'composables/useMtime.ts')]
+      },
+    )
+
+    expect(extendCalls).toBe(2)
+    expect(await names()).toContain('useRestored')
+  })
+
+  it('queues a follow-up scan when unlink and add recreate a file with unchanged mtime during an in-flight scan', async () => {
+    const olderTime = new Date(Date.now() - 10_000)
+    const file = await writeComposable('useRecreate.ts', 'export const useOld = () => 1\n', olderTime)
+
+    await duringScan(
+      () => watch('add', 'composables/useRecreate.ts'),
+      async () => {
+        await rm(file)
+        await writeComposable('useRecreate.ts', 'export const useNew = () => 2\n', olderTime)
+        return [watch('unlink', 'composables/useRecreate.ts'), watch('add', 'composables/useRecreate.ts')]
+      },
+    )
+
+    const resolved = await names()
+    expect(resolved).toContain('useNew')
+    expect(resolved).not.toContain('useOld')
+  })
+
+  it('queues a follow-up scan for a same-length, same-mtime, same-inode rewrite via hotUpdate', async () => {
     const sameTime = new Date(Date.now() + 4000)
-    await writeFile(file, 'export const useAlpha = () => 1\n')
-    await utimes(file, sameTime, sameTime)
-    paused = pause()
-    const watchScan = nuxt.callHook('builder:watch', 'change', 'composables/useCounter.ts')
-    await paused
+    const file = await writeComposable('useSameMeta.ts', 'export const useAlpha = () => 1\n', sameTime)
 
-    await writeFile(file, 'export const useBravo = () => 2\n')
-    await utimes(file, sameTime, sameTime)
-    const hmrScan = hotUpdateHandler!.call({ environment: mockEnv }, { file, modules: [] })
-    releaseScan?.()
-    await Promise.all([watchScan, hmrScan])
+    await duringScan(
+      () => watch('change', 'composables/useSameMeta.ts'),
+      async () => {
+        await writeComposable('useSameMeta.ts', 'export const useBravo = () => 2\n', sameTime)
+        return [hotUpdate(file)]
+      },
+    )
 
-    const finalNames = (await ctx!.getImports()).map(i => i.as || i.name)
-    expect(finalNames).toContain('useBravo')
-    expect(finalNames).not.toContain('useAlpha')
+    const resolved = await names()
+    expect(extendCalls).toBe(2)
+    expect(resolved).toContain('useBravo')
+    expect(resolved).not.toContain('useAlpha')
+  })
+
+  it('repeats stale scans when another change arrives during a follow-up scan', async () => {
+    await writeComposable('useLoop.ts', 'export const usePassOne = () => 1\n', new Date(Date.now() + 5000))
+
+    const firstPaused = pauseNextScan()
+    const firstScan = watch('change', 'composables/useLoop.ts')
+    const releaseFirst = await firstPaused
+
+    await writeComposable('useLoop.ts', 'export const usePassTwo = () => 2\n', new Date(Date.now() + 6000))
+    const secondScan = watch('change', 'composables/useLoop.ts')
+    const secondPaused = pauseNextScan()
+    releaseFirst()
+    const releaseSecond = await secondPaused
+
+    let thirdScan: Promise<void> | undefined
+    try {
+      await writeComposable('useLoop.ts', 'export const usePassThree = () => 3\n', new Date(Date.now() + 7000))
+      thirdScan = watch('change', 'composables/useLoop.ts')
+    } finally {
+      releaseSecond()
+    }
+    await Promise.all([firstScan, secondScan, thirdScan])
+
+    const resolved = await names()
+    expect(extendCalls).toBe(3)
+    expect(resolved).toContain('usePassThree')
+    expect(resolved).not.toContain('usePassTwo')
+  })
+
+  it('rescans when a subdirectory inside composables is unlinked', async () => {
+    await mkdir(join(rootDir, 'composables/nested'))
+    await writeComposable('nested/useNested.ts', 'export const useNested = () => 1\n')
+    await watch('add', 'composables/nested/useNested.ts')
+    expect(await names()).toContain('useNested')
+
+    await rm(join(rootDir, 'composables/nested'), { recursive: true, force: true })
+    await watch('unlinkDir', 'composables/nested')
+    expect(await names()).not.toContain('useNested')
   })
 })
 
