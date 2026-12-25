@@ -1,5 +1,5 @@
 import { Buffer } from 'node:buffer'
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import process from 'node:process'
@@ -10,7 +10,7 @@ import { directoryToURL } from '@nuxt/kit'
 import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import type { Alias, DevEnvironment, Plugin, Rollup, ViteDevServer } from 'vite'
 import type { IslandsV2Registry } from './manifest.ts'
-import { canonicalPath } from './scan.ts'
+import { type CanonicalPathCache, canonicalPath, createCanonicalPathCache } from './scan.ts'
 
 export interface ServerOnlyFiles {
   /**
@@ -114,6 +114,7 @@ export function islandsV2ServerOnlyPlugin (options: {
   // Real path of each module path.
   // A short name, a symlink or a junction is another name of a file.
   const realPaths = new Map<string, string>()
+  const canonicalCache = createCanonicalPathCache()
   let devServer: ViteDevServer | undefined
   // Files that the plugins of the server build resolve specifiers to, and whether each is a page.
   // When the client build runs first, its loads and output are checked against them afterwards.
@@ -125,6 +126,7 @@ export function islandsV2ServerOnlyPlugin (options: {
     const source = serverOnlyFiles()
     if (canonical?.source !== source) {
       realPaths.clear()
+      canonicalCache.clear()
       const { root, resolve: { alias } } = ctx.environment.config
       const files = canonicalize(
         source,
@@ -134,6 +136,7 @@ export function islandsV2ServerOnlyPlugin (options: {
           id => Promise.resolve(resolveExportFiles(applyAlias(id, alias), [root])),
           async id => (await devServer?.environments.ssr?.pluginContainer.resolveId(id))?.id,
         ],
+        canonicalCache,
       )
       canonical = { source, files: files.then(addServerBuildFiles) }
     }
@@ -152,15 +155,20 @@ export function islandsV2ServerOnlyPlugin (options: {
   const findServerOnlyFile = async (ctx: Rollup.PluginContext, candidates: string[]) => {
     const paths = candidates.filter(isAbsolute)
     if (!paths.length) { return }
-    const { files, pages } = await canonicalFiles(ctx)
-    if (!files.size) { return }
+    let pending: Promise<CanonicalFiles>
+    let resolved: CanonicalFiles
+    do {
+      pending = canonicalFiles(ctx)
+      resolved = await pending
+    } while (canonical?.files !== pending)
+    if (!resolved.files.size) { return }
     for (const path of paths) {
       let file = realPaths.get(path)
       if (file === undefined) {
-        file = realPath(path)
+        file = realPath(path, canonicalCache)
         realPaths.set(path, file)
       }
-      if (files.has(file)) { return { file, page: pages.has(file) } }
+      if (resolved.files.has(file)) { return { file, page: resolved.pages.has(file) } }
     }
   }
   const applyToEnvironment: Plugin['applyToEnvironment'] = environment => environment.config.consumer === 'client'
@@ -174,7 +182,9 @@ export function islandsV2ServerOnlyPlugin (options: {
         devServer = server
       },
       watchChange () {
+        canonical = undefined
         realPaths.clear()
+        canonicalCache.clear()
       },
       load: {
         order: 'pre',
@@ -187,7 +197,7 @@ export function islandsV2ServerOnlyPlugin (options: {
           const [path, ...reads] = idPaths(id)
           if (awaitsServerBuild(this)) {
             // The transform below records a page meta module that still holds the page.
-            for (const read of query ? reads : [path!, ...reads]) { clientLoads.add(realPath(read)) }
+            for (const read of query ? reads : [path!, ...reads]) { clientLoads.add(realPath(read, canonicalCache)) }
           }
           // A no-code query only holds for the file of the whole path.
           // Vite still reads the file cut at `#` when the plugin meant to take the query skips it.
@@ -212,7 +222,7 @@ export function islandsV2ServerOnlyPlugin (options: {
           if (!mayBePage) { return }
           if (!isPageMetaModule(this.parse(code))) {
             if (match) { throw refusal(this, id, match.file, registry.targets, MACRO_REFUSAL) }
-            clientLoads.add(realPath(idPaths(id)[0]!))
+            clientLoads.add(realPath(idPaths(id)[0]!, canonicalCache))
             return
           }
           // The map of a page compiled before the page meta plugin, like a `.tsx` one, carries the page.
@@ -255,7 +265,7 @@ export function islandsV2ServerOnlyPlugin (options: {
         const source = serverOnlyFiles()
         for (const id of source.files) {
           const path = isAbsolute(id) ? undefined : (await this.resolve(id).catch(() => undefined))?.id
-          if (path && isAbsolute(path)) { serverBuildFiles.set(realPath(path), source.pages.has(id)) }
+          if (path && isAbsolute(path)) { serverBuildFiles.set(realPath(path, canonicalCache), source.pages.has(id)) }
         }
         if (!canonical) { return }
         const { files } = addServerBuildFiles(await canonical.files)
@@ -271,28 +281,58 @@ export function islandsV2ServerOnlyPlugin (options: {
 /**
  * Resolve server-only files to real paths. A specifier is resolved as the client build and the server build do.
  */
-export async function canonicalize (source: ServerOnlyFiles, clientResolvers: SpecifierResolver[], serverResolvers: SpecifierResolver[]): Promise<CanonicalFiles> {
-  const canonicalFiles = async (files: ReadonlySet<string>, resolvers: SpecifierResolver[]) => {
+export async function canonicalize (source: ServerOnlyFiles, clientResolvers: SpecifierResolver[], serverResolvers: SpecifierResolver[], cache = createCanonicalPathCache()): Promise<CanonicalFiles> {
+  const canonicalPaths = async (files: ReadonlySet<string>, resolvers: SpecifierResolver[]) => {
     const paths = await Promise.all([...files].map(file => isAbsolute(absolutePath(file))
       ? [file]
       // An import that the bundler cannot resolve fails the build by itself.
       : Promise.all(resolvers.map(resolveId => resolveId(file).catch(() => undefined)))))
-    return new Set(paths.flat(2).filter(path => typeof path === 'string').map(path => realPath(absolutePath(path))))
+    const byKey = new Map<string, Set<string>>()
+    for (const path of paths.flat(2)) {
+      if (typeof path !== 'string') { continue }
+      const raw = rawRealPath(absolutePath(path), cache)
+      const key = raw.normalize('NFC')
+      let rawSet = byKey.get(key)
+      if (!rawSet) { byKey.set(key, rawSet = new Set()) }
+      rawSet.add(raw)
+    }
+    return byKey
   }
   const clientFiles = source.clientFiles ?? new Set<string>()
-  // Between absolute paths, no file of `clientFiles` is in `files`.
-  const mayOverlap = [...source.files, ...clientFiles].some(file => !isAbsolute(file))
   const allResolvers = [...clientResolvers, ...serverResolvers]
-  const [files, pages, client] = await Promise.all([
-    canonicalFiles(source.files, allResolvers),
-    canonicalFiles(source.pages, allResolvers),
-    canonicalFiles(mayOverlap ? clientFiles : new Set(), clientResolvers),
+  const [filesByKey, pagesByKey, clientByKey] = await Promise.all([
+    canonicalPaths(source.files, allResolvers),
+    canonicalPaths(source.pages, allResolvers),
+    canonicalPaths(source.files.size ? clientFiles : new Set(), clientResolvers),
   ])
-  for (const file of client) {
-    files.delete(file)
-    pages.delete(file)
+  const files = new Set(filesByKey.keys())
+  const pages = new Set(pagesByKey.keys())
+  const client = new Set<string>()
+  for (const [key, clientRaw] of clientByKey) {
+    const serverRaw = filesByKey.get(key)
+    const serverDistinct = serverRaw && [...serverRaw].some(s => ![...clientRaw].some(c => isSameFile(s, c)))
+    if (!serverDistinct) {
+      files.delete(key)
+      client.add(key)
+    }
+    const pageRaw = pagesByKey.get(key)
+    const pageDistinct = pageRaw && [...pageRaw].some(p => ![...clientRaw].some(c => isSameFile(p, c)))
+    if (!pageDistinct) {
+      pages.delete(key)
+    }
   }
   return { files, pages, client }
+}
+
+function isSameFile (a: string, b: string): boolean {
+  if (a === b) { return true }
+  try {
+    const statA = statSync(a, { bigint: true })
+    const statB = statSync(b, { bigint: true })
+    return statA.dev === statB.dev && statA.ino === statB.ino
+  } catch {
+    return false
+  }
 }
 
 function applyAlias (id: string, aliases: readonly Alias[]): string {
@@ -388,9 +428,13 @@ function absolutePath (path: string): string {
   return DRIVE_RELATIVE_RE.test(path) ? normalize(resolve(path)) : path
 }
 
-export function realPath (path: string): string {
+function rawRealPath (path: string, cache?: CanonicalPathCache): string {
+  return canonicalPath(process.platform === 'win32' ? win32Path(path.split('?')[0]!) : path, cache)
+}
+
+export function realPath (path: string, cache?: CanonicalPathCache): string {
   // Compared in one Unicode form, for file systems that take NFC and NFD names as the same file.
-  return canonicalPath(process.platform === 'win32' ? win32Path(path.split('?')[0]!) : path).normalize('NFC')
+  return rawRealPath(path, cache).normalize('NFC')
 }
 
 function win32Path (path: string): string {
