@@ -354,6 +354,7 @@ test.describe('nuxt built-ins with vapor children', () => {
       const html = await (await fetch('/client-components')).text()
       expect(html).toContain(`data-testid="${parent}-parent"`)
       expect(html).not.toContain('data-testid="vapor-client"')
+      expect(html).not.toContain('data-testid="vdom-client"')
 
       await goto('/client-components')
       const container = page.getByTestId(`${parent}-parent`)
