@@ -900,22 +900,34 @@ function isScalarNode (node: RuntimeConfigSchemaNode): boolean {
   return 'e' in node || ('o' in node && node.o.every(isScalarNode))
 }
 
+interface NitroRuntimeConfigHost {
+  options: { runtimeConfig: object }
+  updateConfig: (config: any) => void | Promise<void>
+  hooks: { hook: (name: any, handler: () => void) => unknown }
+}
+
 /**
- * The runtime config a server builder resolved, with the `null` defaults in Nuxt's `runtimeConfig`
- * that the builder dropped or coerced to `''` restored. Any other key the builder's config does not
- * have was removed from it, and stays out of the server.
+ * Keep the `null` values of the runtime config passed to Nitro, which drops them or replaces them
+ * with `''` when it is created and in `updateConfig`. Call this before any other code can change
+ * `nitro.options.runtimeConfig` or listen to `reloadHook`, so that later changes are kept.
  */
-export function resolveServerRuntimeConfig (nuxtConfig: Record<string, unknown> | undefined, builderConfig: Record<string, unknown> | undefined): Record<string, unknown> {
-  if (!builderConfig) {
-    return klona(nuxtConfig ?? {})
+export function keepRuntimeConfigNulls (nitro: NitroRuntimeConfigHost, runtimeConfig: object | undefined, reloadHook: 'build:reload' | 'rollup:reload'): void {
+  restoreRuntimeConfigNulls(nitro.options.runtimeConfig, runtimeConfig)
+
+  let updated: object | undefined
+  const updateConfig = nitro.updateConfig
+  nitro.updateConfig = (config) => {
+    updated = klona(config.runtimeConfig || nitro.options.runtimeConfig)
+    return updateConfig(config)
   }
-  const resolved = klona(builderConfig)
-  restoreNestedNulls(resolved, nuxtConfig)
-  return resolved
+  nitro.hooks.hook(reloadHook, () => {
+    restoreRuntimeConfigNulls(nitro.options.runtimeConfig, updated)
+    updated = undefined
+  })
 }
 
 /** Arrays whose length changed are left as they are, as their items no longer line up. */
-function restoreNestedNulls (target: unknown, source: unknown): void {
+export function restoreRuntimeConfigNulls (target: unknown, source: unknown): void {
   if (Array.isArray(target) && Array.isArray(source)) {
     if (target.length !== source.length) {
       return
@@ -931,7 +943,7 @@ function restoreNestedNulls (target: unknown, source: unknown): void {
     if (value === null && (values[key] === undefined || values[key] === '')) {
       values[key] = null
     } else {
-      restoreNestedNulls(values[key], value)
+      restoreRuntimeConfigNulls(values[key], value)
     }
   }
 }

@@ -1,10 +1,9 @@
 import type { Nuxt } from '@nuxt/schema'
 import { isNuxtMajorVersion } from '@nuxt/kit'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveServerRuntimeConfig } from '@nuxt/kit/internal'
-import type { Nitro, NitroConfig } from 'nitro/types'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema } from '@nuxt/kit/internal'
+import type { Nitro } from 'nitro/types'
 
 import { nitroBuildDiagnostics } from './diagnostics.ts'
-import { resolveNitroRuntimeConfig } from './options.ts'
 
 export const RUNTIME_CONFIG_SCHEMA_ID = '#internal/nuxt/runtime-config-schema'
 export const APP_CONFIG_SCHEMA_ID = '#internal/nuxt/app-config-schema'
@@ -18,10 +17,7 @@ const USE_RUNTIME_CONFIG_EXPORT_RE = /\bexport\s*\{[^}]*\buseRuntimeConfig\b[^}]
  * their issues stop the server, while issues with schemas from modules only warn.
  */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const runtimeConfig = resolveServerRuntimeConfig(
-    resolveNitroRuntimeConfig(nuxt.options.runtimeConfig as NitroConfig['runtimeConfig']) as Record<string, unknown> | undefined,
-    nitro.options.runtimeConfig as Record<string, unknown> | undefined,
-  )
+  const runtimeConfig = nitro.options.runtimeConfig as Record<string, unknown>
   const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
   const strictPaths = isNuxtMajorVersion(4, nuxt) && (nuxt.options.future?.compatibilityVersion ?? 4) < 5
     ? (nuxt.options._runtimeConfigSchemas ?? []).filter(entry => !entry.module).map(entry => entry.path.join('.'))

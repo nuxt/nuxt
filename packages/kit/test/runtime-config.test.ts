@@ -4,7 +4,7 @@ import { snakeCase } from 'scule'
 import { z } from 'zod'
 import * as context from '../src/context.ts'
 import { updateRuntimeConfig, useRuntimeConfig } from '../src/runtime-config.ts'
-import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveBuildTimestamp, resolveRuntimeConfig, resolveServerRuntimeConfig } from '../src/internal/runtime-config.ts'
+import { getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, resolveBuildTimestamp, resolveRuntimeConfig, restoreRuntimeConfigNulls } from '../src/internal/runtime-config.ts'
 
 const { mockKlona } = vi.hoisted(() => ({
   mockKlona: vi.fn(),
@@ -661,50 +661,23 @@ describe('resolveBuildTimestamp', () => {
   })
 })
 
-describe('resolveServerRuntimeConfig', () => {
-  afterEach(() => {
-    vi.restoreAllMocks()
+describe('restoreRuntimeConfigNulls', () => {
+  function restore (target: Record<string, unknown>, source: Record<string, unknown>) {
+    restoreRuntimeConfigNulls(target, source)
+    return target
+  }
+
+  it('should only restore `null` values, without adding other missing keys', () => {
+    expect(restore(
+      { count: '', overridden: 42, nested: { url: '', onlyInTarget: 'nitro' } },
+      { count: null, overridden: null, dropped: null, nested: { url: null, onlyInSource: 'yes' }, onlyInSource: { k: 1 } },
+    )).toEqual({ count: null, overridden: 42, dropped: null, nested: { url: null, onlyInTarget: 'nitro' } })
   })
 
-  it('should only restore null defaults, without adding keys the builder left out', () => {
-    mockKlona.mockImplementation(value => structuredClone(value))
-    const nuxtConfig = {
-      count: null,
-      overridden: null,
-      tags: ['a'],
-      nested: { url: null, onlyInNuxt: 'yes' },
-      onlyInNuxt: { k: 1 },
-      dropped: null,
-    }
-    const builderConfig = {
-      count: '',
-      overridden: 42,
-      tags: ['a'],
-      nested: { url: '', onlyInBuilder: 'nitro' },
-      nitro: { openAPI: { route: '/_openapi.json' } },
-    }
-
-    expect(resolveServerRuntimeConfig(nuxtConfig, builderConfig)).toEqual({
-      count: null,
-      overridden: 42,
-      tags: ['a'],
-      nested: { url: null, onlyInBuilder: 'nitro' },
-      dropped: null,
-      nitro: { openAPI: { route: '/_openapi.json' } },
-    })
-  })
-
-  it('should restore `null` within arrays the builder did not resize', () => {
-    mockKlona.mockImplementation(value => structuredClone(value))
-
-    expect(resolveServerRuntimeConfig(
-      { list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [null, 'a'], replaced: [null] },
+  it('should restore `null` within arrays that were not resized', () => {
+    expect(restore(
       { list: ['', 'a', ''], ports: [{ port: '', tags: [''] }], resized: [''], replaced: ['b'] },
-    )).toEqual({
-      list: [null, 'a', ''],
-      ports: [{ port: null, tags: [null] }],
-      resized: [''],
-      replaced: ['b'],
-    })
+      { list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [null, 'a'], replaced: [null] },
+    )).toEqual({ list: [null, 'a', ''], ports: [{ port: null, tags: [null] }], resized: [''], replaced: ['b'] })
   })
 })

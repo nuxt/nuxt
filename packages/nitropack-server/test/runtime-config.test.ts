@@ -90,9 +90,9 @@ describe('runtimeConfigPlugin', () => {
 })
 
 describe('getRuntimeConfigSchemaModule', () => {
-  it('should export the schema and runtime config with null defaults restored', () => {
-    const nitro = { options: { runtimeConfig: { token: '', port: 3000, nullable: '', public: {} } } } as any
-    const nuxt = { options: { app: { baseURL: '/', buildAssetsDir: '/_nuxt/' }, buildId: 'build-id', runtimeConfig: { app: {}, nullable: null }, experimental: {}, _runtimeConfigSchemas: [{ path: ['token'], node: 's' as const, required: true }] } } as any
+  it('should export the schema and runtime config of the Nitro instance', () => {
+    const nitro = { options: { runtimeConfig: { token: '', port: 3000, nullable: null, public: {} } } } as any
+    const nuxt = { options: { app: { baseURL: '/', buildAssetsDir: '/_nuxt/' }, buildId: 'build-id', runtimeConfig: { app: {} }, experimental: {}, _runtimeConfigSchemas: [{ path: ['token'], node: 's' as const, required: true }] } } as any
 
     const [schema, runtimeConfig, ...rest] = getRuntimeConfigSchemaModule(nuxt, nitro).split('\n')
     expect(rest.join('\n')).not.toContain('strictPaths')

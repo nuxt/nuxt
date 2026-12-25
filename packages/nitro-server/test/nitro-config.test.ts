@@ -888,6 +888,36 @@ describe('nitro config from nuxt options', () => {
     })
   })
 
+  it('keeps what modules set in place of a `null` runtime config default', async () => {
+    const setValues = (_options: unknown, nuxt: Nuxt) => {
+      nuxt.hook('nitro:init', (nitro) => {
+        const runtimeConfig = nitro.options.runtimeConfig as Record<string, any>
+        runtimeConfig.empty = ''
+        runtimeConfig.list = ['']
+        delete runtimeConfig.public.removed
+      })
+    }
+    await withNitro({
+      modules: [setValues],
+      runtimeConfig: { empty: null, list: [null], kept: null, ports: [{ port: null }], public: { removed: null } } as unknown as NuxtConfig['runtimeConfig'],
+    }, async (nitro, _nitroConfig, nuxt) => {
+      const expected = { empty: '', list: [''], kept: null, ports: [{ port: null }], public: {} }
+      const served = async () => {
+        const { runtimeConfig } = await loadSchemaModule(nitro)
+        const { empty, list, kept, ports, public: publicConfig } = runtimeConfig
+        return { empty, list, kept, ports, public: publicConfig }
+      }
+      expect(await served()).toEqual(expected)
+
+      await nitro.updateConfig({ runtimeConfig: { ...nitro.options.runtimeConfig, updated: null } as never })
+      expect(await served()).toEqual(expected)
+      expect(nitro.options.runtimeConfig).toHaveProperty('updated', null)
+
+      await nuxt.runWithContext(() => updateRuntimeConfig({ kept: 'set' }))
+      expect(await served()).toEqual({ ...expected, kept: 'set' })
+    })
+  }, 60_000)
+
   it('merges `nitro.tracingChannel` over `tracingChannel`', async () => {
     await withNitro({
       tracingChannel: { h3: false },
