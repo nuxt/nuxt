@@ -2221,6 +2221,24 @@ describe('callOnce', () => {
       expect(fnSync).toHaveBeenCalledTimes(1)
     })
 
+    it('should wait for the callback when called again from inside it', async () => {
+      let finish!: () => void
+      const pending = new Promise<void>((resolve) => { finish = resolve })
+      const settled = vi.fn()
+      let nested: Promise<void> | undefined
+      const outer = callOnce('nested-key', () => {
+        nested = callOnce('nested-key', () => pending, options).then(settled)
+        return pending
+      }, options)
+
+      await new Promise(resolve => setTimeout(resolve))
+      expect(settled).not.toHaveBeenCalled()
+
+      finish()
+      await Promise.all([outer, nested])
+      expect(settled).toHaveBeenCalledOnce()
+    })
+
     it('should use key to dedupe', async () => {
       const fn = vi.fn()
       const execute = (key?: string) => options ? callOnce(key, fn, options) : callOnce(key, fn)

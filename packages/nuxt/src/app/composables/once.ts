@@ -45,20 +45,17 @@ export async function callOnce (...args: any[]): Promise<void> {
   }
 
   let promise = nuxtApp._once[_key]
-  const token = promise ? undefined : {} as Promise<any>
-  if (token) {
-    nuxtApp._once[_key] = token
-  }
   try {
-    if (token) {
-      promise = fn() || true
-      if (nuxtApp._once[_key] === token) {
-        nuxtApp._once[_key] = promise!
+    if (!promise) {
+      promise = (fn() || true) as Promise<any>
+      // `fn` can start a navigation, which expires this run
+      if (options?.mode !== 'navigation' || nuxtApp.payload.onceNav!.has(_key)) {
+        nuxtApp._once[_key] = promise
       }
     }
     await promise
   } catch (e) {
-    if (nuxtApp._once[_key] === (promise ?? token)) {
+    if (nuxtApp._once[_key] === promise) {
       delete nuxtApp._once[_key]
       if (!nuxtApp.payload.once.has(_key)) {
         nuxtApp.payload.onceNav?.delete(_key)
