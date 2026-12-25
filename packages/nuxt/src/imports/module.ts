@@ -305,12 +305,12 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
-    /** When `path` was last modified, or `undefined` if it does not exist. */
+    /** When `path` was last modified: `undefined` if it does not exist, or `NaN` if that is unknown. */
     function getModifiedTime (path: string) {
       try {
         return statSync(path, { throwIfNoEntry: false })?.mtimeMs
       } catch {
-        return Number.POSITIVE_INFINITY
+        return Number.NaN
       }
     }
 
@@ -321,7 +321,7 @@ export default defineNuxtModule<NuxtOptions['imports']>({
 
     /** Rescan the files we scan for imports, deduping concurrent requests to do so. */
     let pendingRegeneration: Promise<void> | undefined
-    let pendingScanStartedAt = 0
+    let pendingTrigger: { path: string, modified: number | undefined } | undefined
     let staleScan = false
     const isComposablesPath = (path: string) => composablesDirs.some(dir => isWithinDir(path, dir))
     function refreshImports (path: string, event?: WatchEvent) {
@@ -331,19 +331,19 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       // a file can be recreated with an older modification time
       const forceRescan = event !== undefined && event !== 'change'
       if (pendingRegeneration) {
-        // a change may land after the in-flight scan has already read the directory,
-        // so schedule an extra pass rather than resolving with stale imports
-        staleScan ||= forceRescan || (getModifiedTime(path) ?? Number.POSITIVE_INFINITY) >= pendingScanStartedAt
+        // a change may land after the in-flight scan has already read the directory, so schedule an
+        // extra pass unless this is the file that triggered the scan and it has not changed since
+        staleScan ||= forceRescan || pendingTrigger?.path !== path || pendingTrigger.modified !== getModifiedTime(path)
         return pendingRegeneration
       }
       if (!forceRescan && isScanned(path)) {
         return Promise.resolve()
       }
+      pendingTrigger = { path, modified: getModifiedTime(path) }
       pendingRegeneration = (async () => {
         try {
           do {
             staleScan = false
-            pendingScanStartedAt = Date.now()
             await regenerateImports()
           } while (staleScan)
         } finally {

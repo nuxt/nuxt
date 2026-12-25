@@ -1,7 +1,6 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
@@ -612,21 +611,13 @@ describe('imports:rescan', () => {
   })
 
   it('dedupes simultaneous builder:watch and hotUpdate rescans in either order', async () => {
-    // the edit has to fall between the previous scan and the next one
-    const edit = async (code: string) => {
-      await sleep(5)
-      const file = await writeComposable('useDedupe.ts', code, new Date())
-      await sleep(5)
-      extendCalls = 0
-      return file
-    }
-
-    const file = await edit('export const useDedupeWatchFirst = () => 1\n')
+    const file = await writeComposable('useDedupe.ts', 'export const useDedupeWatchFirst = () => 1\n', new Date(Date.now() + 1000))
     await Promise.all([watch('change', 'composables/useDedupe.ts'), hotUpdate(file)])
     expect(extendCalls).toBe(1)
     expect(await names()).toContain('useDedupeWatchFirst')
 
-    await edit('export const useDedupeHmrFirst = () => 2\n')
+    await writeComposable('useDedupe.ts', 'export const useDedupeHmrFirst = () => 2\n', new Date(Date.now() + 2000))
+    extendCalls = 0
     await Promise.all([hotUpdate(file), watch('change', 'composables/useDedupe.ts')])
     expect(extendCalls).toBe(1)
     expect(await names()).toContain('useDedupeHmrFirst')
@@ -668,7 +659,7 @@ describe('imports:rescan', () => {
     expect(resolved).toContain('useSecondPath')
   })
 
-  it('queues a follow-up scan when an edit is undone during an in-flight scan', async () => {
+  it('queues a follow-up scan when an edit is undone with an older mtime during an in-flight scan', async () => {
     const original = 'export const useOriginal = () => 1\n'
     const file = await writeComposable('useUndo.ts', original)
 
@@ -679,7 +670,7 @@ describe('imports:rescan', () => {
         return scan
       },
       async () => {
-        await writeComposable('useUndo.ts', original, new Date(Date.now() + 1000))
+        await writeComposable('useUndo.ts', original, new Date(Date.now() - 10_000))
         return [watch('change', 'composables/useUndo.ts')]
       },
     )
