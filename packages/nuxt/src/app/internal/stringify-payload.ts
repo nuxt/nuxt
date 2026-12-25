@@ -15,6 +15,11 @@ const options: Parameters<typeof stringify>[2] = {
   },
 }
 
+function reduceRegExp (data: unknown): [source: string, flags: string] | false {
+  return typeof data === 'object' && Object.prototype.toString.call(data) === '[object RegExp]' && [(data as RegExp).source, (data as RegExp).flags]
+}
+
 export function stringifyPayload (data: unknown, reducers: Record<string, (data: any) => any> | undefined): string {
-  return stringify(data, reducers, options)
+  // `RegExp` is last, as the first reducer that matches is used and an app can have its own for a subclass
+  return stringify(data, { ...reducers, RegExp: reducers?.RegExp ?? reduceRegExp }, options)
 }

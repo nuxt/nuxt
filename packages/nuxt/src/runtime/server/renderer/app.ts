@@ -27,10 +27,6 @@ function createServerHead (withAppHead: boolean): NuxtSSRContext['head'] {
   return head
 }
 
-function reduceRegExp (data: unknown): [source: string, flags: string] | false {
-  return typeof data === 'object' && Object.prototype.toString.call(data) === '[object RegExp]' && [(data as RegExp).source, (data as RegExp).flags]
-}
-
 export function createSSRContext (options: NuxtRendererOptions, event: RendererEvent, withAppHead = false): NuxtSSRContext {
   const url = event.url.pathname + event.url.search + urlHash(event.url)
   const ssrContext: NuxtSSRContext = {
@@ -42,7 +38,7 @@ export function createSSRContext (options: NuxtRendererOptions, event: RendererE
     error: false,
     nuxt: undefined!, /* NuxtApp */
     payload: {},
-    ['~payloadReducers']: Object.assign(Object.create(null), { RegExp: reduceRegExp }),
+    ['~payloadReducers']: Object.create(null),
     ['~captureError']: (error) => { void captureError(options, event, error, ['async-data']) },
     modules: new Set(),
   }

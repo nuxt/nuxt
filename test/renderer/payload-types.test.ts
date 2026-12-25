@@ -20,6 +20,12 @@ describe('payload types', () => {
     ])
   })
 
+  it('gives a regular expression to custom reducers first', async () => {
+    const { html } = await render('/custom-regexp')
+    const payload = inlinePayload(html, { Pattern: data => ({ custom: data }), RegExp: data => ({ reduced: data }) })
+    expect(payload!.data.patterns).toEqual([{ custom: ['a', 'custom'] }, { reduced: ['b', ''] }])
+  })
+
   it('names the key of a sparse array in the document payload', async () => {
     const { response, captureError } = await withDiagnosticsAsync(() => render('/sparse-array'), 'NUXT_E8025')
     expect(response.status).toBe(500)
