@@ -50,6 +50,13 @@ describe('payload serialisation', () => {
     expect(unflatten(payload, { ShallowReactive: value => value })).toEqual({ data: { 'a/b': { key: 'a/b', shared: { shared: true } } }, prerenderedAt: undefined })
   })
 
+  it('only leaves empty containers out of the document', () => {
+    const data = { ...createPayload([]), serverRendered: true }
+    expect(renderPayloadJsonScript({ ssrContext: ssrContext(), data })[0]!.innerHTML).toBe('[{"serverRendered":1},true]')
+    const { body } = renderPayloadResponse(ssrContext('/', data), { res: {} } as RendererEvent)
+    expect(JSON.parse(body).payload[0]).toHaveProperty('data')
+  })
+
   it('does not depend on the order payload data was added in for `_payload.json`', () => {
     const event = { res: {} } as RendererEvent
     const response = (keys: string[]) => renderPayloadResponse(ssrContext('/', createPayload(keys)), event).body

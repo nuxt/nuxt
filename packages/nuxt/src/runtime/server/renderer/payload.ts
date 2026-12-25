@@ -23,7 +23,7 @@ export function renderPayloadResponse (ssrContext: NuxtSSRContext, event: Render
 }
 
 export function renderPayloadJsonScript (opts: { ssrContext: NuxtSSRContext, data?: any, src?: string }): Script[] {
-  const contents = opts.data ? serialisePayload(omitEmptyContainers(opts.data), opts.ssrContext) : ''
+  const contents = opts.data ? serialisePayload(opts.data, opts.ssrContext, true) : ''
   if (import.meta.dev) {
     warnOnLargePayload(opts.ssrContext, opts.data, contents.length)
   }
@@ -50,10 +50,10 @@ export function renderPayloadJsonScript (opts: { ssrContext: NuxtSSRContext, dat
   ]
 }
 
-function serialisePayload (data: Record<string, unknown>, ssrContext: NuxtSSRContext): string {
+function serialisePayload (data: Record<string, unknown>, ssrContext: NuxtSSRContext, omitEmpty = false): string {
   const reducers = ssrContext['~payloadReducers']
   try {
-    return encodeForwardSlashes(stringifyPayload(sortContainers(data), reducers))
+    return encodeForwardSlashes(stringifyPayload(normalizeContainers(data, omitEmpty), reducers))
   } catch (error) {
     if (!(error instanceof SparseArrayError)) { throw error }
     throw rendererDiagnostics.NUXT_E8025({ path: ssrContext.url, key: findSparseArray(data, reducers) })
@@ -71,44 +71,37 @@ function findSparseArray (data: Record<string, any>, reducers: NuxtSSRContext['~
     }
   }
   const container = Object.keys(data).find(key => isSparse(data[key]))
-  if (!container || !(PAYLOAD_CONTAINERS as readonly string[]).includes(container)) { return container }
+  if (!container || !PAYLOAD_CONTAINERS.has(container)) { return container }
   const key = Object.keys(data[container]).find(key => isSparse(data[container][key]))
   return key === undefined ? container : `${container}[${JSON.stringify(key)}]`
 }
 
-const PAYLOAD_CONTAINERS = ['data', 'state', 'once', '_errors'] as const
+const PAYLOAD_CONTAINERS = new Set(['data', 'state', 'once', '_errors'])
 
-/** The client creates these containers itself, so empty ones are left out of the document. */
-function omitEmptyContainers (data: Record<string, unknown>): Record<string, unknown> {
-  let result = data
-  for (const key of PAYLOAD_CONTAINERS) {
+/**
+ * Keys are added in the order async work settles, so they are sorted to keep the output stable.
+ * The client creates these containers itself, so the document can leave out empty ones.
+ */
+function normalizeContainers (data: Record<string, unknown>, omitEmpty = false): Record<string, unknown> {
+  const result: Record<string, unknown> = {}
+  for (const key of Object.keys(data)) {
     const value = data[key]
-    if (value && typeof value === 'object' && (value instanceof Set ? value.size === 0 : Object.keys(value).length === 0)) {
-      if (result === data) { result = { ...data } }
-      delete result[key]
+    if (!value || typeof value !== 'object' || !PAYLOAD_CONTAINERS.has(key)) {
+      result[key] = value
+      continue
+    }
+    const keys = value instanceof Set ? [...value] : Object.keys(toRaw(value))
+    if (keys.length || !omitEmpty) {
+      result[key] = keys.length < 2 ? value : value instanceof Set ? new Set(keys.sort()) : withSortedKeys(value, keys)
     }
   }
   return result
 }
 
-/** Keys are added in the order async work settles, so they are sorted to keep the output stable. */
-function sortContainers (data: Record<string, unknown>): Record<string, unknown> {
-  const result = { ...data }
-  for (const key of PAYLOAD_CONTAINERS) {
-    const value = data[key]
-    if (value instanceof Set) {
-      result[key] = new Set([...value].sort())
-    } else if (value && typeof value === 'object') {
-      result[key] = withSortedKeys(value)
-    }
-  }
-  return result
-}
-
-function withSortedKeys (container: object): object {
+function withSortedKeys (container: object, keys: string[]): object {
   const raw = toRaw(container) as Record<string, unknown>
   const sorted: Record<string, unknown> = {}
-  for (const key of Object.keys(raw).sort()) {
+  for (const key of keys.sort()) {
     sorted[key] = raw[key]
   }
   if (!isReactive(container)) { return sorted }
