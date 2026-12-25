@@ -480,6 +480,8 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             history.replace = replaceHistory
           }
 
+          // eslint-disable-next-line @typescript-eslint/no-deprecated
+          const bootScrollBehavior = router.options.scrollBehavior
           const restoreDeferredRoute = () => {
             if (!nuxtApp['~restoreDeferredRoute']) { return }
             nuxtApp['~restoreDeferredRoute'] = undefined
@@ -496,7 +498,11 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             syncCurrentRoute()
             router.replace({ ...resolvedInitialRoute, force: true })
               .catch(() => {})
-              .finally(resetScrollBehavior)
+              .finally(() => {
+                // keep a scroll behavior set by the app while hydrating
+                // eslint-disable-next-line @typescript-eslint/no-deprecated
+                if (router.options.scrollBehavior === bootScrollBehavior) { resetScrollBehavior() }
+              })
           }
           // `<NuxtPage>` calls this before its mounted hooks flush; the hook is the fallback when
           // there is no page to render.

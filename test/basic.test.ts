@@ -892,6 +892,21 @@ describe('pages', () => {
     }
   })
 
+  it.skipIf(!oncePerManifest)('keeps a `scrollBehavior` set during setup when restoring the deferred route', async () => {
+    const { page } = await renderPage('/prerender/custom-scroll-behavior?foo=bar')
+
+    await page.waitForFunction(() => window.useNuxtApp?.()._route.query.foo === 'bar' && !window.useNuxtApp!().isHydrating)
+    // the restore navigation settles after the route is assigned
+    await page.waitForTimeout(100)
+    const isCustom = await page.evaluate(() => {
+      const { $router } = window.useNuxtApp!() as unknown as { $router: { options: { scrollBehavior?: () => unknown } } }
+      return $router.options.scrollBehavior?.() === false
+    })
+    expect(isCustom).toBe(true)
+
+    await page.close()
+  })
+
   it.skipIf(!oncePerManifest)('awaited useAsyncData resolves with data when a catch-all remounts during the deferred route restore', async () => {
     const { page, pageErrors, consoleLogs } = await renderPage('/prerender/catchall/a/b/?test=true')
 
