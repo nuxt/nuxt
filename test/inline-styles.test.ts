@@ -132,9 +132,13 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
   })
 
   // https://github.com/nuxt/nuxt/issues/31558
-  it('inlines CSS for a non-island child of a server component', async () => {
+  it('inlines CSS for a non-island child of a server component before the server component itself', async () => {
     const html = await readFile(join(outputDir, 'public', 'index.html'), 'utf-8')
-    expect(html).toContain('--island-child-token:child')
+    const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+    const childIndex = inlinedStyles.indexOf('--island-child-token:child')
+    const parentIndex = inlinedStyles.indexOf('--island-parent-token:parent')
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentIndex).toBeGreaterThan(childIndex)
   })
 
   // https://github.com/nuxt/nuxt/issues/35188
@@ -207,6 +211,40 @@ describe.skipIf(!runsOnceInMatrix)('inline styles', () => {
     const cssLinks = stylesheetLinks(html)
     const linked = await Promise.all(cssLinks.map(href => readFile(join(outputDir, 'public', href.replace(/^\//, '')), 'utf-8')))
     expect(linked.join('\n')).toContain('--inline-predicate-shared-token:predicate-shared')
+  })
+
+  it('inlines shared child component styles before the page styles that use them', async () => {
+    const html = await readFile(join(outputDir, 'public', 'shared-a', 'index.html'), 'utf-8')
+    const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+    const childIndex = inlinedStyles.indexOf('--inline-shared-box-token:shared-box')
+    const parentIndex = inlinedStyles.indexOf('--inline-shared-a-token:shared-a')
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentIndex).toBeGreaterThan(childIndex)
+  })
+
+  it('inlines diamond shared child styles before every parent and preserves sibling order', async () => {
+    const html = await readFile(join(outputDir, 'public', 'shared-diamond', 'index.html'), 'utf-8')
+    const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+    const childIndex = inlinedStyles.indexOf('--inline-shared-box-token:shared-box')
+    const parentAIndex = inlinedStyles.indexOf('--inline-shared-parent-a-token:parent-a')
+    const parentBIndex = inlinedStyles.indexOf('--inline-shared-parent-b-token:parent-b')
+    const pageIndex = inlinedStyles.indexOf('--inline-shared-diamond-token:diamond')
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(parentAIndex).toBeGreaterThan(childIndex)
+    expect(parentBIndex).toBeGreaterThan(parentAIndex)
+    expect(pageIndex).toBeGreaterThan(parentBIndex)
+  })
+
+  it('keeps layout styles before page styles while ordering shared child styles before the page', async () => {
+    const html = await readFile(join(outputDir, 'public', 'with-layout', 'index.html'), 'utf-8')
+    const inlinedStyles = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+    const layoutIndex = inlinedStyles.indexOf('--inline-layout-token:layout')
+    const childIndex = inlinedStyles.indexOf('--inline-shared-box-token:shared-box')
+    const pageIndex = inlinedStyles.indexOf('--inline-with-layout-token:with-layout')
+    expect(layoutIndex).toBeGreaterThan(-1)
+    expect(childIndex).toBeGreaterThan(-1)
+    expect(pageIndex).toBeGreaterThan(layoutIndex)
+    expect(pageIndex).toBeGreaterThan(childIndex)
   })
 
   it('renders component styles after stylesheet links and entry styles before them', async () => {

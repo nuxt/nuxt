@@ -72,7 +72,7 @@ export function createNuxt (options: NuxtOptions): Nuxt {
     vfs: {},
     apps: {},
     buildOutputs: {
-      ssrStyles: () => 'export default {}\nexport const inlinedCSS = {}',
+      ssrStyles: () => 'export default {}\nexport const inlinedCSS = {}\nexport const styleDeps = {}',
       serverEntry: () => `export default () => { throw new Error('[nuxt] nuxt/internal/entry was not replaced by a builder. Ensure a Nuxt builder (Vite, Webpack, or Rspack) is configured.') }`,
       clientManifest: () => 'export default {}',
       clientPrecomputed: () => 'export default undefined',
