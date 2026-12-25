@@ -1,5 +1,5 @@
+import { useRouter } from './router'
 import { useNuxtApp } from '../nuxt'
-import type { NuxtApp } from '../nuxt'
 import { stateDiagnostics } from '../diagnostics/state'
 
 type CallOnceOptions = {
@@ -31,53 +31,35 @@ export async function callOnce (...args: any[]): Promise<void> {
   const nuxtApp = useNuxtApp()
   nuxtApp._once ||= {}
 
-  const navigationId = options?.mode === 'navigation' ? nuxtApp._navigationId || 0 : 0
-  const lastRunId = nuxtApp._onceNavigations?.get(_key) || 0
+  // on the server, the key has to stay in the payload for hydration
+  if (import.meta.client && options?.mode === 'navigation') {
+    const removeGuard = useRouter().beforeResolve(() => {
+      nuxtApp.payload.once.delete(_key)
+      delete nuxtApp._once[_key]
+      removeGuard()
+    })
+  }
 
   // If key already ran
-  if (nuxtApp.payload.once.has(_key) && lastRunId >= navigationId) {
+  if (nuxtApp.payload.once.has(_key)) {
     // Allow re-execution during HMR
     if (!import.meta.dev || !_isHmrUpdating) {
       return
     }
   }
 
-  const pendingKey = navigationId ? `${navigationId}:${_key}` : _key
-  const promise = nuxtApp._once[pendingKey] ||= fn() || true
+  const promise = nuxtApp._once[_key] ||= fn() || true
   try {
     await promise
-    nuxtApp.payload.once.add(_key)
-    if (navigationId) {
-      const ids = nuxtApp._onceNavigations ||= new Map()
-      ids.set(_key, Math.max(ids.get(_key) || 0, navigationId))
+  } catch (e) {
+    if (nuxtApp._once[_key] === promise) {
+      delete nuxtApp._once[_key]
     }
-  } finally {
-    if (nuxtApp._once[pendingKey] === promise) {
-      delete nuxtApp._once[pendingKey]
-    }
+    throw e
   }
-}
-
-/**
- * Sets the id of the navigation that navigation-mode `callOnce` calls run in.
- * @internal
- */
-export function trackNavigationId (nuxtApp: NuxtApp) {
-  let lastId = 0
-  let settledId = 0
-  let overlaps = false
-  return {
-    start (isMiddlewareRunning: boolean) {
-      overlaps = isMiddlewareRunning
-      nuxtApp._navigationId = ++lastId
-    },
-    end (failed: boolean) {
-      if (!failed) {
-        // middleware of a superseded navigation may have run with this id, so the page gets a new one
-        settledId = overlaps ? ++lastId : nuxtApp._navigationId || 0
-      }
-      nuxtApp._navigationId = settledId
-    },
+  if (nuxtApp._once[_key] === promise) {
+    nuxtApp.payload.once.add(_key)
+    delete nuxtApp._once[_key]
   }
 }
 

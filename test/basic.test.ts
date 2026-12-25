@@ -1798,41 +1798,14 @@ describe('composables', () => {
     await page.close()
   })
 
-  it.skipIf(!once)('`callOnce` navigation mode in middleware should survive hydration and rerun on client navigation', async () => {
-    const html = await $fetch<string>('/once-nav-mw')
+  it.skipIf(!once)('`callOnce` navigation mode in middleware should not rerun on hydration', async () => {
+    expect(await $fetch<string>('/once-nav-middleware')).toContain('once-middleware: 1')
 
-    expect(html).toContain('once-nav-mw.vue')
-    expect(html).toContain('once-mw: 1')
-    expect(html).toContain('once-plugin-mw: 1')
-    expect(html).toContain('once-mw-skip: 1')
-    expect(html).toContain('once-mw-nav')
+    const { page } = await renderPage('/once-nav-middleware')
+    expect(await page.getByText('once-middleware:').textContent()).toBe('once-middleware: 1')
 
-    const res = await fetch('/once-nav-mw?redirect=1', { redirect: 'manual' })
-    expect(res.status).toEqual(302)
-    expect(res.headers.get('location')).toEqual('/once-nav-mw?redirect=2')
-    expect(res.headers.get('x-once-redir')).toEqual('1')
-
-    const { page } = await renderPage('/once-nav-mw')
-    expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 1')
-    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 1')
-    expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 1')
-
-    await page.click('#once-nav-next')
-    await page.waitForFunction(() => window.useNuxtApp?.()?._route.fullPath === '/once-nav-mw?n=1')
-    expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 2')
-    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 2')
-    expect(await page.getByText('once-mw-skip:').textContent()).toContain('once-mw-skip: 2')
-    await page.close()
-  })
-
-  it.skipIf(!once)('`callOnce` navigation mode should not rerun when restoring the query of a prerendered page', async () => {
-    const html = await $fetch<string>('/once-nav-mw')
-    const page = await createPage()
-    await page.route(url => url.pathname === '/once-nav-mw', route => route.fulfill({ contentType: 'text/html', body: html }))
-    await gotoPath(page, '/once-nav-mw?restored=true')
-
-    expect(await page.getByText('once-mw:').textContent()).toContain('once-mw: 1')
-    expect(await page.getByText('once-plugin-mw:').textContent()).toContain('once-plugin-mw: 1')
+    await page.getByText('next').click()
+    await page.getByText('once-middleware: 2').waitFor()
     await page.close()
   })
 

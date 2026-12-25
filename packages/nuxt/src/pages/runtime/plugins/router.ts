@@ -13,7 +13,6 @@ import { getRouteRules } from '#app/composables/manifest'
 import { defineNuxtPlugin } from '#app/nuxt'
 import { _clearErrorAfterNavigation, _showErrorUnlessCrawler, createError, createErrorFromThrown, isNuxtError, showError, useError } from '#app/composables/error'
 import { navigateTo } from '#app/composables/router'
-import { trackNavigationId } from '#app/composables/once'
 import { navigationDiagnostics } from '../../../app/diagnostics/navigation'
 
 import _routes, { handleHotUpdate } from '#build/routes'
@@ -191,14 +190,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     // we only skip redirect handlers for component islands, not page islands
     const isServerPage = import.meta.server && nuxtApp.ssrContext?.islandContext?.name?.startsWith('page_')
 
-    let runningMiddleware = 0
-    let lastNavigation: RouteLocationNormalized | RouteLocationNormalized['redirectedFrom']
-    const navigationTracker = import.meta.client ? trackNavigationId(nuxtApp) : undefined
-
-    function endNavigation (to: RouteLocationNormalized, failed: boolean) {
-      if (lastNavigation === (to.redirectedFrom ?? to)) {
-        navigationTracker?.end(failed)
-      }
+    function endNavigation (to: RouteLocationNormalized) {
       if (import.meta.server) {
         delete nuxtApp._processingMiddleware
         delete nuxtApp._middlewareTo
@@ -209,7 +201,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
 
     if (import.meta.client || !nuxtApp.ssrContext?.islandContext || isServerPage) {
       router.afterEach(async (to, _from, failure) => {
-        endNavigation(to, !!failure)
+        endNavigation(to)
 
         if (import.meta.client && error.value && !isNavigationFailure(failure, NavigationFailureType.aborted | NavigationFailureType.cancelled)) {
           const redirectedFromInitialError = nuxtApp.isHydrating
@@ -238,7 +230,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
 
     // vue-router logs a navigation failure to the console when no error handler is registered
     router.onError(async (_error, to) => {
-      endNavigation(to, true)
+      endNavigation(to)
       await nuxtApp.callHook('page:loading:end')
     })
 
@@ -289,7 +281,6 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
       }
     }
 
-    let restoringDeferredRoute = false
     // Routes served under a `noScripts` route rule must be loaded as full
     // documents: a client-side navigation would render them with (and keep
     // alive) the JavaScript they are meant to be served without
@@ -299,16 +290,6 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
         if (getRouteRules({ path: to.path }).noScripts) {
           window.location.assign(router.resolve(to.fullPath).href)
           return false
-        }
-        const navigation = to.redirectedFrom ?? to
-        if (restoringDeferredRoute && navigation.fullPath === resolvedInitialRoute.fullPath) {
-          restoringDeferredRoute = false
-          lastNavigation = navigation
-          return
-        }
-        if (lastNavigation !== navigation) {
-          lastNavigation = navigation
-          navigationTracker?.start(runningMiddleware > 0)
         }
       })
     }
@@ -327,6 +308,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
     }
 
     const initialLayout = nuxtApp.payload.state._layout
+    let runningMiddleware = 0
     router.beforeEach(async (to, from) => {
       if (import.meta.server) {
         return runMiddleware(to, from)
@@ -493,10 +475,7 @@ const plugin: Plugin<{ router: Router }> = defineNuxtPlugin({
             }
             currentRoute.value = restoredRoute
             syncCurrentRoute()
-            restoringDeferredRoute = true
-            router.replace({ ...resolvedInitialRoute, force: true }).catch(() => {}).finally(() => {
-              restoringDeferredRoute = false
-            })
+            router.replace({ ...resolvedInitialRoute, force: true }).catch(() => {})
           }
           // `<NuxtPage>` calls this before its mounted hooks flush; the hook is the fallback when
           // there is no page to render.

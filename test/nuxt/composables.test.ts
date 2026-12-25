@@ -2220,24 +2220,6 @@ describe('callOnce', () => {
       expect(fnSync).toHaveBeenCalledTimes(1)
     })
 
-    it('should wait for the callback when called again from inside it', async () => {
-      let finish!: () => void
-      const pending = new Promise<void>((resolve) => { finish = resolve })
-      const settled = vi.fn()
-      let nested: Promise<void> | undefined
-      const outer = callOnce('nested-key', () => {
-        nested = callOnce('nested-key', () => pending, options).then(settled)
-        return pending
-      }, options)
-
-      await new Promise(resolve => setTimeout(resolve))
-      expect(settled).not.toHaveBeenCalled()
-
-      finish()
-      await Promise.all([outer, nested])
-      expect(settled).toHaveBeenCalledOnce()
-    })
-
     it('should use key to dedupe', async () => {
       const fn = vi.fn()
       const execute = (key?: string) => options ? callOnce(key, fn, options) : callOnce(key, fn)
@@ -2259,71 +2241,15 @@ describe('callOnce', () => {
       expect(fn).toHaveBeenCalledTimes(2)
     })
 
-    // https://github.com/nuxt/nuxt/issues/31483
-    it.runIf(options?.mode === 'navigation')('should keep the key when called from route middleware and across redirects', async () => {
-      const fn = vi.fn()
-      const removeMiddleware = addRouteMiddleware(async (to) => {
-        if (!to.path.startsWith('/call-once-mw')) {
-          return
-        }
-        await callOnce('call-once-mw-key', fn, { mode: 'navigation' })
-        if (to.path === '/call-once-mw-redir') {
-          return navigateTo('/call-once-mw-dest')
-        }
-      })
-      onTestFinished(removeMiddleware)
-
-      await navigateTo('/call-once-mw-1')
-      await callOnce('call-once-mw-key', fn, options)
-      expect(fn).toHaveBeenCalledTimes(1)
-
-      await navigateTo('/call-once-mw-redir')
-      expect(useRouter().currentRoute.value.fullPath).toBe('/call-once-mw-dest')
-      await callOnce('call-once-mw-key', fn, options)
-      expect(fn).toHaveBeenCalledTimes(2)
-    })
-
     it.runIf(options?.mode === 'navigation')('should not rerun after middleware refuses a navigation', async () => {
       const fn = vi.fn()
-      const execute = () => callOnce('call-once-refused', fn, { mode: 'navigation' })
-      onTestFinished(addRouteMiddleware(to => to.path !== '/call-once-refused-refused'))
+      const execute = () => callOnce('refused-nav', fn, options)
+      onTestFinished(addRouteMiddleware(to => to.path !== '/refused-nav'))
 
-      await navigateTo('/call-once-refused')
       await execute()
-      await navigateTo('/call-once-refused-refused')
+      await navigateTo('/refused-nav')
       await execute()
       expect(fn).toHaveBeenCalledTimes(1)
-
-      await navigateTo('/call-once-refused-next')
-      await execute()
-      expect(fn).toHaveBeenCalledTimes(2)
-    })
-
-    it.runIf(options?.mode === 'navigation')('should run again on a page after middleware of a superseded navigation ran it', async () => {
-      const router = useRouter()
-      const fn = vi.fn()
-      const release: Record<string, () => void> = {}
-      const removeMiddleware = addRouteMiddleware(async (to) => {
-        if (!to.path.startsWith('/call-once-superseded-')) { return }
-        await new Promise<void>((resolve) => { release[to.path] = resolve })
-        if (to.path === '/call-once-superseded-old') {
-          await callOnce('call-once-superseded', fn, { mode: 'navigation' })
-        }
-      })
-      onTestFinished(removeMiddleware)
-
-      const older = router.push('/call-once-superseded-old')
-      await vi.waitFor(() => expect(release).toHaveProperty('/call-once-superseded-old'))
-      const newer = router.push('/call-once-superseded-new')
-      await vi.waitFor(() => expect(release).toHaveProperty('/call-once-superseded-new'))
-
-      release['/call-once-superseded-old']!()
-      await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(1))
-      release['/call-once-superseded-new']!()
-      await Promise.all([older, newer])
-
-      await callOnce('call-once-superseded', fn, { mode: 'navigation' })
-      expect(fn).toHaveBeenCalledTimes(2)
     })
 
     it.runIf(options?.mode === 'navigation')('should rerun on every consecutive navigation', async () => {
@@ -2395,6 +2321,7 @@ describe('callOnce', () => {
         settlers[0]!.reject(new Error('first'))
         await expect(first).rejects.toThrow('first')
       }
+      expect(nuxtApp.payload.once.has(key)).toBe(false)
       const third = execute()
       expect(fn).toHaveBeenCalledTimes(2)
 

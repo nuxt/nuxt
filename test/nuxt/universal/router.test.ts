@@ -1,4 +1,4 @@
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import { defineComponent, h } from 'vue'
@@ -128,84 +128,6 @@ describe('universal router', () => {
     calls.length = 0
     await router.push('/after-unmount')
     expect(calls).toEqual([])
-  })
-
-  it('keeps a navigation-mode callOnce key across middleware and redirects', async () => {
-    const fn = vi.fn()
-    const execute = () => callOnce('universal-middleware', fn, { mode: 'navigation' })
-    onTestFinished(addRouteMiddleware(async (to) => {
-      if (!to.path.startsWith('/universal-middleware')) { return }
-      await execute()
-      if (to.path === '/universal-middleware-redirect') {
-        return navigateTo('/universal-middleware-target')
-      }
-    }))
-
-    await navigateTo('/universal-middleware')
-    await execute()
-    expect(fn).toHaveBeenCalledTimes(1)
-
-    await navigateTo('/universal-middleware-redirect')
-    expect(useRouter().currentRoute.value.fullPath).toBe('/universal-middleware-target')
-    await execute()
-    expect(fn).toHaveBeenCalledTimes(2)
-  })
-
-  it('does not rerun a navigation-mode callOnce after middleware refuses a navigation', async () => {
-    const fn = vi.fn()
-    const execute = () => callOnce('universal-refused', fn, { mode: 'navigation' })
-    onTestFinished(addRouteMiddleware(to => to.path !== '/universal-refused-refused'))
-
-    await navigateTo('/universal-refused')
-    await execute()
-    await navigateTo('/universal-refused-refused')
-    await execute()
-    expect(fn).toHaveBeenCalledTimes(1)
-
-    await navigateTo('/universal-refused-next')
-    await execute()
-    expect(fn).toHaveBeenCalledTimes(2)
-  })
-
-  it('reruns a navigation-mode callOnce on a page after middleware of a superseded navigation ran it', async () => {
-    const router = useRouter()
-    const fn = vi.fn()
-    const release: Record<string, () => void> = {}
-    const removeMiddleware = addRouteMiddleware(async (to) => {
-      if (!to.path.startsWith('/universal-superseded-')) { return }
-      await new Promise<void>((resolve) => { release[to.path] = resolve })
-      if (to.path === '/universal-superseded-old') {
-        await callOnce('universal-superseded', fn, { mode: 'navigation' })
-      }
-    })
-    onTestFinished(removeMiddleware)
-
-    const older = router.push('/universal-superseded-old')
-    await vi.waitFor(() => expect(release).toHaveProperty('/universal-superseded-old'))
-    const newer = router.push('/universal-superseded-new')
-    await vi.waitFor(() => expect(release).toHaveProperty('/universal-superseded-new'))
-
-    release['/universal-superseded-old']!()
-    await vi.waitFor(() => expect(fn).toHaveBeenCalledTimes(1))
-    release['/universal-superseded-new']!()
-    await Promise.all([older, newer])
-
-    await callOnce('universal-superseded', fn, { mode: 'navigation' })
-    expect(fn).toHaveBeenCalledTimes(2)
-  })
-
-  it('reruns a navigation-mode callOnce whose callback navigated synchronously', async () => {
-    const router = useRouter()
-    const fn = vi.fn()
-    const execute = (path?: string) => callOnce('universal-sync', () => {
-      fn()
-      return path && router.push(path)
-    }, { mode: 'navigation' })
-
-    await execute('/universal-sync-target')
-    await router.push('/universal-sync-next')
-    await execute()
-    expect(fn).toHaveBeenCalledTimes(2)
   })
 })
 
