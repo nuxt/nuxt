@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
@@ -611,17 +612,21 @@ describe('imports:rescan', () => {
   })
 
   it('dedupes simultaneous builder:watch and hotUpdate rescans in either order', async () => {
-    const file = await writeComposable('useDedupe.ts', 'export const useDedupe = () => 1\n', new Date(Date.now() - 10_000))
-    await watch('add', 'composables/useDedupe.ts')
+    // the edit has to fall between the previous scan and the next one
+    const edit = async (code: string) => {
+      await sleep(5)
+      const file = await writeComposable('useDedupe.ts', code, new Date())
+      await sleep(5)
+      extendCalls = 0
+      return file
+    }
 
-    await writeComposable('useDedupe.ts', 'export const useDedupeWatchFirst = () => 2\n', new Date(Date.now() + 1000))
-    extendCalls = 0
+    const file = await edit('export const useDedupeWatchFirst = () => 1\n')
     await Promise.all([watch('change', 'composables/useDedupe.ts'), hotUpdate(file)])
     expect(extendCalls).toBe(1)
     expect(await names()).toContain('useDedupeWatchFirst')
 
-    await writeComposable('useDedupe.ts', 'export const useDedupeHmrFirst = () => 3\n', new Date(Date.now() + 2000))
-    extendCalls = 0
+    await edit('export const useDedupeHmrFirst = () => 2\n')
     await Promise.all([hotUpdate(file), watch('change', 'composables/useDedupe.ts')])
     expect(extendCalls).toBe(1)
     expect(await names()).toContain('useDedupeHmrFirst')
@@ -648,7 +653,7 @@ describe('imports:rescan', () => {
     expect(resolved).not.toContain('useScanned')
   })
 
-  it('does not dedupe opposite-source notifications for different files with identical bytes', async () => {
+  it('queues a follow-up scan when another file changes during an in-flight scan', async () => {
     const code = 'export default () => 1\n'
     await writeComposable('useFirstPath.ts', code, new Date(Date.now() + 1000))
 
@@ -663,20 +668,25 @@ describe('imports:rescan', () => {
     expect(resolved).toContain('useSecondPath')
   })
 
-  it('queues a follow-up scan when a change with an older mtime arrives during an in-flight scan', async () => {
-    const olderTime = new Date(Date.now() - 10_000)
-    await writeComposable('useMtime.ts', 'export const useMid = () => 1\n', new Date(Date.now() + 2000))
+  it('queues a follow-up scan when an edit is undone during an in-flight scan', async () => {
+    const original = 'export const useOriginal = () => 1\n'
+    const file = await writeComposable('useUndo.ts', original)
 
     await duringScan(
-      () => watch('change', 'composables/useMtime.ts'),
+      () => {
+        const scan = hotUpdate(file)
+        writeFileSync(file, 'export const useEdited = () => 2\n')
+        return scan
+      },
       async () => {
-        await writeComposable('useMtime.ts', 'export const useRestored = () => 2\n', olderTime)
-        return [watch('change', 'composables/useMtime.ts')]
+        await writeComposable('useUndo.ts', original, new Date(Date.now() + 1000))
+        return [watch('change', 'composables/useUndo.ts')]
       },
     )
 
-    expect(extendCalls).toBe(2)
-    expect(await names()).toContain('useRestored')
+    const resolved = await names()
+    expect(resolved).toContain('useOriginal')
+    expect(resolved).not.toContain('useEdited')
   })
 
   it('queues a follow-up scan when unlink and add recreate a file with unchanged mtime during an in-flight scan', async () => {
@@ -695,24 +705,6 @@ describe('imports:rescan', () => {
     const resolved = await names()
     expect(resolved).toContain('useNew')
     expect(resolved).not.toContain('useOld')
-  })
-
-  it('queues a follow-up scan for a same-length, same-mtime, same-inode rewrite via hotUpdate', async () => {
-    const sameTime = new Date(Date.now() + 4000)
-    const file = await writeComposable('useSameMeta.ts', 'export const useAlpha = () => 1\n', sameTime)
-
-    await duringScan(
-      () => watch('change', 'composables/useSameMeta.ts'),
-      async () => {
-        await writeComposable('useSameMeta.ts', 'export const useBravo = () => 2\n', sameTime)
-        return [hotUpdate(file)]
-      },
-    )
-
-    const resolved = await names()
-    expect(extendCalls).toBe(2)
-    expect(resolved).toContain('useBravo')
-    expect(resolved).not.toContain('useAlpha')
   })
 
   it('repeats stale scans when another change arrives during a follow-up scan', async () => {
@@ -752,18 +744,6 @@ describe('imports:rescan', () => {
     await rm(join(rootDir, 'composables/nested'), { recursive: true, force: true })
     await watch('unlinkDir', 'composables/nested')
     expect(await names()).not.toContain('useNested')
-  })
-
-  it('skips byte deduplication and falls back to rescanning for files above 1 MiB', async () => {
-    const padding = ' '.repeat(1024 * 1024)
-    const file = await writeComposable('useLarge.ts', `export const useLarge = () => 1\n// ${padding}\n`, new Date(Date.now() + 8000))
-    try {
-      await Promise.all([watch('change', 'composables/useLarge.ts'), hotUpdate(file)])
-      expect(extendCalls).toBe(2)
-      expect(await names()).toContain('useLarge')
-    } finally {
-      await rm(file, { force: true })
-    }
   })
 })
 

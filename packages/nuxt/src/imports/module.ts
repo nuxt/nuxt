@@ -305,65 +305,49 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
-    const MAX_DEDUPE_FILE_SIZE = 1024 * 1024
-    function readFileBytes (path: string): Buffer | undefined {
+    /** When `path` was last modified, or `undefined` if it does not exist. */
+    function getModifiedTime (path: string) {
       try {
-        const stat = statSync(path, { throwIfNoEntry: false })
-        if (!stat?.isFile() || stat.size > MAX_DEDUPE_FILE_SIZE) {
-          return undefined
-        }
-        return readFileSync(path)
+        return statSync(path, { throwIfNoEntry: false })?.mtimeMs
       } catch {
-        return undefined
+        return Number.POSITIVE_INFINITY
       }
     }
 
     function isScanned (path: string) {
-      let modified: number | undefined
-      try {
-        modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs
-      } catch {
-        return false
-      }
+      const modified = getModifiedTime(path)
       return modified === undefined ? !lastScannedFiles.has(path) : lastScannedFiles.has(path) && modified < lastScanStartedAt
     }
 
-    /** Rescan the files we scan for imports, deduping the simultaneous `builder:watch` and `hotUpdate` pair for one edit. */
+    /** Rescan the files we scan for imports, deduping concurrent requests to do so. */
     let pendingRegeneration: Promise<void> | undefined
-    let inFlightTrigger: { path: string, fromWatch: boolean, content: Buffer } | undefined
+    let pendingScanStartedAt = 0
     let staleScan = false
     const isComposablesPath = (path: string) => composablesDirs.some(dir => isWithinDir(path, dir))
     function refreshImports (path: string, event?: WatchEvent) {
       if (!options.scan || !isComposablesPath(path)) {
         return
       }
-      const fromWatch = event !== undefined
-      const forceRescan = fromWatch && event !== 'change'
+      // a file can be recreated with an older modification time
+      const forceRescan = event !== undefined && event !== 'change'
       if (pendingRegeneration) {
-        const trigger = inFlightTrigger
-        inFlightTrigger = undefined
-        if (!forceRescan && trigger?.path === path && trigger.fromWatch !== fromWatch && readFileBytes(path)?.equals(trigger.content)) {
-          return pendingRegeneration
-        }
         // a change may land after the in-flight scan has already read the directory,
         // so schedule an extra pass rather than resolving with stale imports
-        staleScan = true
+        staleScan ||= forceRescan || (getModifiedTime(path) ?? Number.POSITIVE_INFINITY) >= pendingScanStartedAt
         return pendingRegeneration
       }
       if (!forceRescan && isScanned(path)) {
         return Promise.resolve()
       }
-      const content = forceRescan ? undefined : readFileBytes(path)
-      inFlightTrigger = content && { path, fromWatch, content }
       pendingRegeneration = (async () => {
         try {
           do {
             staleScan = false
+            pendingScanStartedAt = Date.now()
             await regenerateImports()
           } while (staleScan)
         } finally {
           pendingRegeneration = undefined
-          inFlightTrigger = undefined
         }
       })()
       return pendingRegeneration
