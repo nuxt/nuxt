@@ -753,6 +753,18 @@ describe('imports:rescan', () => {
     await watch('unlinkDir', 'composables/nested')
     expect(await names()).not.toContain('useNested')
   })
+
+  it('skips byte deduplication and falls back to rescanning for files above 1 MiB', async () => {
+    const padding = ' '.repeat(1024 * 1024)
+    const file = await writeComposable('useLarge.ts', `export const useLarge = () => 1\n// ${padding}\n`, new Date(Date.now() + 8000))
+    try {
+      await Promise.all([watch('change', 'composables/useLarge.ts'), hotUpdate(file)])
+      expect(extendCalls).toBe(2)
+      expect(await names()).toContain('useLarge')
+    } finally {
+      await rm(file, { force: true })
+    }
+  })
 })
 
 describe('imports:signature', () => {

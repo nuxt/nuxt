@@ -305,8 +305,13 @@ export default defineNuxtModule<NuxtOptions['imports']>({
       dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
+    const MAX_DEDUPE_FILE_SIZE = 1024 * 1024
     function readFileBytes (path: string): Buffer | undefined {
       try {
+        const stat = statSync(path, { throwIfNoEntry: false })
+        if (!stat?.isFile() || stat.size > MAX_DEDUPE_FILE_SIZE) {
+          return undefined
+        }
         return readFileSync(path)
       } catch {
         return undefined
