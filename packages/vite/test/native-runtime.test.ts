@@ -36,7 +36,7 @@ describe('toNativeRuntime', () => {
   it.each(['leaf.mjs', 'parent.mjs', 'cycle-a.mjs', 'cycle-b.mjs'])('loads %s with Node', (file) => {
     const result = { externalize: pathToFileURL(dist(file)).href, type: 'module' }
     expect(toNativeRuntime(dist(file))).toEqual(result)
-    expect(toNativeRuntime(`/@fs${dist(file)}`)).toEqual(result)
+    expect(toNativeRuntime(join('/@fs/', dist(file)))).toEqual(result)
   })
 
   it.each(['meta.mjs', 'imports-meta.mjs', 'vue.mjs', 'virtual.mjs', 'computed.mjs', 'missing.mjs', 'leaf.mjs?raw', '../../other/dist/leaf.mjs'])('leaves %s to Vite', (file) => {

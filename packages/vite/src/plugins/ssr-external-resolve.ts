@@ -50,7 +50,7 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
   }
 }
 
-const FS_PREFIX_RE = /^\/@fs(?=\/)/
+const FS_PREFIX_RE = /^\/@fs(?:\/(?=[a-z]:\/)|(?=\/))/i
 
 /** Load a built Nuxt or Nitro runtime file with Node, when it needs nothing from Vite. */
 export function toNativeRuntime (id: string): FetchResult | undefined {
