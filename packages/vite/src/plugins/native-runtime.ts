@@ -22,6 +22,7 @@ import type { WarmupOptions } from '../utils/warmup.ts'
 const SERVER_DIRS = ['runtime/server', 'server']
 
 const UPDATE_EVENT = 'nuxt:native-runtime:update'
+const FAILED_EVENT = 'nuxt:native-runtime:failed'
 
 const QUERY_RE = /\?.*$/
 const VERSION_QUERY_RE = /\?v=[\w.-]+$/
@@ -118,6 +119,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
       const native = runtime = new NativeRuntime(nuxt, ssr)
       runtimes.set(ssr, native)
       api.watch(native.directories)
+      ssr.hot.on(FAILED_EVENT, () => { native.hasFailed = true })
       nuxt.hook('app:templatesGenerated', () => native.refresh())
       nuxt.hook('close', async () => {
         if ('runner' in ssr) {
@@ -167,7 +169,7 @@ function genInstall (loader: string, manifest: NativeManifest, isSSR: boolean, p
   ]
   if (isSSR) {
     statements.push(
-      `__nuxtRuntime.setLoader(${id}, id => __vite_ssr_dynamic_import__(id))`,
+      `__nuxtRuntime.setLoader(${id}, id => __vite_ssr_dynamic_import__(id), () => __vite_ssr_import_meta__.hot?.send(${JSON.stringify(FAILED_EVENT)}))`,
       `__vite_ssr_import_meta__.hot?.on(${JSON.stringify(UPDATE_EVENT)}, modules => __nuxtRuntime.update(${id}, modules))`,
     )
     if (preload) { statements.push(`__nuxtRuntime.loadApp(${id}).catch(() => {})`) }
@@ -177,6 +179,8 @@ function genInstall (loader: string, manifest: NativeManifest, isSSR: boolean, p
 
 class NativeRuntime {
   manifest: NativeManifest
+  /** Whether runtime files could not be evaluated, in which case the server has to start again. */
+  hasFailed = false
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
@@ -377,6 +381,10 @@ class NativeRuntime {
     }
     for (const id of [...affected]) { add(id) }
     if (Object.keys(changed).length) {
+      if (this.hasFailed) {
+        await this.#restart()
+        return
+      }
       this.#environment.hot.send({ type: 'custom', event: UPDATE_EVENT, data: changed })
     }
   }

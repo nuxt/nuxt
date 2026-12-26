@@ -10,6 +10,7 @@ type LoadWithVite = (id: string) => Promise<Namespace>
 interface Runtime {
   manifest: NativeManifest
   load?: LoadWithVite
+  onFailure?: () => void
   /** Sets the exports of each binding that has been imported, by the id of its module. */
   bindings: Map<string, (namespace: Namespace) => void>
   /** The namespace of each module loaded with Node that has a binding. */
@@ -69,9 +70,9 @@ export function uninstall (id: string): void {
   }
 }
 
-/** Set how to load a module with Vite. */
-export function setLoader (id: string, load: LoadWithVite): void {
-  runtimes.get(id)!.load = load
+/** Set how to load a module with Vite, and what to call when runtime files cannot be evaluated, which Node does not retry. */
+export function setLoader (id: string, load: LoadWithVite, onFailure?: () => void): void {
+  Object.assign(runtimes.get(id)!, { load, onFailure })
 }
 
 /**
@@ -82,7 +83,12 @@ export async function loadApp (id: string): Promise<void> {
   const runtime = runtimes.get(id)!
   const { modules } = runtime.manifest
   const entry = modules[APP_ENTRY_ID]
-  await import(withRuntime(typeof entry === 'string' ? entry : MODULE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
+  try {
+    await import(withRuntime(typeof entry === 'string' ? entry : MODULE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
+  } catch (error) {
+    runtime.onFailure?.()
+    throw error
+  }
   await runtime.pendingUpdate
   for (const error of runtime.errors.values()) { throw error }
   for (const set of runtime.uninitialized.splice(0)) { set() }
