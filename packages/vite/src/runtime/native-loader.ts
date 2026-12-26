@@ -100,7 +100,7 @@ export async function loadApp (id: string): Promise<void> {
   }
 }
 
-/** Replace modules that have changed, and those that could not be replaced before. */
+/** Replace modules that have changed, in order, and those that could not be replaced before. */
 export function update (id: string, modules: NativeManifest['modules']): void {
   const runtime = runtimes.get(id)
   if (!runtime) { return }
@@ -108,20 +108,22 @@ export function update (id: string, modules: NativeManifest['modules']): void {
   const suffix = `&update=${++runtime.updates}`
   const { bindings, errors, manifest, namespaces } = runtime
   runtime.pendingUpdate = runtime.pendingUpdate.then(async () => {
-    await Promise.all([...new Set([...errors.keys(), ...Object.keys(modules)])].map(async (module) => {
+    for (const module of new Set([...Object.keys(modules), ...errors.keys()])) {
       const value = manifest.modules[module]!
       errors.delete(module)
-      if (typeof value === 'string') { return }
+      if (typeof value === 'string') { continue }
       if (value.code === undefined) {
         namespaces.delete(module)
       } else if (bindings.has(module)) {
         try {
-          namespaces.set(module, await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix))
+          const namespace = await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix)
+          namespaces.set(module, namespace)
+          bindings.get(module)!(namespace)
         } catch (error) {
           errors.set(module, error)
         }
       }
-    }))
+    }
     // a module can export a binding of another, so each pass reaches one more level
     for (let pass = 0; pass < namespaces.size; pass++) {
       for (const [module, namespace] of namespaces) { bindings.get(module)!(namespace) }

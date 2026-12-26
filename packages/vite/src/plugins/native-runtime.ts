@@ -361,9 +361,21 @@ class NativeRuntime {
     for (const [id, module] of Object.entries(this.manifest.modules)) {
       if (typeof module === 'string' && !aliases.has(id)) { changed[id] = module }
     }
-    for (const [id, { module }] of this.#nodes) {
-      if (module.code !== previous.get(id)) { changed[id] = module }
+    const affected = new Set([...this.#nodes].filter(([id, { module }]) => module.code !== previous.get(id)).map(([id]) => id))
+    // a module can compute a value from those it imports
+    for (const id of affected) {
+      for (const [importer, { imports, module }] of this.#nodes) {
+        if (module.code !== undefined && imports.some(imported => imported.id === id)) { affected.add(importer) }
+      }
     }
+    /** Add a module after those it imports. */
+    const add = (id: string) => {
+      if (!affected.delete(id)) { return }
+      const { imports, module } = this.#nodes.get(id)!
+      for (const imported of imports) { add(imported.id) }
+      changed[id] = module
+    }
+    for (const id of [...affected]) { add(id) }
     if (Object.keys(changed).length) {
       this.#environment.hot.send({ type: 'custom', event: UPDATE_EVENT, data: changed })
     }

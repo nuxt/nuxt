@@ -178,6 +178,20 @@ describe('native loader', () => {
     `)).toEqual(['broken', [3, 3]])
   })
 
+  it('updates a module that computes a value from another', async () => {
+    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
+    const derived = module('import { value as b } from "#build/b"\nexport const value = b + 1')
+    const files = { 'runtime/entry.mjs': 'import { value as a } from "#build/a"\nexport const read = () => a' }
+    expect(await run('derived', files, { '#build/a': derived, '#build/b': module('export const value = 1') }, `
+      loader.install(manifest)
+      const { read } = await load('entry.mjs')
+      result = [read()]
+      loader.update('a', { '#build/b': ${JSON.stringify(module('await new Promise(resolve => setTimeout(resolve, 20))\nexport const value = 2'))}, '#build/a': ${JSON.stringify(derived)} })
+      await loader.loadApp('a')
+      result.push(read())
+    `)).toEqual([2, 3])
+  })
+
   it('supports a module in an import cycle with a runtime file', async () => {
     const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
     const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }
@@ -263,6 +277,7 @@ describe('NativeRuntimePlugin', () => {
 
   function createEnvironment (options: EnvironmentOptions = {}) {
     return {
+      hot: { on: vi.fn(), send: vi.fn() },
       fetchModule: vi.fn((id: string) => Promise.resolve(id === options.inlined || id.startsWith('/') ? { code: 'transformed' } : { externalize: `file:///${id}.mjs` })),
       config: { root, consumer: 'server', define: {}, resolve: { noExternal: options.noExternal ?? [] } },
       plugins: options.plugins ?? [],
@@ -347,6 +362,21 @@ describe('NativeRuntimePlugin', () => {
       '#app/composables/state': pathToFileURL(join(nuxtSrc, 'app/composables/state.ts')).href,
       '#build/nuxt.config.mjs': expect.objectContaining({ code: modules['#build/nuxt.config.mjs'] }),
     } }))
+  })
+
+  it('provides the modules that import one that has changed, after it', async () => {
+    const modules: Record<string, string> = {
+      '#build/nuxt.config.mjs': 'import { b } from "#build/b"\nexport const appId = b',
+      '#build/b': 'import { c } from "#build/c"\nexport const b = c',
+      '#build/c': 'export const c = 1',
+    }
+    const send = vi.fn()
+    const environment = Object.assign(createEnvironment({ modules }), { hot: { send, on: vi.fn() } }) as unknown as DevEnvironment
+    const { api } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+    modules['#build/c'] = 'export const c = 2'
+    await api!.refresh()
+    expect(Object.keys(send.mock.calls[0]![0].data)).toEqual(['#build/c', '#build/b', '#build/nuxt.config.mjs'])
   })
 
   it('restarts the dev server when a server file starts to reach the project', async () => {
