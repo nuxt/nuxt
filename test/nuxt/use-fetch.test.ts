@@ -542,6 +542,16 @@ describe('createUseFetch', () => {
     expect(options).not.toHaveProperty('$fetch')
   })
 
+  it('maps `cache: false` to `no-store` for the underlying fetch', async () => {
+    const customFetch = vi.fn().mockResolvedValue({ ok: true })
+
+    await scope.run(() => useFetch('/api/test', { key: 'cache-false', cache: false, $fetch: customFetch as unknown as typeof $fetch }))
+    expect(customFetch.mock.calls[0]![1].cache).toBe('no-store')
+
+    await scope.run(() => useFetch('/api/test', { key: 'cache-no-cache', cache: 'no-cache', $fetch: customFetch as unknown as typeof $fetch }))
+    expect(customFetch.mock.calls[1]![1].cache).toBe('no-cache')
+  })
+
   it('should use baseURL from factory for URL validation', async () => {
     const customFetch = vi.fn().mockResolvedValue({ ok: true })
 
