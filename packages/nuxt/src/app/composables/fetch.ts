@@ -716,7 +716,7 @@ export function _createUseFetch<
       const _fetchOptions = reactive<typeof fetchOptions>({
         ...fetchDefaults,
         ...fetchOptions,
-        cache: typeof fetchOptions.cache === 'boolean' ? undefined : fetchOptions.cache,
+        cache: fetchOptions.cache === false ? 'no-store' : typeof fetchOptions.cache === 'boolean' ? undefined : fetchOptions.cache,
       })
 
       const _asyncDataOptions: AsyncDataOptions<_ResT, DataT, PickKeys, DefaultT> & { _functionName?: string, _keyTriggersExecute?: boolean } = {
