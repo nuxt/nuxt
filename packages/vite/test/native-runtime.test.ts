@@ -203,6 +203,20 @@ describe('native loader', () => {
     `)).toEqual(['broken', 1])
   })
 
+  it('does not create an app if a module fails to update while the app is loading', async () => {
+    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
+    const files = { 'runtime/entry.mjs': 'import { value } from "#build/config"\nimport plugins from "#build/plugins"\nexport { value, plugins }' }
+    expect(await run('loading', files, { '#build/config': module('export const value = 1'), '#build/plugins': live() }, `
+      loader.install(manifest)
+      loader.setLoader('a', async () => {
+        loader.update('a', { '#build/config': ${JSON.stringify(module('throw new Error("broken")\nexport const value = 2'))} })
+        await new Promise(resolve => setTimeout(resolve, 20))
+        return { default: [] }
+      })
+      result = await loader.loadApp('a').then(() => 'created', error => error.message)
+    `)).toBe('broken')
+  })
+
   it('supports a module in an import cycle with a runtime file', async () => {
     const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
     const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }

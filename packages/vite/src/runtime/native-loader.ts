@@ -81,6 +81,7 @@ export function setLoader (id: string, load: LoadWithVite, onFailure?: () => voi
  */
 export async function loadApp (id: string): Promise<void> {
   const runtime = runtimes.get(id)!
+  const { updates } = runtime
   const { modules } = runtime.manifest
   const entry = modules[APP_ENTRY_ID]
   try {
@@ -97,13 +98,15 @@ export async function loadApp (id: string): Promise<void> {
   for (;;) {
     // evaluating a module can import runtime files with further bindings
     const next = [...runtime.bindings].filter(([id]) => !bound.has(id) && (modules[id] as NativeModule).code === undefined)
-    if (!next.length) { return }
+    if (!next.length) { break }
     // a module can depend on the side effects of those imported before it
     for (const [id, set] of next) {
       bound.add(id)
       set(await runtime.load!((modules[id] as NativeModule).request))
     }
   }
+  // modules can change while others are loading
+  if (runtime.updates !== updates) { await loadApp(id) }
 }
 
 /** Replace modules that have changed, in order, and those that could not be replaced before. */
