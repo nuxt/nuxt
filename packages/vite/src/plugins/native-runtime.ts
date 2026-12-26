@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, resolve } from 'pathe'
 import { logger } from '@nuxt/kit'
-import { NATIVE_RUNTIME_PLUGIN, RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, isInsideNodeModules, isWithinDir, parseImports } from '@nuxt/kit/internal'
+import { NATIVE_RUNTIME_PLUGIN, RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, isInsideNodeModules, isWithinDir, parseImports, useServerBuild } from '@nuxt/kit/internal'
 import type { NativeEnvironment, NativeManifest, NativeModule, NativeRuntimeApi, RuntimeImport } from '@nuxt/kit/internal'
 import type { DevEnvironment, FetchResult, Plugin, ViteDevServer } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
@@ -108,8 +108,8 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
     configureServer (devServer) {
       server = devServer
       const { ssr } = server.environments
-      // Vitest only mocks modules that are loaded with Vite
-      if (!ssr || '__vitest__' in server.environments) { return }
+      // Vitest only mocks modules that are loaded with Vite, and a server that is built separately has its own module runner
+      if (!ssr || '__vitest__' in server.environments || useServerBuild(nuxt).buildsSeparately) { return }
       environments = Object.values(server.environments).filter(environment => environment.config.consumer === 'server'
         && environment.config.resolve.noExternal !== true
         && ('runner' in environment || runsServerInNode(nuxt)))

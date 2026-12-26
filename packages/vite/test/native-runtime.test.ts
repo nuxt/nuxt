@@ -249,12 +249,12 @@ describe('NativeRuntimePlugin', () => {
     } as unknown as DevEnvironment
   }
 
-  function configure (environments: Record<string, DevEnvironment>, enabled = true) {
+  function configure (environments: Record<string, DevEnvironment>, enabled = true, buildsSeparately = false) {
     const callHook = vi.fn()
     const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
     const nuxt = {
       options: { dev: true, ssr: true, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
-      serverBuild: { buildsSeparately: false },
+      serverBuild: { buildsSeparately },
       hook: vi.fn(),
       callHook,
     } as unknown as Nuxt
@@ -263,9 +263,9 @@ describe('NativeRuntimePlugin', () => {
     return { api: plugin && getNativeRuntimeApi([plugin]), callHook, watcher }
   }
 
-  function fetchRuntimeFile (options: EnvironmentOptions & { id?: string, importer?: string, enabled?: boolean, vitest?: boolean } = {}) {
+  function fetchRuntimeFile (options: EnvironmentOptions & { id?: string, importer?: string, enabled?: boolean, vitest?: boolean, buildsSeparately?: boolean } = {}) {
     const environment = createEnvironment(options)
-    configure({ ssr: environment, ...options.vitest ? { __vitest__: createEnvironment() } : {} }, options.enabled)
+    configure({ ssr: environment, ...options.vitest ? { __vitest__: createEnvironment() } : {} }, options.enabled, options.buildsSeparately)
     return Promise.resolve(environment.fetchModule(options.id ?? `/@fs${file}`, 'importer' in options ? options.importer : '/importer.mjs'))
   }
 
@@ -348,6 +348,7 @@ describe('NativeRuntimePlugin', () => {
   it.each<[string, Parameters<typeof fetchRuntimeFile>[0]]>([
     ['it is disabled', { enabled: false }],
     ['the server runs tests', { vitest: true }],
+    ['the server is built separately', { buildsSeparately: true }],
     ['the server does not run in Node', { runner: false }],
     ['every dependency is inlined', { noExternal: true }],
     ['a dependency of the runtime is inlined', { inlined: 'vue' }],
