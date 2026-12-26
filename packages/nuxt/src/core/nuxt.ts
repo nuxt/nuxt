@@ -9,7 +9,7 @@ import { createDebugger, createHooks } from 'hookable'
 import ignore from 'ignore'
 import type { LoadNuxtOptions } from '@nuxt/kit'
 import { addBuildPlugin, ensureDependencyInstalled, getAddDependencyCommand, getLayerDirectories, loadNuxtConfig, resolveAlias, resolveIgnorePatterns, runWithNuxtContext } from '@nuxt/kit'
-import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir, mergeTsConfig } from '@nuxt/kit/internal'
+import { configDiagnostics, createServerBuild, getNitroMajor, getServerBuilderMeta, installModules, isBuildCacheEnabled, isWithinDir, mergeTsConfig, moduleContext } from '@nuxt/kit/internal'
 import type { PackageJson } from 'pkg-types'
 import { readPackageJSON } from 'pkg-types'
 import { hash } from 'ohash'
@@ -55,7 +55,13 @@ export function createNuxt (options: NuxtOptions): Nuxt {
   const hooks = createHooks<NuxtHooks>()
 
   const { callHook, callHookParallel, callHookWith } = hooks
-  hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => callHook(...args))
+  hooks.callHook = (...args) => runWithNuxtContext(nuxt, () => {
+    // Global listeners are not part of module setup, even when a module checks compatibility with its own copy of Kit.
+    if (args[0] === 'module:before' || args[0] === 'module:done' || args[0] === 'kit:compatibility') {
+      return moduleContext.callAsync(null, () => callHook(...args))
+    }
+    return callHook(...args)
+  })
   hooks.callHookParallel = (...args) => runWithNuxtContext(nuxt, () => callHookParallel(...args))
   hooks.callHookWith = (...args) => runWithNuxtContext(nuxt, () => callHookWith(...args))
 

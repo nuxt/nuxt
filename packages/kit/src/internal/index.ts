@@ -20,6 +20,7 @@ export { headDiagnostics } from '../diagnostics/head.ts'
 export { bundlerDiagnostics } from '../diagnostics/bundler.ts'
 export { docsBase, reporters as diagnosticReporters } from '../diagnostics/_shared.ts'
 
+export { moduleContext } from '../context.ts'
 export { reportPendingTemplates, trackPendingTemplate } from './pending-templates.ts'
 export { wrapNitroVirtualTemplates } from './nitro-virtual.ts'
 

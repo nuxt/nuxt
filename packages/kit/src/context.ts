@@ -35,14 +35,14 @@ const asyncNuxtStorage = getContext<Nuxt>('asyncNuxtStorage', {
   AsyncLocalStorage,
 })
 
-export const moduleContext = getContext<{ nuxt: Nuxt, name: string } | null>('nuxt:installing-module', {
+export const moduleContext = getContext<{ nuxt: Nuxt, name: string, active: boolean } | null>('nuxt:installing-module', {
   asyncContext: true,
   AsyncLocalStorage,
 })
 
 export function getInstallingModule (nuxt: Nuxt): string | undefined {
   const current = moduleContext.tryUse()
-  return current?.nuxt === nuxt ? current.name : undefined
+  return current?.active && current.nuxt === nuxt ? current.name : undefined
 }
 
 /** Direct access to the Nuxt context with asyncLocalStorage - see https://github.com/unjs/unctx. */

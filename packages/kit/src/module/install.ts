@@ -555,12 +555,7 @@ interface CallModuleOptions {
   localLayerModuleDirs: string[]
 }
 
-function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown> = {}, options: CallModuleOptions) {
-  const name = getModuleName(nuxtModule, options.meta, options.nameOrPath, nuxt.options.rootDir)
-  return moduleContext.callAsync({ nuxt, name }, () => callModuleInContext(nuxt, nuxtModule, moduleOptions, options, name))
-}
-
-async function callModuleInContext (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown>, options: CallModuleOptions, name: string) {
+async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown> = {}, options: CallModuleOptions) {
   const modulePath = options.modulePath
   const nameOrPath = options.nameOrPath
   const localLayerModuleDirs = options.localLayerModuleDirs
@@ -570,21 +565,30 @@ async function callModuleInContext (nuxt: Nuxt, nuxtModule: NuxtModule<any, Part
     : nuxtModule(moduleOptions, nuxt)
 
   const moduleInfo = {
-    name,
+    name: getModuleName(nuxtModule, options.meta, nameOrPath, nuxt.options.rootDir),
     meta: options.meta,
     path: modulePath,
   }
 
+  async function runInModuleContext<T> (callback: () => Promise<T>) {
+    const context = { nuxt, name: moduleInfo.name, active: true }
+    try {
+      return await moduleContext.callAsync(context, callback)
+    } finally {
+      // Deferred callbacks can inherit the async context after installation has finished.
+      context.active = false
+    }
+  }
+
   const moduleMeta = await nuxtModule.getMeta?.()
   const compatibility = moduleMeta?.compatibility
-  const runLifecycleHooks = () => callLifecycleHooks(nuxtModule, moduleMeta, moduleOptions, nuxt)
+  const runLifecycleHooks = () => runInModuleContext(() => callLifecycleHooks(nuxtModule, moduleMeta, moduleOptions, nuxt))
   if (!options.meta.disabled && !compatibility) {
     await runLifecycleHooks()
   }
 
   // fired within `callModule` so modules installed as dependencies or via `installModule` are covered too
-  // Global listeners run outside the module's setup context.
-  await moduleContext.callAsync(null, () => nuxt.callHook('module:before', moduleInfo))
+  await nuxt.callHook('module:before', moduleInfo)
 
   const start = performance.now()
   let lifecycleDuration = 0
@@ -605,7 +609,7 @@ async function callModuleInContext (nuxt: Nuxt, nuxtModule: NuxtModule<any, Part
       }
     })
     try {
-      res = await runModule(nuxt, nuxtModule, options.meta, fn)
+      res = await runInModuleContext(() => runModule(nuxt, nuxtModule, options.meta, fn))
     } finally {
       unregister()
     }
@@ -667,5 +671,5 @@ async function callModuleInContext (nuxt: Nuxt, nuxtModule: NuxtModule<any, Part
   ;(installedModule as { resolvedPath?: string }).resolvedPath = modulePath
   nuxt.options._installedModules.push(installedModule)
 
-  await moduleContext.callAsync(null, () => nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings }))
+  await nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings })
 }
