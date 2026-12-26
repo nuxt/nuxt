@@ -19,6 +19,7 @@ import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, getNativeRuntimeApi, isI
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
+import { NitroNativeRuntimePlugin } from './native-runtime.ts'
 import { applyEdits } from './sourcemap.ts'
 import type { CodeEdit } from './sourcemap.ts'
 
@@ -49,7 +50,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
-    nuxt.options.vite.plugins.push(DeferredNitroAppPlugin(), NitroDevExternalsPlugin(nuxt, nitro))
+    nuxt.options.vite.plugins.push(DeferredNitroAppPlugin(), NitroDevExternalsPlugin(nuxt, nitro), NitroNativeRuntimePlugin(nuxt))
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))

@@ -23,6 +23,8 @@ export interface NativeManifest {
   packages: Record<string, string>
   /** The URL or virtual module of each alias runtime files import. */
   modules: Record<string, string | NativeModule>
+  /** The URL of each import that has already been resolved, by the URL or id of its importer. */
+  imports?: Record<string, Record<string, string>>
   /** The code of runtime files changed by a plugin, by URL. */
   sources: Record<string, string>
   /** `import.meta` properties. */
