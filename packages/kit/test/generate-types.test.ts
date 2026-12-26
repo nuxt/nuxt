@@ -579,6 +579,15 @@ describe('tsConfig generation', () => {
       }))
       expect(tsConfig.contentMappers).toEqual([{ package: 'other-mapper' }])
     })
+
+    it('should copy content mapper options that hold functions', async () => {
+      const transform = () => {}
+      const { tsConfig, legacyTsConfig } = await _generateTypes(mockNuxtWithOptions({
+        typescript: { appTsConfig: { contentMappers: [{ package: 'other-mapper', options: { transform } }] } },
+      }))
+      expect(tsConfig.contentMappers![0]!.options).toEqual({ transform })
+      expect(legacyTsConfig.contentMappers![0]!.options).toEqual({ transform })
+    })
   })
 
   it('should keep type references for a package registered by path', async () => {

@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { basename, dirname, isAbsolute, join, normalize, parse, relative, resolve } from 'pathe'
 import type { Nuxt, NuxtOptions, NuxtServerTemplate, NuxtTemplate, NuxtTypeTemplate, ResolvedNuxtTemplate, TSReference, VueTSConfig } from '@nuxt/schema'
 import { defu } from 'defu'
+import { klona } from 'klona'
 import type { TSConfig } from 'pkg-types'
 import { isGreaterThanOrEqual } from 'verkit'
 import { readPackageJSON, resolvePackageJSON } from './internal/package-json.ts'
@@ -707,7 +708,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
   // TypeScript 7.1 type-checks `.vue` files through this content mapper, TypeScript 6 and `vue-tsc` ignore the key
   const hasContentMapper = await Promise.all(nestedModulesDirs.map(parent => readPackageJSON(CONTENT_MAPPER, { parent }).then(pkg => !!pkg?.name, () => false))).then(r => r.some(Boolean))
   // entries are changed below and by `prepare:types` hooks, so copy the user's
-  tsConfig.contentMappers &&= structuredClone(tsConfig.contentMappers)
+  tsConfig.contentMappers &&= klona(tsConfig.contentMappers)
   if (hasContentMapper && !tsConfig.contentMappers?.some(mapper => mapper.package === CONTENT_MAPPER)) {
     tsConfig.contentMappers = [...tsConfig.contentMappers || [], { package: CONTENT_MAPPER, extensions: ['.vue'] }]
   }
@@ -839,7 +840,7 @@ export async function _generateTypes (nuxt: Nuxt): Promise<GenerateTypesReturn> 
     },
     include: [...tsConfig.include, ...legacyInclude],
     exclude: [...userExclude, ...legacyExclude],
-    ...(tsConfig.contentMappers && { contentMappers: structuredClone(tsConfig.contentMappers) }),
+    ...(tsConfig.contentMappers && { contentMappers: klona(tsConfig.contentMappers) }),
   })
 
   // layer directories containing the project root would match every alias, so we ignore them
