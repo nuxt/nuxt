@@ -392,6 +392,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   // the page may have set a header that lets a CDN store the response
   if (NUXT_CSP && cspState && isStoredResponse(event, routeOptions)) {
     cspState.nonce = undefined
+    ssrContext['~cspNonce'] = undefined
   }
 
   // TODO: migrate to `ssrContext.head.render()` once `renderSSRHeadOptions` (e.g. `omitLineBreaks`) can be passed to `createServerHead` at construction time.
