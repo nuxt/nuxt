@@ -37,9 +37,9 @@ Use this for in-page updates like form validation, async operations, toast notif
 
 ## Methods
 
-### `set(message, politeness = "polite")`
+### `set(message, politeness?)`
 
-Sets the message to announce with its urgency level.
+Announces the message using the urgency level passed to `useAnnouncer()` (default `polite`). Pass a second argument to override it for this message.
 
 ### `polite(message)`
 

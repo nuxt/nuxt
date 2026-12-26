@@ -153,10 +153,10 @@ describe('NuxtRouteAnnouncer', () => {
   it('`useAnnouncer` should announce assertive message', async () => {
     const el = await mountSuspended({
       setup () {
-        const { assertive } = useAnnouncer()
+        const { set } = useAnnouncer({ politeness: 'assertive' })
         return () => h('div', [
           h(NuxtAnnouncer),
-          h('button', { 'data-testid': 'assertive-button', 'onClick': () => assertive('Assertive announcement') }),
+          h('button', { 'data-testid': 'assertive-button', 'onClick': () => set('Assertive announcement') }),
         ])
       },
     })

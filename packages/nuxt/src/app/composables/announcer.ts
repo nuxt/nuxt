@@ -81,6 +81,9 @@ export function useSharedAnnouncer (key: '_announcer' | '_routeAnnouncer', opts:
   return announcer
 }
 
+type Announcer = Omit<NuxtAnnouncer, '_cleanup'>
+const configuredAnnouncers = /* @__PURE__ */ new WeakMap<Announcer, Partial<Record<AnnouncerPoliteness, Announcer>>>()
+
 /**
  * Composable for announcing messages to screen readers
  * @since 4.4.2
@@ -90,5 +93,17 @@ export function useSharedAnnouncer (key: '_announcer' | '_routeAnnouncer', opts:
  * assertive('Error: Form is invalid')
  */
 export function useAnnouncer (opts: NuxtAnnouncerOpts = {}): Omit<NuxtAnnouncer, '_cleanup'> {
-  return useSharedAnnouncer('_announcer', opts, () => createAnnouncer(opts))
+  const announcer = useSharedAnnouncer('_announcer', opts, () => createAnnouncer(opts))
+  const defaultPoliteness = opts.politeness
+  if (defaultPoliteness !== 'assertive' && defaultPoliteness !== 'off') { return announcer }
+
+  let configured = configuredAnnouncers.get(announcer)
+  if (!configured) {
+    configured = {}
+    configuredAnnouncers.set(announcer, configured)
+  }
+  return configured[defaultPoliteness] ||= {
+    ...announcer,
+    set: (message, politeness = defaultPoliteness) => announcer.set(message, politeness),
+  }
 }
