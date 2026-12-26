@@ -64,7 +64,7 @@ export function getNativeRuntimeApi (plugins: readonly VitePlugin[]): NativeRunt
 }
 
 export const RUNTIME_FILE_RE = /(?<!\.client|\.d(?:\.vue)?)\.(?:m?js|ts)$/
-export const RUNTIME_FILE_SUFFIXES = ['', '.mjs', '.js', '.ts', '/index.mjs', '/index.ts']
+export const RUNTIME_FILE_SUFFIXES = ['', '.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts']
 
 const CONSTANT_RE = /^__[A-Z_]+__$/
 const META_RE = /^import\.meta\.(\w+)$/
