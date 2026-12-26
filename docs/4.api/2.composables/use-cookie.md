@@ -90,8 +90,10 @@ export interface UseCookie<
   HasDefault extends boolean = false,
 > {
   <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T>, readonly: true }): Readonly<CookieRef<T>>
+  <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T>, readonly: false }): CookieRef<T>
   <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T> }): CookieRefResult<T, DefaultReadonly>
   <T = D> (name: string, options: UseCookieOptions<T> & { readonly: true }): Readonly<CookieRef<CookieReadValue<T, HasDefault>>>
+  <T = D> (name: string, options: UseCookieOptions<T> & { readonly: false }): CookieRef<CookieReadValue<T, HasDefault>>
   <T = D> (name: string, options?: UseCookieOptions<T>): CookieRefResult<CookieReadValue<T, HasDefault>, DefaultReadonly>
 }
 
