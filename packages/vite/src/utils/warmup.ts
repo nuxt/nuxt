@@ -12,6 +12,10 @@ export interface WarmupOptions {
   root: string
   /** Vite `config.base`, stripped from module graph urls before transforming. */
   base?: string
+  /** URLs of further modules to start from. */
+  urls?: string[]
+  /** Leave out the modules this returns `true` for, and what they import. */
+  exclude?: (url: string) => boolean
   /** Stop the crawl after this many modules have been transformed. */
   maxModules?: number
   /** Stop the crawl after this many milliseconds. */
@@ -85,7 +89,7 @@ export async function warmupViteServer (
   entries: string[],
   options: WarmupOptions,
 ): Promise<WarmupResult> {
-  const { root, base = '/', maxModules = Number.POSITIVE_INFINITY, maxDuration = Number.POSITIVE_INFINITY, concurrency = 4, shouldStop, shouldPause } = options
+  const { root, base = '/', maxModules = Number.POSITIVE_INFINITY, maxDuration = Number.POSITIVE_INFINITY, concurrency = 4, urls = [], exclude, shouldStop, shouldPause } = options
 
   const start = performance.now()
   const seen = new Set<string>()
@@ -107,12 +111,16 @@ export async function warmupViteServer (
     const normalised = normaliseURL(url, base)
     if (!normalised || seen.has(normalised) || isBuiltin(normalised)) { return }
     seen.add(normalised)
+    if (exclude?.(normalised)) { return }
     queue.push(normalised)
     wake()
   }
 
   for (const entry of entries) {
     enqueue(fileToUrl(entry, root))
+  }
+  for (const url of urls) {
+    enqueue(url)
   }
 
   const isExhausted = () => {

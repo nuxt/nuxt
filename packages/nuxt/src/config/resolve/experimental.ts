@@ -145,6 +145,7 @@ function resolveExperimentalNamespace (value: unknown, resolved: Resolved): Nuxt
     layoutChunk: true,
     parallelBuild: true,
     clearBuildHooks: true,
+    nativeDevRuntime: true,
     compilerComponentResolution: true,
   })
 

@@ -9,7 +9,7 @@ type ScrollPosition = Awaited<ReturnType<RouterScrollBehavior>>
 
 // Default router options
 // https://router.vuejs.org/api/interfaces/routeroptions
-export default <RouterConfig>{
+export default {
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   scrollBehavior (to, from, savedPosition) {
     const nuxtApp = useNuxtApp()
@@ -65,7 +65,7 @@ export default <RouterConfig>{
       })
     })
   },
-}
+} as RouterConfig
 
 function _getHashElementScrollMarginTop (hash: string): number {
   const elem = document.getElementById(hash.slice(1))
