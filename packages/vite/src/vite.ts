@@ -44,6 +44,7 @@ import { ServerEntryPlugin } from './plugins/server-entry.ts'
 import { ClientManifestPlugin } from './plugins/client-manifest.ts'
 import { ResolveDeepImportsPlugin } from './plugins/resolve-deep-imports.ts'
 import { ResolveExternalsPlugin } from './plugins/resolved-externals.ts'
+import { ServerPreTransformPlugin } from './plugins/server-pre-transform.ts'
 import { SSRExternalResolvePlugin } from './plugins/ssr-external-resolve.ts'
 import { PerfPlugin } from './plugins/perf.ts'
 import { BuildReportPlugin } from './plugins/build-report.ts'
@@ -223,6 +224,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         ResolveDeepImportsPlugin(nuxt),
         ResolveExternalsPlugin(nuxt),
         SSRExternalResolvePlugin(nuxt),
+        ServerPreTransformPlugin(nuxt),
         ...vue.plugins,
         ClientManifestPlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
@@ -346,7 +348,8 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
 const WARMUP_MAX_MODULES = 5000
 const WARMUP_MAX_DURATION = 20_000
 // the part of that budget kept for the client crawl, so a slow server graph does not leave the client graph cold.
-// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms.
+// It only has to reach the app entry: vite pre-transforms the static imports of each module it transforms,
+// so in either graph the budget only limits what is imported dynamically.
 const WARMUP_CLIENT_MIN_DURATION = 2_000
 
 function warmupEntries (nuxt: Nuxt, entry: string) {
