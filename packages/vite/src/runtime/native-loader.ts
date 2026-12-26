@@ -33,6 +33,7 @@ const ABSOLUTE_RE = /^(?:\/|[a-z]:[\\/])/i
 const EXTENSIONS = ['.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts']
 
 const runtimes = new Map<string, Runtime>()
+const waiting = new Map<string, Array<() => void>>()
 let hooks: ReturnType<typeof registerHooks> | undefined
 
 /** Load the runtime files listed in `manifest` with Node. */
@@ -40,6 +41,14 @@ export function install (manifest: NativeManifest): void {
   if (runtimes.has(manifest.id)) { return }
   hooks ??= registerHooks({ resolve, load: loadSource })
   runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, pendingUpdate: Promise.resolve() })
+  for (const resolve of waiting.get(manifest.id) ?? []) { resolve() }
+  waiting.delete(manifest.id)
+}
+
+/** Wait for a manifest that another module installs. */
+export function whenInstalled (id: string): Promise<void> | undefined {
+  if (runtimes.has(id)) { return }
+  return new Promise(resolve => waiting.set(id, [...waiting.get(id) ?? [], resolve]))
 }
 
 export function uninstall (id: string): void {
@@ -159,7 +168,11 @@ const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
     return nextResolve(specifier, context)
   }
 
-  const { id, base, directories, packages, modules } = runtime.manifest
+  const { id, base, directories, packages, modules, imports } = runtime.manifest
+  const imported = imports?.[parent.startsWith('file:') ? parent.replace(QUERY_RE, '') : getVirtualId(parent)]?.[specifier]
+  if (imported) {
+    return RUNTIME_ID_RE.test(imported) ? { url: imported, format: 'module', shortCircuit: true } : nextResolve(imported, context)
+  }
   const parentURL = parent.startsWith('file:') ? parent.replace(QUERY_RE, '') : base
   // Node resolves links, and the `nuxt` package can import its own files by name
   const resolveWithNode = (specifier: string) => {

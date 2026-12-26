@@ -151,6 +151,18 @@ describe('native loader', () => {
     `)).toBe('dev')
   })
 
+  it('waits for a manifest, and uses the imports it has resolved', async () => {
+    const files = { 'runtime/entry.mjs': 'export { value } from "package"', 'package.mjs': 'export const value = "resolved"' }
+    expect(await run('installed', files, {}, `
+      const order = []
+      const waiting = [1, 2].map(index => loader.whenInstalled('a').then(() => order.push(index)))
+      const entry = manifest.modules['#app/entry']
+      loader.install({ ...manifest, imports: { [entry]: { package: new URL('../package.mjs', entry).href } } })
+      await Promise.all(waiting)
+      result = [order, loader.whenInstalled('a') === undefined, (await load('entry.mjs')).value]
+    `)).toEqual([[1, 2], true, 'resolved'])
+  })
+
   it('evaluates runtime files once for each dev server', async () => {
     const files = { 'runtime/entry.mjs': 'export const state = {}\nexport const version = __VERSION__' }
     expect(await run('isolation', files, {}, `
