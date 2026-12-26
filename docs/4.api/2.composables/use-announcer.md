@@ -135,7 +135,7 @@ const query = ref('')
 const results = ref<string[]>([])
 
 async function search () {
-  results.value = await $fetch('/api/search', { query: { q: query.value } })
+  results.value = await $fetch<string[]>('/api/search', { query: { q: query.value } })
 }
 
 watch(results, (newResults) => {

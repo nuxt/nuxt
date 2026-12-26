@@ -150,11 +150,11 @@ searchQuery.value = 'new search'
 ## Type
 
 ```ts [Signature]
-export function useFetch<ResT = void, ErrorT = NuxtError<unknown>, DataT = ResT> (
+export function useFetch<ResT, ErrorT = NuxtError<unknown>, DataT = ResT> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
   options: UseFetchOptions<ResT, DataT> & { transform: (input: ResT) => DataT | Promise<DataT> },
 ): AsyncData<DataT, ErrorT> & Promise<AsyncData<DataT, ErrorT>>
-export function useFetch<ResT = void, ErrorT = NuxtError<unknown>> (
+export function useFetch<ResT, ErrorT = NuxtError<unknown>> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
   options?: UseFetchOptions<ResT>,
 ): AsyncData<ResT, ErrorT> & Promise<AsyncData<ResT, ErrorT>>
@@ -203,7 +203,13 @@ interface AsyncDataExecuteOptions {
 type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 ```
 
-Pass `ResT` and `ErrorT` as type arguments. Omit `ResT` to infer the response from the route. `ErrorT` types `error`. Without `transform`, the result type is `ResT`. With `transform`, Nuxt infers `DataT` from the value `transform` returns. Do not pass `DataT` as a type argument.
+Omit `ResT` to infer the response from the route. `ErrorT` types `error`. Without `transform`, `data` uses that response type. With `transform`, Nuxt infers `DataT` from the transform return value when you omit `ResT`. If you pass `ResT`, TypeScript keeps the result type as `ResT`. Omit `ResT` and annotate the `transform` parameter to change the result type:
+
+```ts
+const { data } = await useFetch('/api/foo', {
+  transform: (foo: { name: string }) => foo.name,
+})
+```
 
 Shared async-data options and return values are documented on [`useAsyncData`](/docs/api/composables/use-async-data#parameters).
 

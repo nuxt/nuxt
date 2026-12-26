@@ -81,13 +81,29 @@ export function useCookie<T = string | null | undefined> (
   options?: UseCookieOptions<T>,
 ): CookieRef<T | undefined>
 
-export interface UseCookie<D = string | null | undefined> {
+type CookieReadValue<T, HasDefault extends boolean> = HasDefault extends true ? T : T | undefined
+type CookieRefResult<T, IsReadonly extends boolean> = IsReadonly extends true ? Readonly<CookieRef<T>> : CookieRef<T>
+
+export interface UseCookie<
+  D = string | null | undefined,
+  DefaultReadonly extends boolean = false,
+  HasDefault extends boolean = false,
+> {
   <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T>, readonly: true }): Readonly<CookieRef<T>>
-  <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T> }): CookieRef<T>
-  <T = D> (name: string, options: UseCookieOptions<T> & { readonly: true }): Readonly<CookieRef<T | undefined>>
-  <T = D> (name: string, options?: UseCookieOptions<T>): CookieRef<T | undefined>
+  <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T> }): CookieRefResult<T, DefaultReadonly>
+  <T = D> (name: string, options: UseCookieOptions<T> & { readonly: true }): Readonly<CookieRef<CookieReadValue<T, HasDefault>>>
+  <T = D> (name: string, options?: UseCookieOptions<T>): CookieRefResult<CookieReadValue<T, HasDefault>, DefaultReadonly>
 }
 
+export function createUseCookie<D = string | null | undefined> (
+  defaults: UseCookieOptions<D> & { default: () => D | Ref<D>, readonly: true },
+): UseCookie<D, true, true>
+export function createUseCookie<D = string | null | undefined> (
+  defaults: UseCookieOptions<D> & { readonly: true },
+): UseCookie<D, true, false>
+export function createUseCookie<D = string | null | undefined> (
+  defaults: UseCookieOptions<D> & { default: () => D | Ref<D> },
+): UseCookie<D, false, true>
 export function createUseCookie<D = string | null | undefined> (
   defaults?: UseCookieOptions<D>,
 ): UseCookie<D>
@@ -112,7 +128,7 @@ export interface $Cookie<D = string | null | undefined> {
 }
 ```
 
-`UseCookie` is exported from `nuxt/app`. `CookieMethodOptions` is the options type used by `$cookie` methods. Nuxt does not export that name.
+`UseCookie` is exported from `nuxt/app`. `createUseCookie({ readonly: true })` returns `UseCookie<D, true, false>`, so a call without options is readonly. A factory `default` sets `HasDefault` to `true`. The exported `UseCookie` type also limits `T` to values the decoder returns. The default decoder returns strings, so `createUseCookie()('test', { default: () => 500 })` is a type error. Pass `serializer: 'json'` or a numeric `decode` to store a number. `CookieMethodOptions` is the options type used by `$cookie` methods. Nuxt does not export that name.
 
 ## Parameters
 

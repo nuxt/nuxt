@@ -49,11 +49,17 @@ Awaiting `useLazyFetch` initializes the call but does not wait for the data. Dur
 ## Type
 
 ```ts [Signature]
-export function useLazyFetch<ResT = void, ErrorT = NuxtError<unknown>> (
+export function useLazyFetch<ResT, ErrorT = NuxtError<unknown>, DataT = ResT> (
+  url: string | Request | Ref<string | Request> | (() => string | Request),
+  options: UseFetchOptions<ResT, DataT> & { transform: (input: ResT) => DataT | Promise<DataT> },
+): AsyncData<DataT, ErrorT> & Promise<AsyncData<DataT, ErrorT>>
+export function useLazyFetch<ResT, ErrorT = NuxtError<unknown>> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
   options?: UseFetchOptions<ResT>,
 ): AsyncData<ResT, ErrorT> & Promise<AsyncData<ResT, ErrorT>>
 ```
+
+Omit `ResT` to infer the response from the route. With `transform`, Nuxt infers `DataT` from the transform return value when you omit `ResT`. See [`useFetch`](/docs/api/composables/use-fetch#type) for the full type rules.
 
 ::note
 `useLazyFetch` is equivalent to `useFetch` with `lazy: true` option set. See [`useFetch`](/docs/api/composables/use-fetch) for full type definitions.
@@ -74,7 +80,7 @@ Returns the same `AsyncData` object as [`useFetch`](/docs/api/composables/use-fe
 
 | Name      | Type                                                | Description                                                                                                      |
 |-----------|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `data`    | `Ref<ResT \| undefined>`                            | The result of the asynchronous fetch.                                                                            |
+| `data`    | `Ref<DataT \| undefined>`                           | The result of the asynchronous fetch.                                                                            |
 | `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Function to manually refresh the data.                                                                           |
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`.                                                                                             |
 | `error`   | `Ref<ErrorT \| undefined>`                          | Error object if the data fetching failed.                                                                        |
