@@ -81,6 +81,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
 
   const loader = pathToFileURL(resolveModulePath(resolve(distDir, 'runtime/native-loader'), { extensions: ['.ts', '.mjs', '.js'] })).href
 
+  const importLoader = () => import(loader) as Promise<typeof import('../runtime/native-loader.ts')>
   let server: ViteDevServer | undefined
   let runtime: NativeRuntime | undefined
   let environments: DevEnvironment[] = []
@@ -116,14 +117,24 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
         && ('runner' in environment || runsServerInNode(nuxt)))
       if (!environments.includes(ssr)) { return }
 
-      const native = runtime = new NativeRuntime(nuxt, ssr)
+      let hasFailed = false
+      ssr.hot.on(FAILED_EVENT, () => { hasFailed = true })
+      const native = runtime = new NativeRuntime(nuxt, ssr, 'runner' in ssr
+        // the module runner of Vite does not receive messages when it runs in this process
+        ? {
+            update: async (id, modules) => (await importLoader()).update(id, modules),
+            hasFailed: async id => (await importLoader()).hasFailed(id),
+          }
+        : {
+            update: (_id, data) => ssr.hot.send({ type: 'custom', event: UPDATE_EVENT, data }),
+            hasFailed: () => hasFailed,
+          })
       runtimes.set(ssr, native)
       api.watch(native.directories)
-      ssr.hot.on(FAILED_EVENT, () => { native.hasFailed = true })
       nuxt.hook('app:templatesGenerated', () => native.refresh())
       nuxt.hook('close', async () => {
         if ('runner' in ssr) {
-          const { uninstall } = await import(loader) as typeof import('../runtime/native-loader.ts')
+          const { uninstall } = await importLoader()
           uninstall(native.manifest.id)
         }
       })
@@ -177,13 +188,19 @@ function genInstall (loader: string, manifest: NativeManifest, isSSR: boolean, p
   return statements.join(';') + ';'
 }
 
+/** The process that evaluates runtime files. */
+interface RuntimeHost {
+  update: (id: string, modules: NativeManifest['modules']) => void | Promise<void>
+  /** Whether runtime files could not be evaluated, in which case the server has to start again. */
+  hasFailed: (id: string) => boolean | Promise<boolean>
+}
+
 class NativeRuntime {
   manifest: NativeManifest
-  /** Whether runtime files could not be evaluated, in which case the server has to start again. */
-  hasFailed = false
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
+  #host: RuntimeHost
   #restart: () => void
   #nuxtDir: string
   directories: string[]
@@ -203,9 +220,10 @@ class NativeRuntime {
   #dependencies = new Set<string>()
   #parse!: typeof import('rolldown/utils').parseSync
 
-  constructor (nuxt: Nuxt, environment: DevEnvironment) {
+  constructor (nuxt: Nuxt, environment: DevEnvironment, host: RuntimeHost) {
     this.#environment = environment
     this.#fetchModule = environment.fetchModule.bind(environment)
+    this.#host = host
     // the app may still be generating, which a restart waits for
     this.#restart = () => { void nuxt.callHook('restart') }
     this.#nuxtDir = dirname(nuxt.options.appDir)
@@ -382,11 +400,11 @@ class NativeRuntime {
     }
     for (const id of [...affected]) { add(id) }
     if (Object.keys(changed).length) {
-      if (this.hasFailed) {
+      if (await this.#host.hasFailed(this.manifest.id)) {
         this.#restart()
         return
       }
-      this.#environment.hot.send({ type: 'custom', event: UPDATE_EVENT, data: changed })
+      await this.#host.update(this.manifest.id, changed)
     }
   }
 

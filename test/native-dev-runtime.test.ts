@@ -1,11 +1,14 @@
 import type { NuxtConfig } from 'nuxt/schema'
 import { describe, expect, it } from 'vitest'
-import { $fetch } from '@nuxt/test-utils/e2e'
+import { $fetch, fetch } from '@nuxt/test-utils/e2e'
 
 import { isDev, isNitropack, runsOncePerEnvInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
 const runs = runsOncePerEnvInMatrix && isDev && !isNitropack
+
+const setTemplate = (code: string) => fetch(`/__template?${encodeURIComponent(code)}`)
+const render = () => fetch('/', { headers: { accept: 'text/html' } }).then(async res => res.ok ? (await res.text()).match(/value: \d+/)?.[0] : res.status, () => undefined)
 
 describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: boolean }]>([
   ['Nitro', {}, { isNative: true, isNitro: true }],
@@ -20,14 +23,36 @@ describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: b
   }
 
   it(`${isNative ? 'does not transform' : 'transforms'} the files of Nuxt`, async () => {
-    expect(await $fetch<string>('/')).toContain('native-dev-runtime')
+    expect(await $fetch<string>('/')).toContain('value: 0')
     expect(await isTransformed('/app/app.vue')).toBe(true)
     expect(await isTransformed('/nuxt/src/app/nuxt.ts')).toBe(!isNative)
+  })
+
+  it('updates a template that the files of Nuxt import', async () => {
+    await setTemplate('globalThis.__value = 1')
+    await expect.poll(render, { timeout: 15_000 }).toBe('value: 1')
+    await setTemplate('throw new Error("broken")')
+    await expect.poll(render, { timeout: 15_000 }).toBe(500)
+    await setTemplate('globalThis.__value = 2')
+    await expect.poll(render, { timeout: 15_000 }).toBe('value: 2')
   })
 
   it.runIf(isNitro)(`${isNative ? 'only transforms' : 'transforms'} the files of Nitro${isNative ? ' that can reach a server route' : ''}`, async () => {
     expect(await $fetch<string>('/api/hello')).toBe('hello')
     expect(await isTransformed('/nitro/dist/runtime/internal/app.mjs')).toBe(true)
     expect(await isTransformed('/nitro/dist/runtime/internal/static.mjs')).toBe(!isNative)
+  })
+})
+
+describe.skipIf(!runs).each<[string, NuxtConfig]>([
+  ['Nitro', {}],
+  ['the Vite server', { server: { builder: '@nuxt/vite-server' } }],
+])('a template that cannot be evaluated when the dev server starts on %s', async (_, nuxtConfig) => {
+  await setupFixture('native-dev-runtime', runs, { nuxtConfig, env: { TEMPLATE_CODE: 'throw new Error("broken")' } })
+
+  it('is evaluated once it is fixed', async () => {
+    await expect.poll(render, { timeout: 15_000 }).toBe(500)
+    await setTemplate('globalThis.__value = 1')
+    await expect.poll(render, { timeout: 30_000 }).toBe('value: 1')
   })
 })

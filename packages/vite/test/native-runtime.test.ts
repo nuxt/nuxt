@@ -314,12 +314,13 @@ describe('NativeRuntimePlugin', () => {
     } as unknown as DevEnvironment
   }
 
-  function configure (environments: Record<string, DevEnvironment>, enabled = true, buildsSeparately = false) {
+  function configure (environments: Record<string, DevEnvironment>, enabled = true, buildsSeparately = false, nitro?: object) {
     const callHook = vi.fn()
     const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
     const nuxt = {
       options: { dev: true, ssr: true, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
       serverBuild: { buildsSeparately },
+      _nitro: nitro,
       hook: vi.fn(),
       callHook,
     } as unknown as Nuxt
@@ -378,8 +379,8 @@ describe('NativeRuntimePlugin', () => {
   it('provides an alias that a virtual module starts to import', async () => {
     const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'export const appId = "a"' }
     const send = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules, files: { '#app/composables/state': join(nuxtSrc, 'app/composables/state.ts') } }), { hot: { on: vi.fn(), send } }) as unknown as DevEnvironment
-    const { api } = configure({ ssr: environment })
+    const environment = Object.assign(createEnvironment({ modules, runner: false, files: { '#app/composables/state': join(nuxtSrc, 'app/composables/state.ts') } }), { hot: { on: vi.fn(), send } }) as unknown as DevEnvironment
+    const { api } = configure({ ssr: environment }, true, false, { options: {} })
     await api!.isEnabled(environment)
     modules['#build/nuxt.config.mjs'] = 'export { useState as appId } from "#app/composables/state"'
     await api!.refresh()
@@ -396,8 +397,8 @@ describe('NativeRuntimePlugin', () => {
       '#build/c': 'export const c = 1',
     }
     const send = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules }), { hot: { send, on: vi.fn() } }) as unknown as DevEnvironment
-    const { api } = configure({ ssr: environment })
+    const environment = Object.assign(createEnvironment({ modules, runner: false }), { hot: { send, on: vi.fn() } }) as unknown as DevEnvironment
+    const { api } = configure({ ssr: environment }, true, false, { options: {} })
     await api!.isEnabled(environment)
     modules['#build/c'] = 'export const c = 2'
     await api!.refresh()
@@ -407,8 +408,8 @@ describe('NativeRuntimePlugin', () => {
   it('restarts the dev server when a module changes after runtime files could not be evaluated', async () => {
     const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'throw new Error("broken")' }
     const on = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules }), { hot: { send: vi.fn(), on } }) as unknown as DevEnvironment
-    const { api, callHook } = configure({ ssr: environment })
+    const environment = Object.assign(createEnvironment({ modules, runner: false }), { hot: { send: vi.fn(), on } }) as unknown as DevEnvironment
+    const { api, callHook } = configure({ ssr: environment }, true, false, { options: {} })
     await api!.isEnabled(environment)
     on.mock.calls.find(([event]) => event === 'nuxt:native-runtime:failed')?.[1]()
     await api!.refresh()

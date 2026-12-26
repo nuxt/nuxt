@@ -11,6 +11,8 @@ interface Runtime {
   manifest: NativeManifest
   load?: LoadWithVite
   onFailure?: () => void
+  /** Whether runtime files could not be evaluated, which Node does not retry. */
+  hasFailed?: boolean
   /** Sets the exports of each binding that has been imported, by the id of its module. */
   bindings: Map<string, (namespace: Namespace) => void>
   /** The namespace of each module loaded with Node that has a binding. */
@@ -70,7 +72,7 @@ export function uninstall (id: string): void {
   }
 }
 
-/** Set how to load a module with Vite, and what to call when runtime files cannot be evaluated, which Node does not retry. */
+/** Set how to load a module with Vite, and what to call when runtime files cannot be evaluated. */
 export function setLoader (id: string, load: LoadWithVite, onFailure?: () => void): void {
   Object.assign(runtimes.get(id)!, { load, onFailure })
 }
@@ -87,6 +89,7 @@ export async function loadApp (id: string): Promise<void> {
   try {
     await import(withRuntime(typeof entry === 'string' ? entry : MODULE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
   } catch (error) {
+    runtime.hasFailed = true
     runtime.onFailure?.()
     throw error
   }
@@ -107,6 +110,10 @@ export async function loadApp (id: string): Promise<void> {
   }
   // modules can change while others are loading
   if (runtime.updates !== updates) { await loadApp(id) }
+}
+
+export function hasFailed (id: string): boolean {
+  return !!runtimes.get(id)?.hasFailed
 }
 
 /** Replace modules that have changed, in order, and those that could not be replaced before. */

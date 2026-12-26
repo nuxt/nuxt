@@ -1,3 +1,7 @@
+<script setup lang="ts">
+const value = useState('value', () => (globalThis as { __value?: number }).__value)
+</script>
+
 <template>
-  <div>native-dev-runtime</div>
+  <div>value: {{ value }}</div>
 </template>
