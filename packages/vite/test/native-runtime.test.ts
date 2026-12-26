@@ -10,13 +10,14 @@ import { RUNTIME_FILE_RE, getNativeRuntimeApi } from '@nuxt/kit/internal'
 import type { NativeManifest } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { join, normalize } from 'pathe'
+import { and, code, exclude, id, include, moduleType } from 'rolldown/filter'
 import { parseSync } from 'rolldown/utils'
 import { glob } from 'tinyglobby'
 import type { DevEnvironment, Plugin, ViteDevServer } from 'vite'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import { NativeRuntimePlugin } from '../src/plugins/native-runtime.ts'
-import { getRuntimeImports } from '../src/utils/runtime-modules.ts'
+import { getRuntimeImports, transformWithPlugins } from '../src/utils/runtime-modules.ts'
 import { writeFiles } from './utils.ts'
 
 const root = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-native-runtime-'))))
@@ -30,6 +31,25 @@ const nuxtSrc = fileURLToPath(new URL('../../nuxt/src', import.meta.url))
 describe('RUNTIME_FILE_RE', () => {
   it.each(['nuxt.mjs', 'nuxt.js', 'nuxt.ts', 'payload.server.mjs'])('matches %s', name => expect(name).toMatch(RUNTIME_FILE_RE))
   it.each(['nuxt.d.ts', 'nuxt-root.d.vue.ts', 'nuxt-root.vue', 'payload.client.mjs'])('does not match %s', name => expect(name).not.toMatch(RUNTIME_FILE_RE))
+})
+
+describe('transformWithPlugins', () => {
+  const transform = (filter: unknown) => transformWithPlugins({ config: { root: '/' }, plugins: [{ name: 'test', transform: { filter, handler: () => 'changed' } } as Plugin] }, 'export {}', '/nuxt/dist/app/nuxt.mjs', () => true)
+
+  it.each([
+    [{ id: /\.mjs$/ }, 'changed'],
+    [{ id: { exclude: /nuxt/ } }, 'export {}'],
+    [{ id: '**/nuxt/dist/**' }, 'changed'],
+    [{ id: 'nuxt' }, 'export {}'],
+    [{ code: 'export' }, 'changed'],
+    [{ moduleType: ['css'] }, 'export {}'],
+    [[include(id(/\.mjs$/))], 'changed'],
+    [[exclude(id(/nuxt/)), include(id(/\.mjs$/))], 'export {}'],
+    [[include(and(id(/\.mjs$/), code('import')))], 'export {}'],
+    [[include(moduleType('js'))], 'changed'],
+  ])('applies the filter %j', async (filter, expected) => {
+    await expect(transform(filter)).resolves.toBe(expected)
+  })
 })
 
 describe('getRuntimeImports', () => {
@@ -281,6 +301,7 @@ describe('NativeRuntimePlugin', () => {
     ['every dependency is inlined', { noExternal: true }],
     ['a dependency of the runtime is inlined', { inlined: 'vue' }],
     ['a plugin looks for a runtime file', { plugins: [{ name: 'patch', transform: (code, id) => id.endsWith('/nuxt/dist/app/nuxt.js') ? code : undefined }] }],
+    ['a plugin filters runtime files with an expression', { plugins: [{ name: 'patch', transform: { filter: [include(id(/nuxt\/dist\/app/))], handler: (code: string) => code } } as unknown as Plugin] }],
     ['a plugin filters runtime files', { plugins: [{ name: 'patch', transform: { filter: { id: /nuxt\/dist\/app/ }, handler: code => code } }] }],
   ])('leaves runtime files to Vite when %s', async (_, options) => {
     await expect(fetchRuntimeFile(options)).resolves.toEqual({ code: 'transformed' })

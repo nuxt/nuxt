@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, resolve } from 'pathe'
 import { logger } from '@nuxt/kit'
-import { NATIVE_RUNTIME_PLUGIN, RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, isInsideNodeModules, isWithinDir, parseImports, transformWithPlugins } from '@nuxt/kit/internal'
+import { NATIVE_RUNTIME_PLUGIN, RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, isInsideNodeModules, isWithinDir, parseImports } from '@nuxt/kit/internal'
 import type { NativeEnvironment, NativeManifest, NativeModule, NativeRuntimeApi, RuntimeImport } from '@nuxt/kit/internal'
 import type { DevEnvironment, FetchResult, Plugin, ViteDevServer } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
@@ -15,7 +15,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { distDir } from '../dirs.ts'
 import { BARE_SPECIFIER_RE } from './ssr-external-resolve.ts'
 import { runsServerInNode } from '../utils/dev-runner.ts'
-import { getHookSource, getRuntimeImports, parseExports } from '../utils/runtime-modules.ts'
+import { getHookSource, getRuntimeImports, parseExports, transformWithPlugins } from '../utils/runtime-modules.ts'
 import type { WarmupOptions } from '../utils/warmup.ts'
 
 /** Directories of the `nuxt` package whose files are used to respond to requests that do not create the app. */
@@ -87,6 +87,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
     loader,
     isEnabled: async environment => !!runtime && environments.some(({ config }) => config === environment.config) && await runtime.isEnabled(),
     resolveURL: (environment, id) => runtime?.resolveURL(environment, id),
+    transform: transformWithPlugins,
     refresh: async () => { await runtime?.refresh() },
     watch: (directories) => {
       const sources = directories.filter(directory => !isInsideNodeModules(directory))

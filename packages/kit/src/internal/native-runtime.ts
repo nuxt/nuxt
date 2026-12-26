@@ -41,6 +41,8 @@ export interface NativeRuntimeApi {
   isEnabled: (environment: NativeEnvironment) => Promise<boolean>
   /** The URL to load a file with Node, or `false` for a runtime file of Nuxt that is loaded with Vite. */
   resolveURL: (environment: NativeEnvironment, id: string) => string | false | undefined
+  /** Apply the `transform` hooks of the plugins that `include` returns `true` for. */
+  transform: (environment: NativeEnvironment, code: string, id: string, include: (plugin: VitePlugin) => boolean) => Promise<string>
   /** Update the virtual modules that have changed. */
   refresh: () => Promise<void>
   /** Restart the dev server when a runtime file in one of these directories changes, unless it is an installed package. */
@@ -107,35 +109,4 @@ export function getDefines (environment: NativeEnvironment): { meta: Record<stri
   }
   meta.dev ??= 'true'
   return { meta, constants }
-}
-
-type TransformHook = NonNullable<VitePlugin['transform']>
-type HookFilter = Exclude<TransformHook, (...args: any[]) => any>['filter']
-
-/** Apply the `transform` hooks of the plugins that `include` returns `true` for. */
-export async function transformWithPlugins (environment: NativeEnvironment, code: string, id: string, include: (plugin: VitePlugin) => boolean): Promise<string> {
-  for (const plugin of environment.plugins) {
-    const hook = plugin.transform
-    if (!hook || !include(plugin)) { continue }
-    if (typeof hook === 'object' && !matchesFilter(hook.filter, id, code)) { continue }
-    const handler = typeof hook === 'function' ? hook : hook.handler
-    const result = await (handler as (this: unknown, code: string, id: string, options: { ssr: boolean, moduleType: string }) => unknown).call({ environment }, code, id, { ssr: true, moduleType: 'js' })
-    const next = typeof result === 'string' ? result : (result as { code?: unknown } | undefined)?.code
-    if (typeof next === 'string') { code = next }
-  }
-  return code
-}
-
-function matchesFilter (filter: HookFilter, id: string, code: string): boolean {
-  if (!filter || Array.isArray(filter)) { return true }
-  return matchesPattern(filter.id, id) && matchesPattern(filter.code, code)
-}
-
-function matchesPattern (pattern: unknown, value: string): boolean {
-  if (!pattern) { return true }
-  const { include, exclude } = typeof pattern === 'object' && !Array.isArray(pattern) && !(pattern instanceof RegExp)
-    ? pattern as { include?: unknown, exclude?: unknown }
-    : { include: pattern, exclude: undefined }
-  const matches = (patterns: unknown) => [patterns].flat().some(entry => entry instanceof RegExp ? value.search(entry) !== -1 : typeof entry === 'string' && value.includes(entry))
-  return !(exclude && matches(exclude)) && (!include || matches(include))
 }

@@ -7,8 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, resolve } from 'pathe'
 import { logger } from '@nuxt/kit'
-import { RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, getNativeRuntimeApi, isWithinDir, parseImports, transformWithPlugins } from '@nuxt/kit/internal'
-import type { NativeManifest } from '@nuxt/kit/internal'
+import { RUNTIME_FILE_RE, RUNTIME_FILE_SUFFIXES, getDefines, getNativeRuntimeApi, isWithinDir, parseImports } from '@nuxt/kit/internal'
+import type { NativeManifest, NativeRuntimeApi } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { DevEnvironment, Plugin as VitePlugin } from 'vite'
 
@@ -26,8 +26,6 @@ const VITE_PLUGIN_RE = /^(?:builtin|vite):/
 const VITE_ONLY_RE = /\bimport\.meta\.(?:hot|glob)\b|__vite_ssr_/
 
 type FetchModule = DevEnvironment['fetchModule']
-/** The URL to load a runtime file of Nuxt with Node, or `false` if it is loaded with Vite. */
-type ResolveRuntimeURL = (path: string) => string | false | undefined
 
 /** A module of the server, or anything else Node can load. */
 type ImportTarget = { module: string } | { url: string }
@@ -58,7 +56,7 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
         if (environment.config.consumer !== 'server' || 'runner' in environment) { continue }
 
         const fetchModule = environment.fetchModule
-        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, path => runtime.resolveURL(environment, path))
+        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, runtime)
         let graph = createGraph()
 
         const send = environment.hot.send.bind(environment.hot) as (...args: unknown[]) => void
@@ -137,7 +135,7 @@ class NativeServerGraph {
   #environment: DevEnvironment
   #fetchModule: FetchModule
   #directories: string[]
-  #resolveRuntimeURL: ResolveRuntimeURL
+  #runtime: NativeRuntimeApi
   #modules = new Map<string, ServerModule>()
   /** The module each package import stands for. */
   #packages = new Map<string, string>()
@@ -148,11 +146,11 @@ class NativeServerGraph {
   /** Resolves once the modules that the entry imports are known. */
   prepared: Promise<void>
 
-  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], resolveRuntimeURL: ResolveRuntimeURL) {
+  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], runtime: NativeRuntimeApi) {
     this.#environment = environment
     this.#fetchModule = fetchModule
     this.#directories = directories
-    this.#resolveRuntimeURL = resolveRuntimeURL
+    this.#runtime = runtime
     this.manifest = {
       id: randomUUID(),
       base: '',
@@ -239,7 +237,7 @@ class NativeServerGraph {
     const source = isFile ? await this.#readFile(id) : await this.#loadModule(id)
     if (source === undefined) { return false }
 
-    const code = await transformWithPlugins(this.#environment, source, id, plugin => !VITE_PLUGIN_RE.test(plugin.name))
+    const code = await this.#runtime.transform(this.#environment, source, id, plugin => !VITE_PLUGIN_RE.test(plugin.name))
     if (!isFile) {
       this.manifest.modules[id] = { code, names: [], request: '', isLazy: false }
     } else if (code !== source) {
@@ -290,7 +288,7 @@ class NativeServerGraph {
       return { module: id }
     }
 
-    const url = this.#resolveRuntimeURL(id)
+    const url = this.#runtime.resolveURL(this.#environment, id)
     if (url !== undefined) { return url ? { url } : undefined }
     // the environment may transform a package
     const result = BARE_RE.test(specifier) && await this.#fetchModule(specifier, importer)

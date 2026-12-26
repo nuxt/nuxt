@@ -1,4 +1,6 @@
-import type { RuntimeImport } from '@nuxt/kit/internal'
+import type { NativeEnvironment, RuntimeImport } from '@nuxt/kit/internal'
+import { interpreter } from 'rolldown/filter'
+import { createFilter } from 'vite'
 import type { Plugin } from 'vite'
 
 export function parseExports (parse: typeof import('rolldown/utils').parseSync, code: string, path = 'virtual.mjs'): string[] {
@@ -30,9 +32,46 @@ export function getRuntimeImports (code: string): RuntimeImport[] {
   return imports
 }
 
-export function getHookSource (hook: NonNullable<Plugin['transform']>): string {
+type TransformHook = NonNullable<Plugin['transform']>
+type HookFilter = Exclude<TransformHook, (...args: any[]) => any>['filter']
+
+/** Apply the `transform` hooks of the plugins that `include` returns `true` for. */
+export async function transformWithPlugins (environment: NativeEnvironment, code: string, id: string, include: (plugin: Plugin) => boolean): Promise<string> {
+  for (const plugin of environment.plugins) {
+    const hook = plugin.transform
+    if (!hook || !include(plugin)) { continue }
+    if (typeof hook === 'object' && !matchesFilter(hook.filter, id, code)) { continue }
+    const handler = typeof hook === 'function' ? hook : hook.handler
+    const result = await (handler as (this: unknown, code: string, id: string, options: { ssr: boolean, moduleType: string }) => unknown).call({ environment }, code, id, { ssr: true, moduleType: 'js' })
+    const next = typeof result === 'string' ? result : (result as { code?: unknown } | undefined)?.code
+    if (typeof next === 'string') { code = next }
+  }
+  return code
+}
+
+function matchesFilter (filter: HookFilter, id: string, code: string): boolean {
+  if (!filter) { return true }
+  if (Array.isArray(filter)) { return interpreter(filter, code, id, 'js') }
+  return matchesPattern(filter.moduleType, pattern => pattern === 'js')
+    && matchesPattern(filter.id, pattern => pattern instanceof RegExp ? id.search(pattern) !== -1 : createFilter(pattern)(id))
+    && matchesPattern(filter.code, pattern => pattern instanceof RegExp ? code.search(pattern) !== -1 : code.includes(pattern))
+}
+
+function matchesPattern (filter: unknown, matches: (pattern: string | RegExp) => boolean): boolean {
+  if (!filter) { return true }
+  const { include, exclude } = typeof filter === 'object' && !Array.isArray(filter) && !(filter instanceof RegExp)
+    ? filter as { include?: unknown, exclude?: unknown }
+    : { include: filter, exclude: undefined }
+  const some = (patterns: unknown) => ([patterns].flat() as Array<string | RegExp>).some(matches)
+  return !(exclude && some(exclude)) && (!include || some(include))
+}
+
+export function getHookSource (hook: TransformHook): string {
   if (typeof hook === 'function') { return String(hook) }
-  const id = hook.filter && !Array.isArray(hook.filter) ? hook.filter.id : undefined
+  if (Array.isArray(hook.filter)) {
+    return [hook.handler, JSON.stringify(hook.filter, (_key, value) => value instanceof RegExp ? value.source : value)].join('\n')
+  }
+  const id = hook.filter?.id
   const patterns = id && typeof id === 'object' && 'include' in id ? id.include : id
   return [hook.handler, patterns].flat().join('\n')
 }

@@ -78,6 +78,13 @@ function setup ({ plugins = [], runner, isEnabled = true, isInstalled = true }: 
     loader,
     isEnabled: () => Promise.resolve(isEnabled),
     resolveURL: (_environment, path) => path.endsWith('/nuxt/error.mjs') ? 'file:///error.mjs?nuxt-runtime=nuxt' : path.endsWith('/nuxt/renderer.mjs') ? false : undefined,
+    transform: async (environment, code, id) => {
+      for (const { transform } of environment.plugins) {
+        const result = await (transform as unknown as (this: unknown, code: string, id: string) => unknown).call({}, code, id) as string | { code: string } | undefined
+        code = (typeof result === 'object' ? result.code : result) ?? code
+      }
+      return code
+    },
     refresh: () => Promise.resolve(),
     watch: () => {},
   }
