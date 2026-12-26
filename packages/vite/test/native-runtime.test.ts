@@ -188,6 +188,22 @@ describe('native loader', () => {
     `)).toBe('route')
   })
 
+  it('evaluates modules loaded with Vite in the order they are imported', async () => {
+    const files = { 'runtime/entry.mjs': 'import "#build/setup"\nimport plugins from "#build/plugins"\nexport const read = () => plugins' }
+    expect(await run('order', files, { '#build/setup': { ...live(), names: [], request: 'setup' }, '#build/plugins': live() }, `
+      let isSetUp = false
+      loader.install(manifest)
+      loader.setLoader('a', async (id) => {
+        if (id !== 'setup') { return { default: isSetUp } }
+        await new Promise(resolve => setTimeout(resolve, 20))
+        isSetUp = true
+        return {}
+      })
+      await loader.loadApp('a')
+      result = (await load('entry.mjs')).read()
+    `)).toBe(true)
+  })
+
   it('waits for a module that is only imported dynamically', async () => {
     const files = { 'runtime/entry.mjs': 'export const read = () => import("#app-manifest").then(module => module.id)' }
     expect(await run('lazy', files, { '#app-manifest': { ...live('id'), isLazy: true } }, `

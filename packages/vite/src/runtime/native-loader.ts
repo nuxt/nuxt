@@ -92,10 +92,11 @@ export async function loadApp (id: string): Promise<void> {
     // evaluating a module can import runtime files with further bindings
     const next = [...runtime.bindings].filter(([id]) => !bound.has(id) && (modules[id] as NativeModule).code === undefined)
     if (!next.length) { return }
-    await Promise.all(next.map(async ([id, set]) => {
+    // a module can depend on the side effects of those imported before it
+    for (const [id, set] of next) {
       bound.add(id)
       set(await runtime.load!((modules[id] as NativeModule).request))
-    }))
+    }
   }
 }
 
