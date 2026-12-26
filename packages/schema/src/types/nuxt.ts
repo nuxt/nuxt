@@ -81,6 +81,8 @@ export interface NuxtTemplate<Options = TemplateDefaultOptions> {
    * @internal
    */
   _path?: string
+  /** The module being installed when the template was registered. @internal */
+  _module?: string
 }
 
 export interface NuxtServerTemplate {

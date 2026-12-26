@@ -20,7 +20,7 @@ import { isWithinDir } from './internal/paths.ts'
 import { APP_ONLY_COMPILER_OPTIONS, mergeTsConfig } from './internal/tsconfig.ts'
 import { resolveDeclarationPathSync } from './types.ts'
 import { getDirectory, resolveModuleEntryPath } from './module/install.ts'
-import { runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
+import { getInstallingModule, runWithNuxtContext, tryUseNuxt, useNuxt } from './context.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
 import { resolveAlias, resolveNuxtModule } from './resolve.ts'
 import { getLayerDirectories } from './layers.ts'
@@ -33,6 +33,10 @@ export function addTemplate<T> (_template: NuxtTemplate<T> | string): ResolvedNu
   const nuxt = useNuxt()
 
   const template = normalizeTemplate(_template)
+  const sourceModule = getInstallingModule(nuxt)
+  if (sourceModule) {
+    Object.assign(template, { _module: sourceModule })
+  }
 
   // Remove any existing template with the same destination path
   filterInPlace(nuxt.options.build.templates, p => (p.dst || normalizeTemplate(p).dst) !== template.dst)

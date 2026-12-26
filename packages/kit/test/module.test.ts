@@ -9,7 +9,7 @@ import { findWorkspaceDir } from 'pkg-types'
 import { read as readRc, write as writeRc } from 'rc9'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
-import { defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
+import { addTemplate, defineNuxtModule, getNuxtModuleVersion, hasNuxtModule, hasNuxtModuleCompatibility, installModule, loadNuxt, loadNuxtModuleInstance, tryUseNuxt } from '../src/index.ts'
 import { createTempDir, fakePackage, writeFiles } from './utils.ts'
 
 // inside the workspace, so that `loadNuxt` can resolve `nuxt`
@@ -297,11 +297,12 @@ describe('module dependencies', { concurrent: false }, () => {
   }
 
   it('should install modules that are not marked as optional', async () => {
-    await load([defineNuxtModule({
+    const nuxt = await load([defineNuxtModule({
       meta: { name: 'foo' },
       moduleDependencies: { 'some-module': {}, 'non-existent-module': { optional: true } },
     })])
     expect(globalThis.someModuleLoaded).toBe(1)
+    expect(nuxt.options._installedModules.find(m => m.entryPath === 'some-module')?.installedBy).toBe('foo')
   })
 
   it('should resolve moduleDependencies provided as async functions', async () => {
@@ -411,7 +412,7 @@ describe('module dependencies', { concurrent: false }, () => {
 
   it('should apply moduleDependencies config when installModule is called explicitly', async () => {
     const setupOrder: string[] = []
-    await load([
+    const nuxt = await load([
       defineNuxtModule({
         meta: { name: 'module-a' },
         moduleDependencies: {
@@ -429,11 +430,14 @@ describe('module dependencies', { concurrent: false }, () => {
           setupOrder.push('module-b')
           // eslint-disable-next-line @typescript-eslint/no-deprecated
           await installModule('some-module', { value: 'from module-b', inlineValue: 'from module-b inline' }, nuxt)
+          addTemplate({ filename: 'from-module-b.mjs', getContents: () => '' })
         },
       }),
     ], { someModule: { value: 'from user', moduleOverride: 'from user', userDefault: 'from user' } })
 
     expect(setupOrder).toEqual(['module-a', 'module-b'])
+    expect(nuxt.options._installedModules.find(m => m.entryPath === 'some-module')?.installedBy).toBe('module-b')
+    expect(nuxt.options.build.templates.find(t => t.filename === 'from-module-b.mjs')?._module).toBe('module-b')
     expect(globalThis.someModuleLoaded).toBe(1)
     expect(globalThis.someModuleOptions).toMatchObject({
       // `installModule` always overrides values, and extra values are passed alone

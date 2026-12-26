@@ -12,7 +12,7 @@ import { directoryToURL } from '../internal/esm.ts'
 import { interopDefault } from '../internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../internal/node-module.ts'
 import { isWithinDir } from '../internal/paths.ts'
-import { runWithNuxtContext, useNuxt } from '../context.ts'
+import { getInstallingModule, moduleContext, runWithNuxtContext, useNuxt } from '../context.ts'
 import { logger } from '../logger.ts'
 import { resolveAlias } from '../resolve.ts'
 import { getLayerDirectories } from '../layers.ts'
@@ -84,18 +84,19 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
     })),
   )
   let error: Error | undefined
-  const dependencyMap = new Map<ModuleToInstall, string>()
+  const dependencyMap = new Map<ModuleToInstall, { name: string, label: string }>()
   const dependencyPaths = new Map<ModuleToInstall, string>()
   for (const [key, options] of modulesToInstall) {
     const loadPromise = moduleLoadCache.get(key) || loadNuxtModuleInstance(dependencyPaths.get(key) || key, nuxt)
     const res = await loadPromise.catch((err) => {
       if (dependencyMap.has(key) && typeof key === 'string') {
-        (err as Error).cause = `Could not resolve \`${key}\` (specified as a dependency of ${dependencyMap.get(key)!}).`
+        (err as Error).cause = `Could not resolve \`${key}\` (specified as a dependency of ${dependencyMap.get(key)!.label}).`
       }
       throw err
     })
 
     const dependencyMeta = await res.nuxtModule.getModuleDependencies?.(nuxt) || {}
+    const meta = await res.nuxtModule.getMeta?.()
     for (const [name, value] of Object.entries(dependencyMeta)) {
       if (!value.overrides && !value.defaults && !value.version && value.optional) {
         continue
@@ -148,7 +149,10 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
           continue
         }
         modulesToInstall.set(resolvedModule.module, resolvedModule.options)
-        dependencyMap.set(resolvedModule.module, moduleToAttribute)
+        dependencyMap.set(resolvedModule.module, {
+          name: getModuleName(res.nuxtModule, meta?.name ? meta : res.buildTimeModuleMeta, typeof key === 'string' ? key : undefined, nuxt.options.rootDir),
+          label: moduleToAttribute,
+        })
         const path = resolvedModule.resolvedPath || resolvedModule.module
         if (typeof path === 'string') {
           resolvedModulePaths.add(path)
@@ -159,7 +163,7 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
 
     resolvedModules.push({
       moduleToInstall: key,
-      meta: await res.nuxtModule.getMeta?.(),
+      meta,
       nuxtModule: res.nuxtModule,
       buildTimeModuleMeta: res.buildTimeModuleMeta,
       resolvedModulePath: res.resolvedModulePath,
@@ -189,6 +193,7 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
     const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
     await callModule(nuxt, nuxtModule, inlineOptions, {
       meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
+      installedBy: dependencyMap.get(moduleToInstall)?.name,
       nameOrPath: path,
       modulePath: resolvedModulePath || path,
       localLayerModuleDirs,
@@ -241,6 +246,7 @@ async function installModuleInContext (moduleToInstall: string | NuxtModule, { n
   const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
   await callModule(nuxt, nuxtModule, mergedOptions, {
     meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
+    installedBy: getInstallingModule(nuxt),
     nameOrPath: path,
     modulePath: resolvedModulePath || path,
     localLayerModuleDirs,
@@ -543,12 +549,18 @@ async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, 
 
 interface CallModuleOptions {
   meta: ModuleMeta
+  installedBy?: string
   modulePath?: string
   nameOrPath?: string
   localLayerModuleDirs: string[]
 }
 
-async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown> = {}, options: CallModuleOptions) {
+function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown> = {}, options: CallModuleOptions) {
+  const name = getModuleName(nuxtModule, options.meta, options.nameOrPath, nuxt.options.rootDir)
+  return moduleContext.callAsync({ nuxt, name }, () => callModuleInContext(nuxt, nuxtModule, moduleOptions, options, name))
+}
+
+async function callModuleInContext (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, false>, moduleOptions: Record<string, unknown>, options: CallModuleOptions, name: string) {
   const modulePath = options.modulePath
   const nameOrPath = options.nameOrPath
   const localLayerModuleDirs = options.localLayerModuleDirs
@@ -558,7 +570,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
     : nuxtModule(moduleOptions, nuxt)
 
   const moduleInfo = {
-    name: getModuleName(nuxtModule, options.meta, nameOrPath, nuxt.options.rootDir),
+    name,
     meta: options.meta,
     path: modulePath,
   }
@@ -571,7 +583,8 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   }
 
   // fired within `callModule` so modules installed as dependencies or via `installModule` are covered too
-  await nuxt.callHook('module:before', moduleInfo)
+  // Global listeners run outside the module's setup context.
+  await moduleContext.callAsync(null, () => nuxt.callHook('module:before', moduleInfo))
 
   const start = performance.now()
   let lifecycleDuration = 0
@@ -644,6 +657,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   const installedModule: NuxtOptions['_installedModules'][number] = {
     meta: options.meta,
     module: nuxtModule,
+    ...options.installedBy && { installedBy: options.installedBy },
     timings: options.meta.disabled ? undefined : timings,
     entryPath,
   }
@@ -653,5 +667,5 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   ;(installedModule as { resolvedPath?: string }).resolvedPath = modulePath
   nuxt.options._installedModules.push(installedModule)
 
-  await nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings })
+  await moduleContext.callAsync(null, () => nuxt.callHook('module:done', { ...moduleInfo, entryPath, timings }))
 }
