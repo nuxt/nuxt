@@ -184,7 +184,7 @@ class NativeRuntime {
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
-  #restart: () => Promise<void>
+  #restart: () => void
   #nuxtDir: string
   directories: string[]
   #serverDirectories: string[]
@@ -206,7 +206,8 @@ class NativeRuntime {
   constructor (nuxt: Nuxt, environment: DevEnvironment) {
     this.#environment = environment
     this.#fetchModule = environment.fetchModule.bind(environment)
-    this.#restart = async () => { await nuxt.callHook('restart') }
+    // the app may still be generating, which a restart waits for
+    this.#restart = () => { void nuxt.callHook('restart') }
     this.#nuxtDir = dirname(nuxt.options.appDir)
     this.#serverDirectories = SERVER_DIRS.map(dir => resolve(this.#nuxtDir, dir))
     const featureDirectories = readdirSync(this.#nuxtDir).map(name => join(this.#nuxtDir, name, 'runtime')).filter(directory => existsSync(directory))
@@ -357,7 +358,7 @@ class NativeRuntime {
     this.#exclude()
     if (this.#excluded.size !== excluded) {
       // a file that Node has loaded cannot be loaded with Vite in the same server
-      await this.#restart()
+      this.#restart()
       return
     }
 
@@ -382,7 +383,7 @@ class NativeRuntime {
     for (const id of [...affected]) { add(id) }
     if (Object.keys(changed).length) {
       if (this.hasFailed) {
-        await this.#restart()
+        this.#restart()
         return
       }
       this.#environment.hot.send({ type: 'custom', event: UPDATE_EVENT, data: changed })
