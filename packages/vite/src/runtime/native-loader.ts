@@ -228,7 +228,8 @@ const loadSource: LoadHookSync = (url, context, nextLoad) => {
     const file = url.replace(QUERY_RE, '')
     const path = fileURLToPath(file)
     const code = manifest.sources[file] ?? (path.endsWith('.ts') ? stripTypeScriptTypes(readFileSync(path, 'utf8')) : readFileSync(path, 'utf8'))
-    source = genConstants(code, manifest) + code
+    // stack traces and debuggers use this in place of the URL, which has a query
+    source = `${genConstants(code, manifest)}${code}\n//# sourceURL=${file}`
   }
   return { format: 'module', source, shortCircuit: true }
 }

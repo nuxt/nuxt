@@ -14,14 +14,20 @@ describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: b
 ])('loading runtime files with Node on %s', async (_, nuxtConfig, { isNative, isNitro }) => {
   await setupFixture('native-dev-runtime', runs, { nuxtConfig })
 
-  it(`${isNative ? 'evaluates' : 'does not evaluate'} the files of Nuxt outside of Vite`, async () => {
-    expect(await $fetch<string>('/')).toContain(`native: ${isNative}`)
+  const isTransformed = async (path: string) => {
+    const files = JSON.parse(await $fetch<string>('/__transformed', { responseType: 'text' })) as string[]
+    return files.some(file => file.includes(path))
+  }
+
+  it(`${isNative ? 'does not transform' : 'transforms'} the files of Nuxt`, async () => {
+    expect(await $fetch<string>('/')).toContain('native-dev-runtime')
+    expect(await isTransformed('/app/app.vue')).toBe(true)
+    expect(await isTransformed('/nuxt/src/app/nuxt.ts')).toBe(!isNative)
   })
 
   it.runIf(isNitro)(`${isNative ? 'only transforms' : 'transforms'} the files of Nitro${isNative ? ' that can reach a server route' : ''}`, async () => {
     expect(await $fetch<string>('/api/hello')).toBe('hello')
-    const files = JSON.parse(await $fetch<string>('/__transformed', { responseType: 'text' })) as string[]
-    expect(files).toContainEqual(expect.stringContaining('/nitro/dist/runtime/internal/app.mjs'))
-    expect(files.some(file => file.includes('/nitro/dist/runtime/internal/static.mjs'))).toBe(!isNative)
+    expect(await isTransformed('/nitro/dist/runtime/internal/app.mjs')).toBe(true)
+    expect(await isTransformed('/nitro/dist/runtime/internal/static.mjs')).toBe(!isNative)
   })
 })

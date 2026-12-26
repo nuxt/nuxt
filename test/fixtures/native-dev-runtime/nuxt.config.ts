@@ -9,7 +9,8 @@ export default withMatrix({
       name: 'transformed-files',
       configureServer (server) {
         server.middlewares.use('/__transformed', (_req, res) => {
-          const modules = [...server.environments.nitro?.moduleGraph.idToModuleMap.values() ?? []]
+          const { ssr, nitro } = server.environments
+          const modules = [ssr, nitro].flatMap(environment => [...environment?.moduleGraph.idToModuleMap.values() ?? []])
           res.end(JSON.stringify(modules.filter(module => module.transformResult).map(module => module.id)))
         })
       },

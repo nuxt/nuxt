@@ -220,6 +220,15 @@ describe('native loader', () => {
     `)).toEqual(['The server restarted before it was ready.', 'The server restarted before it was ready.', 'installed', 'installed'])
   })
 
+  it('uses the path of a runtime file in stack traces', async () => {
+    const files = { 'runtime/entry.mjs': `export const flag = ${META}.dev\nexport const { stack } = new Error('trace')` }
+    const stack = await run('stack', files, {}, `
+      loader.install(manifest)
+      result = (await load('entry.mjs')).stack
+    `)
+    expect(stack).toContain(`${pathToFileURL(join(root, 'stack/runtime/entry.mjs')).href}:2:`)
+  })
+
   it('evaluates runtime files once for each dev server', async () => {
     const files = { 'runtime/entry.mjs': 'export const state = {}\nexport const version = __VERSION__' }
     expect(await run('isolation', files, {}, `
