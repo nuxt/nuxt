@@ -1,6 +1,7 @@
 ---
 title: "useError"
-description: useError composable returns the global Nuxt error that is being handled.
+description: Returns the global Nuxt error that is being handled.
+minimalVersion: "3.0"
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -10,36 +11,41 @@ links:
 
 ## Usage
 
-The `useError` composable returns the global Nuxt error that is being handled and is available on both client and server. It provides a reactive, SSR-friendly error state across your app.
+`useError` returns the global Nuxt error that is being handled. You can call it on the client and on the server. It keeps a reactive, SSR-friendly error state across your app.
 
 ```ts
 const error = useError()
 ```
 
-You can use this composable in your components, pages, or plugins to access or react to the current Nuxt error.
+Call `useError` in components, pages, plugins, and route middleware to access or react to the current Nuxt error.
 
 ## Type
 
-```ts
+```ts [Signature]
 interface NuxtError<DataT = unknown> {
   status: number
-  statusText?: string
+  statusText: string | undefined
   message: string
-  data?: DataT
-  cause?: unknown
+  data: DataT | undefined
+  cause: unknown
   fatal: boolean
+  headers: Headers | undefined
+  body: Record<string, unknown> | undefined
+  unhandled: boolean | undefined
 }
 
 export const useError: () => Ref<NuxtError | undefined>
 ```
 
+On the SSR error page, the payload stores a plain object that includes `url` with the request URL. The `NuxtError` interface above does not declare `url`.
+
 ## Parameters
 
-This composable does not take any parameters.
+`useError` takes no parameters.
 
 ## Return Values
 
-Returns a `Ref` containing the current Nuxt error (or `undefined` if there is no error). The error object is reactive and will update automatically when the error state changes.
+Returns a `Ref` containing the current Nuxt error, or `undefined` if there is no error. The ref updates when the error state changes.
 
 ## Example
 
@@ -54,3 +60,9 @@ if (error.value) {
 ```
 
 :read-more{to="/docs/getting-started/error-handling"}
+
+:read-more{to="/docs/api/utils/show-error"}
+
+:read-more{to="/docs/api/utils/clear-error"}
+
+:read-more{to="/docs/api/utils/create-error"}

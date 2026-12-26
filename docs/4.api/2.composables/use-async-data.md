@@ -1,6 +1,7 @@
 ---
 title: 'useAsyncData'
 description: useAsyncData provides access to data that resolves asynchronously in an SSR-friendly composable.
+minimalVersion: "3.0"
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -8,10 +9,10 @@ links:
     size: xs
 ---
 
-Within your pages, components, and plugins you can use useAsyncData to get access to data that resolves asynchronously.
+Use `useAsyncData` in pages, components, plugins, and route middleware to access data that resolves asynchronously.
 
 ::note
-[`useAsyncData`](/docs/api/composables/use-async-data) is a composable meant to be called directly in the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context). It returns reactive composables and handles adding responses to the Nuxt payload so they can be passed from server to client **without re-fetching the data on client side** when the page hydrates.
+Call `useAsyncData` directly in the [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context). It returns reactive refs and stores responses in the Nuxt payload. The client can reuse those responses without re-fetching the data when the page hydrates.
 ::
 
 ## Usage
@@ -30,112 +31,19 @@ Need a custom `useAsyncData` with pre-defined defaults? Use `createUseAsyncData`
 ::
 
 ::note
-You do not need to `await` `useAsyncData`. On the server, Nuxt waits for the promise to resolve before rendering in either case, so the returned HTML always contains the data. The `await` affects what happens after the call: with it, execution pauses until `data` is populated, and client-side navigation is blocked until the data is ready; without it, execution continues immediately, `data` starts as its default value until the request resolves, and on client-side navigation you handle the loading and error states yourself using the returned `status` and `error` refs. This has a similar effect to the [`lazy`](#parameters) option, though `lazy` is the explicit way to opt into non-blocking navigation.
+You do not need to `await` `useAsyncData`. On the server, Nuxt waits for the promise to resolve before rendering in either case, so the returned HTML always contains the data. With `await`, execution pauses until `data` is populated, and client-side navigation is blocked until the data is ready. Without `await`, execution continues immediately, and `data` starts as its default value until the request resolves. On client-side navigation you then handle the loading and error states yourself using the returned `status` and `error` refs. This has a similar effect to the [`lazy`](#parameters) option. `lazy` is the explicit way to opt into non-blocking navigation.
+::
+
+::note
+On client-side navigation, `await` with `lazy: true` does not wait for the handler.
 ::
 
 ::note
 `data`, `status`, `pending`, and `error` are Vue refs. Access their values with `.value` in `<script setup>`. `refresh`/`execute` and `clear` are plain functions.
 ::
 
-### Watch Parameters
-
-The built-in `watch` option allows automatically rerunning the fetcher function when any changes are detected.
-
-```vue [app/pages/index.vue]
-<script setup lang="ts">
-const page = ref(1)
-const { data: posts } = await useAsyncData(
-  'posts',
-  (_nuxtApp, { signal }) => $fetch('https://fakeApi.com/posts', {
-    params: {
-      page: page.value,
-    },
-    signal,
-  }), {
-    watch: [page],
-  },
-)
-</script>
-```
-
-### Reactive Keys
-
-You can use a computed ref, plain ref or a getter function as the key, allowing for dynamic data fetching that automatically updates when the key changes:
-
-```vue [app/pages/[id\\].vue]
-<script setup lang="ts">
-const route = useRoute()
-const userId = computed(() => `user-${route.params.id}`)
-
-// When the route changes and userId updates, the data will be automatically refetched
-const { data: user } = useAsyncData(
-  userId,
-  () => fetchUserById(route.params.id),
-)
-</script>
-```
-
-### Make Your `handler` Abortable
-
-You can make your `handler` function abortable by using the `signal` provided in the second argument. This is useful for cancelling requests when they are no longer needed, such as when a user navigates away from a page. `$fetch` natively supports abort signals.
-
-```ts [app/pages/index.vue]
-const { data, error } = await useAsyncData(
-  'users',
-  (_nuxtApp, { signal }) => $fetch('/api/users', { signal }),
-)
-
-refresh() // will actually cancel the $fetch request (if dedupe: cancel)
-refresh() // will actually cancel the $fetch request (if dedupe: cancel)
-refresh()
-
-clear() // will cancel the latest pending handler
-```
-
-You can also pass an `AbortSignal` to the `refresh`/`execute` function to cancel individual requests manually.
-
-```ts [app/pages/index.vue]
-const { refresh } = await useAsyncData(
-  'users',
-  (_nuxtApp, { signal }) => $fetch('/api/users', { signal }),
-)
-let abortController: AbortController | undefined
-
-function handleUserAction () {
-  abortController = new AbortController()
-  refresh({ signal: abortController.signal })
-}
-
-function handleCancel () {
-  abortController?.abort() // aborts the ongoing refresh request
-}
-```
-
-If your `handler` function does not support abort signals, you can implement your own abort logic using the `signal` provided.
-
-```ts [app/pages/index.vue]
-const { data, error } = await useAsyncData(
-  'users',
-  (_nuxtApp, { signal }) => {
-    return new Promise((resolve, reject) => {
-      signal?.addEventListener('abort', () => {
-        reject(new Error('Request aborted'))
-      })
-      return Promise.resolve(callback.call(this, yourHandler)).then(resolve, reject)
-    })
-  },
-)
-```
-
-The handler signal will be aborted when:
-
-- A new request is made with `dedupe: 'cancel'`
-- A new execution with `dedupe: 'cancel'` is served from `getCachedData`
-- The `clear` function is called
-- The `options.timeout` duration is exceeded
-
 ::warning
-[`useAsyncData`](/docs/api/composables/use-async-data) is a reserved function name transformed by the compiler, so you should not name your own function [`useAsyncData`](/docs/api/composables/use-async-data).
+`useAsyncData` is a reserved function name transformed by the compiler, so you should not name your own function `useAsyncData`.
 ::
 
 :read-more{to="/docs/getting-started/data-fetching#useasyncdata"}
@@ -143,17 +51,17 @@ The handler signal will be aborted when:
 ## Type
 
 ```ts [Signature]
-export type AsyncDataHandler<ResT> = (nuxtApp: NuxtApp, options: { signal: AbortSignal }) => Promise<ResT>
+export type AsyncDataHandler<ResT> = (nuxtApp: NuxtApp, ctx: AsyncDataHandlerContext) => Promise<ResT>
 
-export function useAsyncData<ResT, DataE = unknown, DataT = ResT> (
+export function useAsyncData<ResT, DataT = ResT> (
   handler: AsyncDataHandler<ResT>,
   options?: AsyncDataOptions<ResT, DataT>,
-): AsyncData<DataT, DataE> & Promise<AsyncData<DataT, DataE>>
-export function useAsyncData<ResT, DataE = unknown, DataT = ResT> (
+): AsyncData<DataT, NuxtError> & Promise<AsyncData<DataT, NuxtError>>
+export function useAsyncData<ResT, DataT = ResT> (
   key: MaybeRefOrGetter<string>,
   handler: AsyncDataHandler<ResT>,
   options?: AsyncDataOptions<ResT, DataT>,
-): AsyncData<DataT, DataE> & Promise<AsyncData<DataT, DataE>>
+): AsyncData<DataT, NuxtError> & Promise<AsyncData<DataT, NuxtError>>
 
 type AsyncDataOptions<ResT, DataT = ResT> = {
   server?: boolean
@@ -165,19 +73,14 @@ type AsyncDataOptions<ResT, DataT = ResT> = {
   transform?: (input: ResT) => DataT | Promise<DataT>
   pick?: string[]
   watch?: MultiWatchSources
-  getCachedData?: (key: string, nuxtApp: NuxtApp, ctx: AsyncDataRequestContext) => DataT | undefined
+  getCachedData?: (key: string, nuxtApp: NuxtApp, ctx: { cause: 'initial' | 'refresh:manual' | 'refresh:hook' | 'watch' }) => DataT | undefined
   timeout?: number
   enabled?: MaybeRefOrGetter<boolean>
   serialize?: boolean
   middleware?: AsyncDataMiddleware<ResT>[]
 }
 
-type AsyncDataMiddleware<ResT> = (next: () => Promise<ResT>, ctx: { signal: AbortSignal }) => Promise<ResT>
-
-type AsyncDataRequestContext = {
-  /** The reason for this data request */
-  cause: 'initial' | 'refresh:manual' | 'refresh:hook' | 'watch'
-}
+type AsyncDataMiddleware<ResT> = (next: () => Promise<ResT>, ctx: AsyncDataHandlerContext) => Promise<ResT>
 
 type AsyncData<DataT, ErrorT> = {
   data: Ref<DataT | undefined>
@@ -196,39 +99,41 @@ interface AsyncDataExecuteOptions {
 }
 
 type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
+
+interface AsyncDataHandlerContext {
+  signal: AbortSignal
+}
 ```
+
+To create a custom composable, see [`createUseAsyncData`](/docs/api/composables/create-use-async-data). To read cached data by key, see [`useNuxtData`](/docs/api/composables/use-nuxt-data).
 
 :read-more{to="/docs/getting-started/data-fetching"}
 
 ## Parameters
 
-- `key`: a unique key to ensure that data fetching can be properly de-duplicated across requests. If you do not provide a key, then a key that is unique to the file name and line number of the instance of `useAsyncData` will be generated for you.
-- `handler`: an asynchronous function that must return a truthy value (for example, it should not be `undefined` or `null`) or the request may be duplicated on the client side.
+- `key`: a unique key so Nuxt can deduplicate data fetching across requests. Without a key, Nuxt generates one from a hash of the file path and the call order in that file.
+- `handler`: an asynchronous function that must not return `undefined`. If it returns `undefined` on the server, the client may fetch again during hydration. `null`, `0`, `false`, and `''` are valid results.
 ::warning
 The `handler` function should be **side-effect free** to ensure predictable behavior during SSR and CSR hydration. If you need to trigger side effects, use the [`callOnce`](/docs/api/utils/call-once) utility to do so.
 ::
-- `options` (object): Configuration for the asynchronous function call. All options can be a static value, a `ref`, or a computed value.
+- `options` (object): Configuration for the asynchronous function call. The `key`, `watch` sources, and `enabled` can be reactive. Other options are read as plain values when `useAsyncData` is called.
 
 | Option                                                                    | Type                                        | Default    | Description                                                                                                                                                                                                                                                                          |
 |---------------------------------------------------------------------------|---------------------------------------------|------------|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `server`                                                                  | `boolean`                                   | `true`     | Whether to call the function on the server.                                                                                                                                                                                                                                          |
-| `lazy`                                                                    | `boolean`                                   | `false`    | If true, resolves after route loads (does not block navigation).                                                                                                                                                                                                                     |
-| `immediate`                                                               | `boolean`                                   | `true`     | If false, prevents function from being called immediately.                                                                                                                                                                                                                           |
-| `default`                                                                 | `() => DataT`                               | -          | Factory for default value of `data` before async resolves.                                                                                                                                                                                                                           |
-| `timeout` :badge[v4.2]{color="info" size="xs" class="align-middle"}       | `number`                                    | -          | A number in milliseconds to wait before timing out the call (defaults to `undefined`, which means no timeout)                                                                                                                                                                        |
-| `transform`                                                               | `(input: DataT) => DataT \| Promise<DataT>` | -          | Function to transform the result after resolving.                                                                                                                                                                                                                                    |
-| `getCachedData` :badge[v3.8]{color="info" size="xs" class="align-middle"} | `(key, nuxtApp, ctx) => DataT \| undefined` | -          | Function to return cached data. See below for default.                                                                                                                                                                                                                               |
-| `pick`                                                                    | `string[]`                                  | -          | Only pick specified keys from the result.                                                                                                                                                                                                                                            |
-| `watch`                                                                   | `MultiWatchSources`                         | -          | Array of reactive sources to watch and auto-refresh.                                                                                                                                                                                                                                 |
-| `deep` :badge[v3.8]{color="info" size="xs" class="align-middle"}          | `boolean`                                   | `false`    | Return data in a deep ref object. Defaults to `false` for improved performance (shallow ref object).                                                                                                                                                                                 |
-| `dedupe` :badge[v3.9]{color="info" size="xs" class="align-middle"}        | `'cancel' \| 'defer'`                       | `'cancel'` | Policy when triggering an execution more than once at a time.                                                                                                                                                                                                                        |
-| `enabled` :badge[v4.5]{color="info" size="xs" class="align-middle"}       | `boolean`                                   | `true`     | Barrier that gates whether the `handler` may run. While `false`, every execution is blocked (initial fetch, `execute`/`refresh`, and watch triggers), and switching `true` → `false` cancels any in-flight request without clearing `data`. Re-enabling does not refetch on its own. |
-| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                   | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data is kept out of the payload and the client will refetch after hydration if a component renders it. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
-| `middleware` :badge[v4.6]{color="info" size="xs" class="align-middle"}    | `AsyncDataMiddleware[]`                     | -          | Functions wrapping the execution of the `handler`. Each receives `next`, which runs the rest of the chain and resolves to the data, and the handler context (`{ signal }`). The first entry is the outermost wrapper. Call `next()` to continue or throw to abort. |
-
-::note
-All options can be given a `computed` or `ref` value. These will be watched and new requests made automatically with any new values if they are updated.
-::
+| `server`                                                                  | `boolean`                                   | `true`     | Whether Nuxt calls the function on the server.                                                                                                                                                                                                                                       |
+| `lazy`                                                                    | `boolean`                                   | `false`    | If `true`, resolves after the route loads and does not block navigation.                                                                                                                                                                                                             |
+| `immediate`                                                               | `boolean`                                   | `true`     | If `false`, Nuxt does not call the function immediately.                                                                                                                                                                                                                              |
+| `default`                                                                 | `() => DataT \| Ref<DataT>`                 | -          | Factory for the default value of `data` before the async call resolves.                                                                                                                                                                                                              |
+| `timeout` :badge[v4.2]{color="info" size="xs" class="align-middle"}       | `number`                                    | `undefined` | Milliseconds to wait before timing out the call. `undefined` means no timeout.                                                                                                                                                                                    |
+| `transform`                                                               | `(input: ResT) => DataT \| Promise<DataT>`  | -          | Transforms the result after it resolves. If you also set `pick`, Nuxt runs `transform` first, then `pick`.                                                                                                                                                                           |
+| `getCachedData` :badge[v3.8]{color="info" size="xs" class="align-middle"} | `(key, nuxtApp, ctx) => DataT \| undefined` | -          | Returns cached data. See below for the default. With the default `experimental.granularCachedData: true`, Nuxt also calls this function on `refresh` and `watch`. A custom `getCachedData` turns off automatic cleanup of the cache entry (`experimental.purgeCachedData`). |
+| `pick`                                                                    | `string[]`                                  | -          | Picks only the specified keys from the result.                                                                                                                                                                                                                                       |
+| `watch`                                                                   | `MultiWatchSources`                         | -          | Reactive sources to watch and refresh automatically.                                                                                                                                                                                                                                 |
+| `deep` :badge[v3.8]{color="info" size="xs" class="align-middle"}          | `boolean`                                   | `false`    | Returns data in a deep ref object. Defaults to `false` unless you set `experimental.defaults.useAsyncData.deep`.                                                                                                                                                                     |
+| `dedupe` :badge[v3.9]{color="info" size="xs" class="align-middle"}        | `'cancel' \| 'defer'`                       | `'cancel'` | Policy when an execution is triggered more than once at a time.                                                                                                                                                                                                                      |
+| `enabled` :badge[v4.5]{color="info" size="xs" class="align-middle"}       | `MaybeRefOrGetter<boolean>`                 | `true`     | Gates whether the `handler` may run. While `false`, every execution is blocked: the initial fetch, `execute`/`refresh`, and watch triggers. Switching a reactive `enabled` from `true` to `false` cancels any in-flight request without clearing `data`. Re-enabling does not refetch on its own. |
+| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                   | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data stays out of the payload. The client then refetches after hydration if a component renders it. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
+| `middleware` :badge[v4.6]{color="info" size="xs" class="align-middle"}    | `AsyncDataMiddleware[]`                     | -          | Functions that wrap execution of the `handler`. Each receives `next`, which runs the rest of the chain and resolves to the data, and the handler context (`{ signal }`). The first entry is the outermost wrapper. Call `next()` to continue or throw to abort. |
 
 **getCachedData default:**
 
@@ -244,10 +149,10 @@ const getDefaultCachedData = (key, nuxtApp, ctx) => {
 }
 ```
 
-Nuxt only populates `nuxtApp.static.data` when `experimental.payloadExtraction` in `nuxt.config` is enabled.
+Nuxt fills `nuxtApp.static.data` when payload extraction runs. The default `experimental.payloadExtraction` is `'client'` with SSR. Extraction also needs a static build, prerendered routes, or cached routes. In a normal SSR render without those routes, `static.data` stays empty.
 
 ::note
-Under the hood, `lazy: false` uses `<Suspense>` to block the loading of the route before the data has been fetched. Consider using `lazy: true` and implementing a loading state instead for a snappier user experience.
+`lazy: false` uses `<Suspense>` to block the loading of the route before the data has been fetched. Consider using `lazy: true` and implementing a loading state instead for a snappier user experience.
 ::
 
 ::read-more{to="/docs/api/composables/use-lazy-async-data"}
@@ -258,71 +163,190 @@ You can use `useLazyAsyncData` to have the same behavior as `lazy: true` with `u
 
 ### Shared State and Option Consistency
 
-When multiple `useAsyncData` calls use the same key, they share the same `data`, `error`, `status`, and `pending` refs. Keep the options listed below consistent across these calls.
+Calls to `useAsyncData` with the same key share `data`, `error`, `status`, and `pending` refs.
 
-The following options **must be consistent** across all calls with the same key:
-- `handler` function
-- `deep` option
-- `transform` function
-- `pick` array
-- `getCachedData` function
-- `default` value
-- `middleware` array
+These options **must be consistent** across all calls with the same key:
 
-The following options **can differ** without triggering warnings:
-- `server`
-- `lazy`
-- `immediate`
-- `dedupe`
-- `watch`
-- `enabled`
-- `serialize`
+| Option | Kind |
+|--------|------|
+| `handler` | function |
+| `deep` | option |
+| `transform` | function |
+| `pick` | array |
+| `getCachedData` | function |
+| `default` | value |
+| `serialize` | option |
+| `middleware` | array |
+
+In development, Nuxt warns when a later call sets `deep: true` and the current data is still a shallow ref. Changing `deep` from `true` to `false` does not trigger that warning.
+
+These options **can differ** without triggering warnings:
+
+| Option |
+|--------|
+| `server` |
+| `lazy` |
+| `immediate` |
+| `dedupe` |
+| `watch` |
+| `enabled` |
 
 ```ts [app/pages/index.vue]
-// ❌ This will trigger a development warning
+// This will trigger a development warning
 const { data: users1 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { deep: false })
 const { data: users2 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { deep: true })
 
-// ✅ This is allowed
-const { data: users1 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { immediate: true })
-const { data: users2 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { immediate: false })
+// This is allowed
+const { data: usersA } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { immediate: true })
+const { data: usersB } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch('/api/users', { signal }), { immediate: false })
 ```
 
 ::tip
-Keyed state created using `useAsyncData` can be retrieved across your Nuxt application using [`useNuxtData`](/docs/api/composables/use-nuxt-data).
+Keyed state created using `useAsyncData` can be retrieved across your Nuxt application using [`useNuxtData`](/docs/api/composables/use-nuxt-data). To refresh or clear keys from outside the component, use [`refreshNuxtData`](/docs/api/utils/refresh-nuxt-data) and [`clearNuxtData`](/docs/api/utils/clear-nuxt-data).
 ::
 
 ## Return Values
 
-This composable returns a `Promise` that can be awaited, which makes it possible to use `data` directly within the `<script setup>` (i.e. a value will be present, instead of being undefined). You can also directly pull the values without awaiting the return value, in which case `data` can be undefined within `<script setup>` until the fetch completes.
-
-::tip
-Even if you do not await the return value, during SSR Nuxt will wait for the request to finish and send the resolved data to the client.
-::
-
-::note
-If you have not fetched data on the server (for example, with `server: false`), then the data _will not_ be fetched until hydration completes. This means even if you await [`useAsyncData`](/docs/api/composables/use-async-data) on the client side, `data` will remain `undefined` within `<script setup>`.
-::
+The call returns reactive refs and functions for the request.
 
 | Name      | Type                                                | Description                                                                                                                                                       |
 |-----------|-----------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `data`    | `Ref<DataT \| undefined>`                           | The result of the asynchronous function that is passed in.                                                                                                        |
-| `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Function to manually refresh the data. By default, Nuxt waits until a `refresh` is finished before it can be executed again.                                      |
+| `data`    | `Ref<DataT \| undefined>`                           | The result of the asynchronous function.                                                                                                                          |
+| `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Refreshes the data. By default (`dedupe: 'cancel'`), a new `refresh` aborts the request that is already running. With `dedupe: 'defer'`, Nuxt waits for the current request. |
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`.                                                                                                                                              |
-| `error`   | `Ref<ErrorT \| undefined>`                          | Error object if the asynchronous function threw an error.                                                                                                         |
-| `status`  | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>`  | Status of the asynchronous function call. Use it to distinguish `idle`, `pending`, `success`, and `error`.                                                        |
-| `pending` | `Ref<boolean>`                                      | `true` while a request is in flight. |
-| `clear`   | `() => void`                                        | Resets `data` to `undefined` (or the value of `options.default()` if provided), `error` to `undefined`, set `status` to `idle`, and cancels any pending calls.    |
+| `error`   | `Ref<NuxtError \| undefined>`                       | The error if the asynchronous function threw.                                                                                                                     |
+| `status`  | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>`  | Status of the asynchronous function call.                                                                                                                         |
+| `pending` | `Ref<boolean>`                                      | `true` while a request is in flight.                                                                                                                              |
+| `clear`   | `() => void`                                        | Resets `data` to `undefined` (or the value of `options.default()` if provided), `error` to `undefined`, sets `status` to `idle`, and cancels any pending calls.    |
 
-In production, an error thrown on the server that is neither an HTTP error (such as one created with [`createError`](/docs/api/utils/create-error)) nor a failed `$fetch` with a response status reaches `error` as a generic `500` error, so its message and data are not sent to the browser.
+Awaiting the returned `Promise` makes `data` available directly in `<script setup>`. Without awaiting, `data` starts as its default value until the fetch completes. That default is `undefined` unless you pass `default`.
 
 ::tip
-Functions from the `Promise` (`then`, `catch`, and `finally`) can safely be destructured, if you did not await the return value.
+Even if you do not await the return value, Nuxt still waits during SSR. It waits for the request to finish and sends the resolved data to the client.
+::
+
+::note
+If you have not fetched data on the server (for example, with `server: false`), a component setup call starts the request in `onBeforeMount`. After `await` in `<script setup>`, `data` is still the default value. In a plugin, the client request starts immediately.
+::
+
+In production, Nuxt writes a generic `500` error to `error` for a server throw of this kind. The throw is neither an HTTP error (such as one created with [`createError`](/docs/api/utils/create-error)) nor a failed `$fetch` with a response status. Nuxt does not send that error's message and data to the browser.
+
+If you abort a request with your own `AbortSignal`, Nuxt does not fill `error`. `status` becomes `idle`.
+
+::tip
+You can safely destructure `then`, `catch`, and `finally` from the `Promise` if you did not await the return value.
 ::
 
 ### Status Values
 
-- `idle`: Function has not been called yet (e.g. `{ immediate: false }` or `{ server: false }` on server render)
-- `pending`: Function has been called and the promise is pending
-- `success`: Function returned a value
-- `error`: Function threw an error
+| Status    | Meaning |
+|-----------|---------|
+| `idle`    | The function has not been called yet (for example `{ immediate: false }` or `{ server: false }` on server render). |
+| `pending` | The function has been called and the promise is pending. |
+| `success` | The function returned a value. |
+| `error`   | The function threw an error. |
+
+## Example
+
+### Watch Parameters
+
+The built-in `watch` option automatically reruns the handler when it detects a change.
+
+```vue [app/pages/index.vue]
+<script setup lang="ts">
+const page = ref(1)
+const { data: posts } = await useAsyncData(
+  'posts',
+  (_nuxtApp, { signal }) => $fetch('https://api.nuxtjs.dev/posts', {
+    query: {
+      page: page.value,
+    },
+    signal,
+  }), {
+    watch: [page],
+  },
+)
+</script>
+```
+
+### Reactive Keys
+
+Use a computed ref, plain ref, or getter function as the key. Data refetches automatically when the key changes.
+
+```vue [app/pages/[id\\].vue]
+<script setup lang="ts">
+const route = useRoute()
+const userId = computed(() => `user-${route.params.id}`)
+
+const { data: user } = useAsyncData(
+  userId,
+  () => $fetch(`/api/users/${route.params.id}`),
+)
+</script>
+```
+
+### Make Your `handler` Abortable
+
+Pass `signal` from the second `handler` argument to cancel requests you no longer need, such as when a user navigates away. `$fetch` natively supports abort signals.
+
+```ts [app/pages/index.vue]
+const { data, error, refresh } = await useAsyncData(
+  'users',
+  (_nuxtApp, { signal }) => $fetch('/api/users', { signal }),
+)
+
+refresh() // cancels the previous $fetch request when dedupe is 'cancel'
+```
+
+You can also pass an `AbortSignal` to `refresh`/`execute` to cancel individual requests manually.
+
+```ts [app/pages/index.vue]
+const { refresh } = await useAsyncData(
+  'users',
+  (_nuxtApp, { signal }) => $fetch('/api/users', { signal }),
+)
+let abortController: AbortController | undefined
+
+function handleUserAction () {
+  abortController = new AbortController()
+  refresh({ signal: abortController.signal })
+}
+
+function handleCancel () {
+  abortController?.abort() // aborts the ongoing refresh request
+}
+```
+
+If your `handler` function does not support abort signals, implement your own abort logic with the provided `signal`.
+
+```ts [app/pages/index.vue]
+const { data, error } = await useAsyncData(
+  'users',
+  (_nuxtApp, { signal }) => {
+    return new Promise((resolve, reject) => {
+      const request = startRequest()
+      signal.addEventListener('abort', () => {
+        request.abort()
+        reject(new Error('Request aborted'))
+      })
+      request.then(resolve, reject)
+    })
+  },
+)
+
+function startRequest () {
+  const controller = new AbortController()
+  return {
+    abort: () => controller.abort(),
+    then: (resolve: (value: unknown) => void, reject: (reason?: unknown) => void) =>
+      $fetch('/api/users', { signal: controller.signal }).then(resolve, reject),
+  }
+}
+```
+
+Nuxt aborts the handler signal when:
+
+- A new request is made with `dedupe: 'cancel'`
+- A new execution with `dedupe: 'cancel'` is served from `getCachedData`
+- The `clear` function is called
+- The `options.timeout` duration is exceeded

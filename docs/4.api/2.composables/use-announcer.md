@@ -1,7 +1,7 @@
 ---
 title: 'useAnnouncer'
 description: A composable for announcing messages to screen readers.
-minimalVersion: "4.4"
+minimalVersion: "4.4.2"
 links:
   - label: Source
     icon: i-simple-icons-github
@@ -13,66 +13,84 @@ links:
 This composable is available in Nuxt v4.4.2+.
 ::
 
-## Description
+## Usage
 
-A composable for announcing dynamic content changes to screen readers. Unlike [`useRouteAnnouncer`](/docs/api/composables/use-route-announcer) which automatically announces route changes, `useAnnouncer` gives you manual control over what and when to announce.
+`useAnnouncer` announces in-page updates to screen readers. You choose the message and when to send it.
 
-Use this for in-page updates like form validation, async operations, toast notifications, and live content changes.
+```ts
+const { polite, assertive } = useAnnouncer()
+```
+
+Repeated calls share one announcer instance. Announcements reach the DOM when a live region reads `message` and `politeness`. The usual way is to add [`<NuxtAnnouncer>`](/docs/api/components/nuxt-announcer) to your app. Nuxt registers the component with `mode: 'client'`.
+
+For automatic announcements of route changes, use [`useRouteAnnouncer`](/docs/api/composables/use-route-announcer) with [`<NuxtRouteAnnouncer>`](/docs/api/components/nuxt-route-announcer).
+
+## Type
+
+```ts [Signature]
+import type { Ref } from 'vue'
+
+export type AnnouncerPoliteness = 'assertive' | 'polite' | 'off'
+
+export type NuxtAnnouncerOpts = {
+  /** @default 'polite' */
+  politeness?: AnnouncerPoliteness
+}
+
+export type NuxtAnnouncer = {
+  message: Ref<string>
+  politeness: Ref<AnnouncerPoliteness>
+  set: (message?: string, politeness?: AnnouncerPoliteness) => void
+  polite: (message: string) => void
+  assertive: (message: string) => void
+}
+
+export function useAnnouncer (opts?: NuxtAnnouncerOpts): NuxtAnnouncer
+```
 
 ## Parameters
 
-- `politeness`: Sets the default urgency for screen reader announcements: `off` (disable the announcement), `polite` (waits for silence), or `assertive` (interrupts immediately). (default `polite`)
+| Parameter | Type | Default | Description |
+|---|---|---|---|
+| `politeness` | `'assertive' \| 'polite' \| 'off'` | `'polite'` | Initial value of the `politeness` ref. `off` disables the announcement. |
 
-## Properties
+## Return Values
 
-### `message`
+| Name | Type | Description |
+|---|---|---|
+| `message` | `Ref<string>` | Current message for the live region. |
+| `politeness` | `Ref<'polite' \| 'assertive' \| 'off'>` | Current urgency. |
+| `set` | `(message?: string, politeness?: AnnouncerPoliteness) => void` | Sets the message. If you omit `politeness`, Nuxt sets it to `'polite'`. |
+| `polite` | `(message: string) => void` | Sets the message with `politeness` `'polite'`. |
+| `assertive` | `(message: string) => void` | Sets the message with `politeness` `'assertive'`. |
 
-- **type**: `Ref<string>`
-- **description**: The current message to announce
-
-### `politeness`
-
-- **type**: `Ref<'polite' | 'assertive' | 'off'>`
-- **description**: Screen reader announcement urgency level
-
-## Methods
-
-### `set(message, politeness = "polite")`
-
-Sets the message to announce with its urgency level.
-
-### `polite(message)`
-
-Sets the message with `politeness = "polite"`. Use for non-urgent updates that can wait for the screen reader to finish its current task.
-
-### `assertive(message)`
-
-Sets the message with `politeness = "assertive"`. Use for urgent updates that should interrupt the screen reader immediately.
+On the client, pass the same non-empty text to `set`, `polite`, or `assertive`. The call clears the live region and writes the text again after 100 ms. A live region announces only when its content changes.
 
 ## Example
 
 ```vue [app/pages/contact.vue]
 <script setup lang="ts">
 const { polite, assertive } = useAnnouncer()
+const formData = { message: 'Hello' }
 
 async function submitForm () {
   try {
     await $fetch('/api/contact', { method: 'POST', body: formData })
     polite('Message sent successfully')
-  } catch (error) {
+  } catch {
     assertive('Error: Failed to send message')
   }
 }
 </script>
 ```
 
-## Use Cases
-
 ### Form Validation
 
 ```vue [app/components/LoginForm.vue]
 <script setup lang="ts">
 const { assertive } = useAnnouncer()
+const email = ref('')
+const password = ref('')
 
 function validateForm () {
   const errors = []
@@ -93,8 +111,7 @@ function validateForm () {
 ```vue [app/pages/dashboard.vue]
 <script setup lang="ts">
 const { polite } = useAnnouncer()
-
-const { data, status } = await useFetch('/api/data')
+const { data, status } = useFetch('/api/data')
 
 watch(status, (newStatus) => {
   if (newStatus === 'pending') {
@@ -102,7 +119,7 @@ watch(status, (newStatus) => {
   } else if (newStatus === 'success') {
     polite('Data loaded successfully')
   }
-})
+}, { immediate: true })
 </script>
 ```
 
@@ -111,19 +128,15 @@ watch(status, (newStatus) => {
 ```vue [app/components/Search.vue]
 <script setup lang="ts">
 const { polite } = useAnnouncer()
+const query = ref('')
+const results = ref<string[]>([])
 
-const results = ref([])
+async function search () {
+  results.value = await $fetch('/api/search', { query: { q: query.value } })
+}
 
 watch(results, (newResults) => {
   polite(`Found ${newResults.length} results`)
 })
 </script>
 ```
-
-::callout
-You need to add the [`<NuxtAnnouncer>`](/docs/api/components/nuxt-announcer) component to your app for the announcements to be rendered in the DOM.
-::
-
-::callout
-For automatic announcements of route/page changes, use [`useRouteAnnouncer`](/docs/api/composables/use-route-announcer) with the [`<NuxtRouteAnnouncer>`](/docs/api/components/nuxt-route-announcer) component instead.
-::
