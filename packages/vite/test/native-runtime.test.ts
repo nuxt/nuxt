@@ -152,6 +152,19 @@ describe('native loader', () => {
     `)).toEqual([1, 2])
   })
 
+  it('updates a module that imports an alias it did not before', async () => {
+    const files = { 'runtime/entry.mjs': 'import { value } from "#build/config"\nexport const read = () => value', 'runtime/state.mjs': 'export const value = 2' }
+    const config = { names: ['value'], request: '', isLazy: false, code: 'export const value = 1' }
+    expect(await run('alias', files, { '#build/config': config }, `
+      loader.install(manifest)
+      const { read } = await load('entry.mjs')
+      result = [read()]
+      loader.update('a', { '#app/state': manifest.modules['#app/entry'].replace('entry', 'state'), '#build/config': ${JSON.stringify({ ...config, code: 'export { value } from "#app/state"' })} })
+      await loader.loadApp('a')
+      result.push(read())
+    `)).toEqual([1, 2])
+  })
+
   it('supports a module in an import cycle with a runtime file', async () => {
     const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
     const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }
@@ -197,7 +210,7 @@ describe('native loader', () => {
 describe('NativeRuntimePlugin', () => {
   const file = join(nuxtSrc, 'app/nuxt.ts')
 
-  interface EnvironmentOptions { modules?: Record<string, string>, noExternal?: true, runner?: boolean, plugins?: Plugin[], inlined?: string }
+  interface EnvironmentOptions { modules?: Record<string, string>, files?: Record<string, string>, noExternal?: true, runner?: boolean, plugins?: Plugin[], inlined?: string }
 
   function createEnvironment (options: EnvironmentOptions = {}) {
     return {
@@ -205,7 +218,7 @@ describe('NativeRuntimePlugin', () => {
       config: { root, consumer: 'server', define: {}, resolve: { noExternal: options.noExternal ?? [] } },
       plugins: options.plugins ?? [],
       pluginContainer: {
-        resolveId: (id: string) => Promise.resolve(options.modules?.[id] === undefined ? null : { id: `\0${id}` }),
+        resolveId: (id: string) => Promise.resolve(options.files?.[id] ? { id: options.files[id] } : options.modules?.[id] === undefined ? null : { id: `\0${id}` }),
         load: (id: string) => Promise.resolve(options.modules?.[id.slice(1)] ?? null),
       },
       ...options.runner === false ? {} : { runner: {} },
@@ -271,6 +284,20 @@ describe('NativeRuntimePlugin', () => {
     await expect(api.isEnabled(createEnvironment())).resolves.toBe(false)
     expect(api.resolveURL(environment, file)).toMatch(/\/src\/app\/nuxt\.ts\?nuxt-runtime=[\w-]+$/)
     expect(api.resolveURL(environment, '/project/app.ts')).toBeUndefined()
+  })
+
+  it('provides an alias that a virtual module starts to import', async () => {
+    const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'export const appId = "a"' }
+    const send = vi.fn()
+    const environment = Object.assign(createEnvironment({ modules, files: { '#app/composables/state': join(nuxtSrc, 'app/composables/state.ts') } }), { hot: { send } }) as unknown as DevEnvironment
+    const { api } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+    modules['#build/nuxt.config.mjs'] = 'export { useState as appId } from "#app/composables/state"'
+    await api!.refresh()
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ data: {
+      '#app/composables/state': pathToFileURL(join(nuxtSrc, 'app/composables/state.ts')).href,
+      '#build/nuxt.config.mjs': expect.objectContaining({ code: modules['#build/nuxt.config.mjs'] }),
+    } }))
   })
 
   it('restarts the dev server when a runtime file changes', async () => {

@@ -339,6 +339,7 @@ class NativeRuntime {
   }
 
   async #refresh (): Promise<void> {
+    const aliases = new Set(Object.keys(this.manifest.modules))
     await Promise.all([...this.#nodes.values()].map(async (node) => {
       if (node.resolvedId) { this.#setCode(node, await this.#loadCode(node.resolvedId)) }
     }))
@@ -346,7 +347,10 @@ class NativeRuntime {
     const previous = new Map([...this.#nodes].map(([id, { module }]) => [id, module.code]))
     this.#classify()
 
-    const changed: Record<string, NativeModule> = {}
+    const changed: NativeManifest['modules'] = {}
+    for (const [id, module] of Object.entries(this.manifest.modules)) {
+      if (typeof module === 'string' && !aliases.has(id)) { changed[id] = module }
+    }
     for (const [id, { module }] of this.#nodes) {
       if (module.code !== previous.get(id)) { changed[id] = module }
     }

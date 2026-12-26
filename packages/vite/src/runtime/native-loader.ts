@@ -89,15 +89,16 @@ export async function loadApp (id: string): Promise<void> {
 }
 
 /** Replace modules that have changed. */
-export function update (id: string, modules: Record<string, NativeModule>): void {
+export function update (id: string, modules: NativeManifest['modules']): void {
   const runtime = runtimes.get(id)
   if (!runtime) { return }
   Object.assign(runtime.manifest.modules, modules)
   const suffix = `&update=${++runtime.updates}`
   const { bindings, namespaces } = runtime
   runtime.pendingUpdate = runtime.pendingUpdate.then(async () => {
-    await Promise.all(Object.entries(modules).map(async ([module, { code }]) => {
-      if (code === undefined) {
+    await Promise.all(Object.entries(modules).map(async ([module, value]) => {
+      if (typeof value === 'string') { return }
+      if (value.code === undefined) {
         namespaces.delete(module)
       } else if (bindings.has(module)) {
         namespaces.set(module, await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix))
