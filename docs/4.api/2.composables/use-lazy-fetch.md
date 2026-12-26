@@ -49,10 +49,10 @@ Awaiting `useLazyFetch` initializes the call but does not wait for the data. Dur
 ## Type
 
 ```ts [Signature]
-export function useLazyFetch<ResT, ErrorT = NuxtError<unknown>, DataT = ResT> (
+export function useLazyFetch<ResT = void, ErrorT = NuxtError<unknown>> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
-  options?: UseFetchOptions<ResT, DataT>,
-): AsyncData<DataT, ErrorT> & Promise<AsyncData<DataT, ErrorT>>
+  options?: UseFetchOptions<ResT>,
+): AsyncData<ResT, ErrorT> & Promise<AsyncData<ResT, ErrorT>>
 ```
 
 ::note
@@ -74,7 +74,7 @@ Returns the same `AsyncData` object as [`useFetch`](/docs/api/composables/use-fe
 
 | Name      | Type                                                | Description                                                                                                      |
 |-----------|-----------------------------------------------------|------------------------------------------------------------------------------------------------------------------|
-| `data`    | `Ref<DataT \| undefined>`                           | The result of the asynchronous fetch.                                                                            |
+| `data`    | `Ref<ResT \| undefined>`                            | The result of the asynchronous fetch.                                                                            |
 | `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Function to manually refresh the data.                                                                           |
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`.                                                                                             |
 | `error`   | `Ref<ErrorT \| undefined>`                          | Error object if the data fetching failed.                                                                        |

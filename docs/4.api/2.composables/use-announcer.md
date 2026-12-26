@@ -40,19 +40,22 @@ export type NuxtAnnouncerOpts = {
 export type NuxtAnnouncer = {
   message: Ref<string>
   politeness: Ref<AnnouncerPoliteness>
-  set: (message?: string, politeness?: AnnouncerPoliteness) => void
+  set: (message: string, politeness?: AnnouncerPoliteness) => void
   polite: (message: string) => void
   assertive: (message: string) => void
+  _cleanup: () => void
 }
 
-export function useAnnouncer (opts?: NuxtAnnouncerOpts): NuxtAnnouncer
+export function useAnnouncer (opts?: NuxtAnnouncerOpts): Omit<NuxtAnnouncer, '_cleanup'>
 ```
+
+`NuxtAnnouncer` includes `_cleanup`. `useAnnouncer` does not return that method.
 
 ## Parameters
 
 | Parameter | Type | Default | Description |
 |---|---|---|---|
-| `politeness` | `'assertive' \| 'polite' \| 'off'` | `'polite'` | Initial value of the `politeness` ref. `off` disables the announcement. |
+| `politeness` | `'assertive' \| 'polite' \| 'off'` | `'polite'` | Sets the shared `politeness` ref. A later call that passes `politeness` updates that ref. `off` disables the announcement. |
 
 ## Return Values
 
@@ -60,7 +63,7 @@ export function useAnnouncer (opts?: NuxtAnnouncerOpts): NuxtAnnouncer
 |---|---|---|
 | `message` | `Ref<string>` | Current message for the live region. |
 | `politeness` | `Ref<'polite' \| 'assertive' \| 'off'>` | Current urgency. |
-| `set` | `(message?: string, politeness?: AnnouncerPoliteness) => void` | Sets the message. If you omit `politeness`, Nuxt sets it to `'polite'`. |
+| `set` | `(message: string, politeness?: AnnouncerPoliteness) => void` | Sets the message. If you omit `politeness`, Nuxt sets it to `'polite'`. |
 | `polite` | `(message: string) => void` | Sets the message with `politeness` `'polite'`. |
 | `assertive` | `(message: string) => void` | Sets the message with `politeness` `'assertive'`. |
 

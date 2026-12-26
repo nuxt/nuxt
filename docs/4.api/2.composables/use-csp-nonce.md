@@ -41,12 +41,16 @@ Set a cache header in a route rule, not in the page:
 export default defineNuxtConfig({
   csp: true,
   routeRules: {
-    '/account': {
+    '/blog': {
       headers: { 'Cache-Control': 's-maxage=600' },
     },
   },
 })
 ```
+
+::warning
+Use shared caching only on public routes. `s-maxage` lets a shared cache store the response. A route that returns user-specific data can then be served to another user.
+::
 
 When a CDN caches HTML and Nuxt cannot see that cache, turn nonces off:
 
@@ -89,6 +93,7 @@ onMounted(() => {
   if (nonce) {
     style.setAttribute('nonce', nonce)
   }
+  style.textContent = '.widget { color: green; }'
   document.head.appendChild(style)
 })
 </script>

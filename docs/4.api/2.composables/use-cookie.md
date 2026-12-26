@@ -66,16 +66,27 @@ export interface CookieRef<T> extends Ref<T> {}
 
 export function useCookie<T = string | null | undefined> (
   name: string,
-  options?: UseCookieOptions<T> & { default: () => T | Ref<T> },
+  options: UseCookieOptions<T> & { default: () => T | Ref<T>, readonly: true },
+): Readonly<CookieRef<T>>
+export function useCookie<T = string | null | undefined> (
+  name: string,
+  options: UseCookieOptions<T> & { default: () => T | Ref<T> },
 ): CookieRef<T>
 export function useCookie<T = string | null | undefined> (
   name: string,
-  options?: UseCookieOptions<T> & { readonly: true },
+  options: UseCookieOptions<T> & { readonly: true },
 ): Readonly<CookieRef<T | undefined>>
 export function useCookie<T = string | null | undefined> (
   name: string,
   options?: UseCookieOptions<T>,
 ): CookieRef<T | undefined>
+
+export interface UseCookie<D = string | null | undefined> {
+  <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T>, readonly: true }): Readonly<CookieRef<T>>
+  <T = D> (name: string, options: UseCookieOptions<T> & { default: () => T | Ref<T> }): CookieRef<T>
+  <T = D> (name: string, options: UseCookieOptions<T> & { readonly: true }): Readonly<CookieRef<T | undefined>>
+  <T = D> (name: string, options?: UseCookieOptions<T>): CookieRef<T | undefined>
+}
 
 export function createUseCookie<D = string | null | undefined> (
   defaults?: UseCookieOptions<D>,
@@ -85,17 +96,23 @@ export const $cookie: $Cookie
 
 export function refreshCookie (name: string): void
 
+type CookieMethodOptions<T = any> = Omit<CookieOptions<T>, 'expires'> & {
+  expires?: Date | (() => Date | undefined)
+}
+
 export interface $Cookie<D = string | null | undefined> {
-  readonly options: CookieOptions<D>
-  get<T = any> (name: string, opts?: CookieOptions<T>): T | undefined
-  set<T = any> (name: string, value: T | null | undefined, opts?: CookieOptions<T>): void
+  readonly options: CookieMethodOptions<D>
+  get<T = any> (name: string, opts?: CookieMethodOptions<T>): T | undefined
+  set<T = any> (name: string, value: T | null | undefined, opts?: CookieMethodOptions<T>): void
   has (name: string): boolean
-  remove (name: string, opts?: CookieOptions<T>): void
-  onChange<T = any> (name: string, callback: (value: T | undefined) => void, opts?: CookieOptions<T> & { signal?: AbortSignal }): () => void
-  create<T = any> (defaults?: CookieOptions<T>): $Cookie<T>
-  getAll<T = any> (opts?: CookieOptions<T>): Record<string, T | undefined>
+  remove (name: string, opts?: CookieMethodOptions): void
+  onChange<T = any> (name: string, callback: (value: T | undefined) => void, opts?: CookieMethodOptions<T> & { signal?: AbortSignal }): () => void
+  create<T = any> (defaults?: CookieMethodOptions<T>): $Cookie<T>
+  getAll<T = any> (opts?: CookieMethodOptions<T>): Record<string, T | undefined>
 }
 ```
+
+`UseCookie` is exported from `nuxt/app`. `CookieMethodOptions` is the options type used by `$cookie` methods. Nuxt does not export that name.
 
 ## Parameters
 
@@ -151,7 +168,9 @@ Returns a Vue ref for the cookie value. Without `default`, the value can be `und
 | SSR finishes | Sends `Set-Cookie`. |
 | Streaming shell is about to be sent | Sends `Set-Cookie`. |
 | Response headers are already sent | Drops a later write. |
-| Client `expires` or a positive `maxAge` is reached | Sets the ref to `undefined`. |
+| Client `expires` or a positive `maxAge` is reached | Sets the ref to `undefined` after the expiration timer has started. |
+
+On the client, reading the ref does not start that timer. The timer starts when you assign to the ref. An external cookie update that writes the ref also starts it. If nothing assigns the ref, it can keep its value after the stated expiry time.
 
 ## Example
 

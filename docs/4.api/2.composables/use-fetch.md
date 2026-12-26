@@ -150,10 +150,14 @@ searchQuery.value = 'new search'
 ## Type
 
 ```ts [Signature]
-export function useFetch<ResT, DataT = ResT> (
+export function useFetch<ResT = void, ErrorT = NuxtError<unknown>, DataT = ResT> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
-  options?: UseFetchOptions<ResT, DataT>,
-): AsyncData<DataT, NuxtError> & Promise<AsyncData<DataT, NuxtError>>
+  options: UseFetchOptions<ResT, DataT> & { transform: (input: ResT) => DataT | Promise<DataT> },
+): AsyncData<DataT, ErrorT> & Promise<AsyncData<DataT, ErrorT>>
+export function useFetch<ResT = void, ErrorT = NuxtError<unknown>> (
+  url: string | Request | Ref<string | Request> | (() => string | Request),
+  options?: UseFetchOptions<ResT>,
+): AsyncData<ResT, ErrorT> & Promise<AsyncData<ResT, ErrorT>>
 
 type UseFetchOptions<ResT, DataT = ResT> = {
   key?: MaybeRefOrGetter<string>
@@ -199,6 +203,8 @@ interface AsyncDataExecuteOptions {
 type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 ```
 
+Pass `ResT` and `ErrorT` as type arguments. Omit `ResT` to infer the response from the route. `ErrorT` types `error`. Without `transform`, the result type is `ResT`. With `transform`, Nuxt infers `DataT` from the value `transform` returns. Do not pass `DataT` as a type argument.
+
 Shared async-data options and return values are documented on [`useAsyncData`](/docs/api/composables/use-async-data#parameters).
 
 ## Parameters
@@ -228,7 +234,7 @@ Shared async-data options and return values are documented on [`useAsyncData`](/
 | `deep` :badge[v3.8]{color="info" size="xs" class="align-middle"}          | `boolean`                                                               | `false`    | Returns data in a deep ref object. Defaults to `false` for improved performance (shallow ref object).                                                                                                                                                                               |
 | `dedupe` :badge[v3.9]{color="info" size="xs" class="align-middle"}        | `'cancel' \| 'defer'`                                                   | `'cancel'` | Avoids fetching the same key more than once at a time.                                                                                                                                                                                                                                  |
 | `enabled` :badge[v4.5]{color="info" size="xs" class="align-middle"}       | `MaybeRefOrGetter<boolean>`                                             | `true`     | Gates whether the request may run. While `false`, every execution is blocked: the initial fetch, `execute`/`refresh`, and watch triggers. Switching a reactive `enabled` from `true` to `false` cancels any in-flight request without clearing `data`. Re-enabling does not refetch on its own. |
-| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                                               | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data stays out of the payload. The client then refetches after hydration if a component renders it. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
+| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                                               | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data stays out of the payload. With the default `immediate: true` and `lazy: false`, the client starts the request during component setup while hydration is in progress. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
 | `middleware` :badge[v4.6]{color="info" size="xs" class="align-middle"}    | `AsyncDataMiddleware[]`                                                 | -          | Functions that wrap execution of the request. Each receives `next`, which runs the rest of the chain and resolves to the data, and the handler context (`{ signal }`). The first entry is the outermost wrapper. Call `next()` to continue or throw to abort. |
 | `$fetch` :badge[v3.2]{color="info" size="xs" class="align-middle"}        | `typeof globalThis.$fetch`                                              | -          | Custom `$fetch` implementation. See [Custom useFetch in Nuxt](/docs/guide/recipes/custom-usefetch).                                                                                                                                                                               |
 
@@ -261,7 +267,7 @@ The call returns a `Promise` that you can await.
 | `data`    | `Ref<DataT \| undefined>`                           | The result of the asynchronous fetch.                                                                                                                             |
 | `refresh` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Refreshes the data. By default (`dedupe: 'cancel'`), a new `refresh` aborts the request that is already running. With `dedupe: 'defer'`, Nuxt waits for the current request.                                      |
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | Alias for `refresh`.                                                                                                                                              |
-| `error`   | `Ref<NuxtError \| undefined>`                       | Error object if the data fetching failed. In production, a non-HTTP error thrown on the server can reach the client as a generic `500`.                                                                                                                         |
+| `error`   | `Ref<ErrorT \| undefined>`                          | Error object if the data fetching failed. In production, a non-HTTP error thrown on the server can reach the client as a generic `500`.                                                                                                                         |
 | `status`  | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>`  | Status of the data request.                                                                                                                                      |
 | `pending` | `Ref<boolean>`                                      | `true` while a request is in flight. |
 | `clear`   | `() => void`                                        | Resets `data` to `undefined` (or the value of `options.default()` if provided), `error` to `undefined`, sets `status` to `idle`, and cancels any pending requests. |

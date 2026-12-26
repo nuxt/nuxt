@@ -53,15 +53,15 @@ On client-side navigation, `await` with `lazy: true` does not wait for the handl
 ```ts [Signature]
 export type AsyncDataHandler<ResT> = (nuxtApp: NuxtApp, ctx: AsyncDataHandlerContext) => Promise<ResT>
 
-export function useAsyncData<ResT, DataT = ResT> (
+export function useAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT> (
   handler: AsyncDataHandler<ResT>,
   options?: AsyncDataOptions<ResT, DataT>,
-): AsyncData<DataT, NuxtError> & Promise<AsyncData<DataT, NuxtError>>
-export function useAsyncData<ResT, DataT = ResT> (
+): AsyncData<DataT, NuxtError<NuxtErrorDataT>> & Promise<AsyncData<DataT, NuxtError<NuxtErrorDataT>>>
+export function useAsyncData<ResT, NuxtErrorDataT = unknown, DataT = ResT> (
   key: MaybeRefOrGetter<string>,
   handler: AsyncDataHandler<ResT>,
   options?: AsyncDataOptions<ResT, DataT>,
-): AsyncData<DataT, NuxtError> & Promise<AsyncData<DataT, NuxtError>>
+): AsyncData<DataT, NuxtError<NuxtErrorDataT>> & Promise<AsyncData<DataT, NuxtError<NuxtErrorDataT>>>
 
 type AsyncDataOptions<ResT, DataT = ResT> = {
   server?: boolean
@@ -132,7 +132,7 @@ The `handler` function should be **side-effect free** to ensure predictable beha
 | `deep` :badge[v3.8]{color="info" size="xs" class="align-middle"}          | `boolean`                                   | `false`    | Returns data in a deep ref object. Defaults to `false` unless you set `experimental.defaults.useAsyncData.deep`.                                                                                                                                                                     |
 | `dedupe` :badge[v3.9]{color="info" size="xs" class="align-middle"}        | `'cancel' \| 'defer'`                       | `'cancel'` | Policy when an execution is triggered more than once at a time.                                                                                                                                                                                                                      |
 | `enabled` :badge[v4.5]{color="info" size="xs" class="align-middle"}       | `MaybeRefOrGetter<boolean>`                 | `true`     | Gates whether the `handler` may run. While `false`, every execution is blocked: the initial fetch, `execute`/`refresh`, and watch triggers. Switching a reactive `enabled` from `true` to `false` cancels any in-flight request without clearing `data`. Re-enabling does not refetch on its own. |
-| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                   | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data stays out of the payload. The client then refetches after hydration if a component renders it. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
+| `serialize` :badge[v4.6]{color="info" size="xs" class="align-middle"}     | `boolean`                                   | `true`     | Whether to store resolved data in the Nuxt payload (`__NUXT_DATA__`). When `false`, server-fetched data stays out of the payload. With the default `immediate: true` and `lazy: false`, the client starts the request during component setup while hydration is in progress. Pair with [lazy hydration](/docs/guide/best-practices/performance#lazy-hydration) to avoid hydration mismatches and unnecessary client fetches. |
 | `middleware` :badge[v4.6]{color="info" size="xs" class="align-middle"}    | `AsyncDataMiddleware[]`                     | -          | Functions that wrap execution of the `handler`. Each receives `next`, which runs the rest of the chain and resolves to the data, and the handler context (`{ signal }`). The first entry is the outermost wrapper. Call `next()` to continue or throw to abort. |
 
 **getCachedData default:**
@@ -231,7 +231,7 @@ If you have not fetched data on the server (for example, with `server: false`), 
 
 In production, Nuxt writes a generic `500` error to `error` for a server throw of this kind. The throw is neither an HTTP error (such as one created with [`createError`](/docs/api/utils/create-error)) nor a failed `$fetch` with a response status. Nuxt does not send that error's message and data to the browser.
 
-If you abort a request with your own `AbortSignal`, Nuxt does not fill `error`. `status` becomes `idle`.
+If you abort a request and the signal reason is a `DOMException` named `AbortError`, Nuxt does not fill `error`. `status` becomes `idle`. `controller.abort()` uses that reason. `controller.abort(new Error('cancelled'))` keeps that reason, fills `error`, and sets `status` to `error`.
 
 ::tip
 You can safely destructure `then`, `catch`, and `finally` from the `Promise` if you did not await the return value.
