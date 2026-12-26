@@ -309,7 +309,7 @@ export function _createUseAsyncData<
      * Provides access to data that resolves asynchronously in an SSR-friendly composable.
      * See {@link https://nuxt.com/docs/5.x/api/composables/use-async-data}
      * @since 3.0.0
-     * @param handler An asynchronous function that must return a truthy value (for example, it should not be `undefined` or `null`) or the request may be duplicated on the client side.
+     * @param handler An asynchronous function that must not return `undefined`. Returning `undefined` on the server may duplicate the request on the client side. `null`, `0`, `false`, and `''` are valid results. If `pick` is set, the result must be an object: `pick` reads keys from it, and a `null` result throws.
      * @param opts customize the behavior of useAsyncData
      */
     function useAsyncData<
@@ -356,7 +356,7 @@ export function _createUseAsyncData<
      * Provides access to data that resolves asynchronously in an SSR-friendly composable.
      * See {@link https://nuxt.com/docs/5.x/api/composables/use-async-data}
      * @param key A unique key to ensure that data fetching can be properly de-duplicated across requests.
-     * @param handler An asynchronous function that must return a truthy value (for example, it should not be `undefined` or `null`) or the request may be duplicated on the client side.
+     * @param handler An asynchronous function that must not return `undefined`. Returning `undefined` on the server may duplicate the request on the client side. `null`, `0`, `false`, and `''` are valid results. If `pick` is set, the result must be an object: `pick` reads keys from it, and a `null` result throws.
      * @param opts customize the behavior of useAsyncData
      */
     function useAsyncData<
