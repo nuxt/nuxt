@@ -349,6 +349,21 @@ describe('NativeRuntimePlugin', () => {
     } }))
   })
 
+  it('restarts the dev server when a server file starts to reach the project', async () => {
+    const modules: Record<string, string> = { 'nuxt/internal/renderer-plugins': 'export default []' }
+    const environment = Object.assign(createEnvironment({ modules }), { hot: { send: vi.fn() } }) as unknown as DevEnvironment
+    const { api, callHook } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+
+    modules['nuxt/internal/renderer-plugins'] = 'export default [1]'
+    await api!.refresh()
+    expect(callHook).not.toHaveBeenCalled()
+
+    modules['nuxt/internal/renderer-plugins'] = 'import plugin from "/project/plugin.ts"\nexport default [plugin]'
+    await api!.refresh()
+    expect(callHook.mock.calls).toEqual([['restart']])
+  })
+
   it('restarts the dev server when a runtime file changes', async () => {
     const environment = createEnvironment()
     const { api, callHook, watcher } = configure({ ssr: environment })

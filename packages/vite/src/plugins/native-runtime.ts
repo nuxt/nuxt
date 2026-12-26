@@ -180,6 +180,7 @@ class NativeRuntime {
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
+  #restart: () => Promise<void>
   #nuxtDir: string
   directories: string[]
   #serverDirectories: string[]
@@ -192,6 +193,7 @@ class NativeRuntime {
   #pending = new Set<string>()
   /** Modules with at least one static import. */
   #staticModules = new Set<string>()
+  #files = new Map<string, { imports: RuntimeImport[], isComputed: boolean }>()
   /** Runtime files that are loaded with Vite. */
   #excluded = new Set<string>()
   #dependencies = new Set<string>()
@@ -200,6 +202,7 @@ class NativeRuntime {
   constructor (nuxt: Nuxt, environment: DevEnvironment) {
     this.#environment = environment
     this.#fetchModule = environment.fetchModule.bind(environment)
+    this.#restart = async () => { await nuxt.callHook('restart') }
     this.#nuxtDir = dirname(nuxt.options.appDir)
     this.#serverDirectories = SERVER_DIRS.map(dir => resolve(this.#nuxtDir, dir))
     const featureDirectories = readdirSync(this.#nuxtDir).map(name => join(this.#nuxtDir, name, 'runtime')).filter(directory => existsSync(directory))
@@ -255,7 +258,6 @@ class NativeRuntime {
     this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }))
 
     const packages = new Set<string>()
-    const files = new Map<string, { imports: RuntimeImport[], isComputed: boolean }>()
     await Promise.all(this.directories.map(async (directory) => {
       const names = await readdir(directory, { recursive: true }).catch(() => [])
       await Promise.all(names.filter(name => RUNTIME_FILE_RE.test(name)).map(async (name) => {
@@ -266,7 +268,7 @@ class NativeRuntime {
         if (code !== source) { this.manifest.sources[pathToFileURL(path).href] = code }
 
         const imports = getRuntimeImports(code)
-        files.set(path, { imports, isComputed: COMPUTED_IMPORT_RE.test(code) })
+        this.#files.set(path, { imports, isComputed: COMPUTED_IMPORT_RE.test(code) })
         for (const { id, names, isDynamic } of imports) {
           if (ALIAS_RE.test(id)) {
             this.#request(id, names, isDynamic)
@@ -281,7 +283,7 @@ class NativeRuntime {
 
     await this.#addPending()
     this.#classify()
-    this.#exclude(files)
+    this.#exclude()
 
     const importer = fileURLToPath(this.manifest.base)
     const inlined = await Promise.all([...packages].map(async (id) => {
@@ -303,10 +305,10 @@ class NativeRuntime {
    * Leave a file to Vite if it imports a path that is only known when it runs, or if it uses a module
    * loaded with Vite outside of the app, along with each file that imports it.
    */
-  #exclude (files: Map<string, { imports: RuntimeImport[], isComputed: boolean }>) {
+  #exclude () {
     const importers = new Map<string, string[]>()
     const queue: string[] = []
-    for (const [path, { imports, isComputed }] of files) {
+    for (const [path, { imports, isComputed }] of this.#files) {
       const isServer = this.#serverDirectories.some(directory => isWithinDir(path, directory))
       let isExcluded = isComputed
       for (const { id } of imports) {
@@ -316,7 +318,7 @@ class NativeRuntime {
           continue
         }
         const target = module ? fileURLToPath(module) : id[0] === '.' ? resolve(dirname(path), id) : undefined
-        const file = target && RUNTIME_FILE_SUFFIXES.map(suffix => normalize(target + suffix)).find(file => files.has(file))
+        const file = target && RUNTIME_FILE_SUFFIXES.map(suffix => normalize(target + suffix)).find(file => this.#files.has(file))
         if (file) { importers.set(file, [...importers.get(file) ?? [], path]) }
       }
       if (isExcluded) { queue.push(path) }
@@ -346,6 +348,14 @@ class NativeRuntime {
     await this.#addPending()
     const previous = new Map([...this.#nodes].map(([id, { module }]) => [id, module.code]))
     this.#classify()
+
+    const excluded = this.#excluded.size
+    this.#exclude()
+    if (this.#excluded.size !== excluded) {
+      // a file that Node has loaded cannot be loaded with Vite in the same server
+      await this.#restart()
+      return
+    }
 
     const changed: NativeManifest['modules'] = {}
     for (const [id, module] of Object.entries(this.manifest.modules)) {
