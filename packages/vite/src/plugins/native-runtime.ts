@@ -31,7 +31,7 @@ const NODE_MODULES_PACKAGE_RE = /^.*\/node_modules\/((?:@[^/]+\/)?[^/]+)\//
 const IDENTIFIER_RE = /^[a-z_$][\w$]*$/i
 const COMPUTED_IMPORT_RE = /\bimport\(\s*(?:\/\*[^*]*\*\/\s*)*[^\s"'/]/
 /** A path of a runtime file, in the source of a plugin. */
-const RUNTIME_PATH_RE = /nuxt(?:-nightly)?(?:\\?[\\/])+dist/
+const RUNTIME_PATH_RE = /nuxt(?:-nightly)?[\\/]+dist/
 
 /** A package Vite may inline, which has to be shared with runtime files. */
 const SHARED_PACKAGE = '@unhead/vue'
