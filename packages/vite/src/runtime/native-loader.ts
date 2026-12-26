@@ -17,6 +17,8 @@ interface Runtime {
   /** Bindings whose module was not evaluated yet when they were created, because of an import cycle. */
   uninitialized: Array<() => void>
   updates: number
+  /** The errors of modules that could not be replaced. */
+  errors: Map<string, unknown>
   pendingUpdate: Promise<unknown>
 }
 
@@ -40,7 +42,7 @@ let hooks: ReturnType<typeof registerHooks> | undefined
 export function install (manifest: NativeManifest): void {
   if (runtimes.has(manifest.id)) { return }
   hooks ??= registerHooks({ resolve, load: loadSource })
-  runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, pendingUpdate: Promise.resolve() })
+  runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, errors: new Map(), pendingUpdate: Promise.resolve() })
   for (const resolve of waiting.get(manifest.id) ?? []) { resolve() }
   waiting.delete(manifest.id)
 }
@@ -74,6 +76,7 @@ export async function loadApp (id: string): Promise<void> {
   const entry = modules[APP_ENTRY_ID]
   await import(withRuntime(typeof entry === 'string' ? entry : MODULE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
   await runtime.pendingUpdate
+  for (const error of runtime.errors.values()) { throw error }
   for (const set of runtime.uninitialized.splice(0)) { set() }
 
   const bound = new Set<string>()
@@ -88,20 +91,26 @@ export async function loadApp (id: string): Promise<void> {
   }
 }
 
-/** Replace modules that have changed. */
+/** Replace modules that have changed, and those that could not be replaced before. */
 export function update (id: string, modules: NativeManifest['modules']): void {
   const runtime = runtimes.get(id)
   if (!runtime) { return }
   Object.assign(runtime.manifest.modules, modules)
   const suffix = `&update=${++runtime.updates}`
-  const { bindings, namespaces } = runtime
+  const { bindings, errors, manifest, namespaces } = runtime
   runtime.pendingUpdate = runtime.pendingUpdate.then(async () => {
-    await Promise.all(Object.entries(modules).map(async ([module, value]) => {
+    await Promise.all([...new Set([...errors.keys(), ...Object.keys(modules)])].map(async (module) => {
+      const value = manifest.modules[module]!
+      errors.delete(module)
       if (typeof value === 'string') { return }
       if (value.code === undefined) {
         namespaces.delete(module)
       } else if (bindings.has(module)) {
-        namespaces.set(module, await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix))
+        try {
+          namespaces.set(module, await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix))
+        } catch (error) {
+          errors.set(module, error)
+        }
       }
     }))
     // a module can export a binding of another, so each pass reaches one more level

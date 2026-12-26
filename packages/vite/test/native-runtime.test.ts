@@ -165,6 +165,19 @@ describe('native loader', () => {
     `)).toEqual([1, 2])
   })
 
+  it('does not create an app after a module fails to update, until it is fixed', async () => {
+    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
+    const files = { 'runtime/entry.mjs': 'import { value as a } from "#build/a"\nimport { value as b } from "#build/b"\nexport const read = () => [a, b]' }
+    expect(await run('failed', files, { '#build/a': module('export const value = 1'), '#build/b': module('export const value = 1') }, `
+      loader.install(manifest)
+      const { read } = await load('entry.mjs')
+      loader.update('a', { '#build/a': ${JSON.stringify(module('export { value } from "#build/b"'))}, '#build/b': ${JSON.stringify(module('throw new Error("broken")\nexport const value = 2'))} })
+      result = [await loader.loadApp('a').then(() => 'created', error => error.message)]
+      loader.update('a', { '#build/b': ${JSON.stringify(module('export const value = 3'))} })
+      result.push(await loader.loadApp('a').then(read))
+    `)).toEqual(['broken', [3, 3]])
+  })
+
   it('supports a module in an import cycle with a runtime file', async () => {
     const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
     const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }
