@@ -205,8 +205,19 @@ describe('native loader', () => {
       const entry = manifest.modules['#app/entry']
       loader.install({ ...manifest, imports: { [entry]: { package: new URL('../package.mjs', entry).href } } })
       await Promise.all(waiting)
-      result = [order, loader.whenInstalled('a') === undefined, (await load('entry.mjs')).value]
-    `)).toEqual([[1, 2], true, 'resolved'])
+      await loader.whenInstalled('a')
+      result = [order, (await load('entry.mjs')).value]
+    `)).toEqual([[1, 2], 'resolved'])
+  })
+
+  it('stops waiting for a manifest when the server that would install it is replaced', async () => {
+    expect(await run('replaced', { 'runtime/entry.mjs': '' }, {}, `
+      const settle = id => loader.whenInstalled(id).then(() => 'installed', error => error.message)
+      const waiting = settle('failed')
+      loader.install(manifest)
+      loader.install({ ...manifest, id: 'b', replaces: ['a', 'failed'] })
+      result = await Promise.all([waiting, settle('failed'), settle('a'), settle('b')])
+    `)).toEqual(['The server restarted before it was ready.', 'The server restarted before it was ready.', 'installed', 'installed'])
   })
 
   it('evaluates runtime files once for each dev server', async () => {

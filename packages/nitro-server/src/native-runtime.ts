@@ -56,14 +56,26 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
         if (environment.config.consumer !== 'server' || 'runner' in environment) { continue }
 
         const fetchModule = environment.fetchModule
-        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, runtime)
+        const replaced: string[] = []
+        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, runtime, [...replaced])
         let graph = createGraph()
+        /** The graph of the latest server, once its entry is known. */
+        const getPreparedGraph = async (): Promise<NativeServerGraph> => {
+          const current = graph
+          await Promise.race([current.prepared, current.replaced])
+          return current === graph ? current : getPreparedGraph()
+        }
 
         const send = environment.hot.send.bind(environment.hot) as (...args: unknown[]) => void
         environment.hot.send = (...args: unknown[]) => {
           const payload = args[0] as string | { type?: string, triggeredBy?: string }
           // only the importers of a file are evaluated again when it changes, rather than the whole server
-          if (typeof payload === 'object' && payload.type === 'full-reload' && !payload.triggeredBy) { graph = createGraph() }
+          if (typeof payload === 'object' && payload.type === 'full-reload' && !payload.triggeredBy) {
+            const previous = graph
+            replaced.push(previous.manifest.id)
+            graph = createGraph()
+            previous.replace()
+          }
           send(...args)
         }
 
@@ -88,9 +100,9 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
             const url = current.resolveURL(id)
             return url ? { externalize: url, type: 'module' } : fetchModule.call(this, id, importer, options)
           }
-          await current.prepared
-          const wait = genWait(runtime.loader, current.manifest.id)
-          const url = current.resolveURL(id)
+          const latest = await getPreparedGraph()
+          const wait = genWait(runtime.loader, latest.manifest.id)
+          const url = latest.resolveURL(id)
           if (url) {
             return { code: `${wait}__vite_ssr_exportAll__(await import(${JSON.stringify(url)}));`, file: null, id: `\0nuxt-runtime:${id}`, url: id, invalidate: false }
           }
@@ -145,8 +157,11 @@ class NativeServerGraph {
   #setEntry!: (entry: string) => void
   /** Resolves once the modules that the entry imports are known. */
   prepared: Promise<void>
+  /** Resolves when another server starts. */
+  replaced: Promise<void>
+  replace!: () => void
 
-  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], runtime: NativeRuntimeApi) {
+  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], runtime: NativeRuntimeApi, replaces: string[]) {
     this.#environment = environment
     this.#fetchModule = fetchModule
     this.#directories = directories
@@ -160,7 +175,9 @@ class NativeServerGraph {
       imports: {},
       sources: {},
       ...getDefines(environment),
+      replaces,
     }
+    this.replaced = new Promise((resolve) => { this.replace = resolve })
     this.prepared = new Promise<string>((resolve) => { this.#setEntry = resolve }).then(entry => this.#crawl(this.#toModuleId(entry))).catch((error) => {
       logger.debug('Loading the server runtime with Vite.', error)
       this.#modules.clear()

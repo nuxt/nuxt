@@ -150,6 +150,19 @@ describe('NitroNativeRuntimePlugin', () => {
     ])
   })
 
+  it('does not have a package wait for a server that is replaced before it starts', async () => {
+    const { environment, start } = setup()
+    const { id: first } = await start()
+    environment.hot.send({ type: 'full-reload' })
+    const request = environment.fetchModule('nitro/app')
+    // wait for the request to reach the graph
+    await new Promise(resolve => setTimeout(resolve))
+    environment.hot.send({ type: 'full-reload' })
+    const { id, replaces } = await start()
+    await expect(request).resolves.toMatchObject({ code: expect.stringContaining(`whenInstalled("${id}")`) })
+    expect(replaces).toEqual([first, expect.any(String)])
+  })
+
   it('uses the code a plugin changes a module to', async () => {
     const transform = (code: string, id: string) => id.endsWith('/static.mjs') ? 'import "./app.mjs"' : id === '#virtual/assets' ? { code: 'export default "changed"' } : undefined
     const { request, start } = setup({ plugins: [{ name: 'patch', transform }] })

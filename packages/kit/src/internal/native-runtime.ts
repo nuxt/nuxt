@@ -17,6 +17,8 @@ export interface NativeManifest {
   id: string
   /** The URL of a runtime file, which packages imported by virtual modules are resolved from. */
   base: string
+  /** The ids of the manifests of the servers that this one replaces. */
+  replaces?: string[]
   /** URLs of the directories of runtime files. */
   directories: string[]
   /** Packages the environment resolves, by specifier. */

@@ -36,6 +36,8 @@ const EXTENSIONS = ['.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts'
 
 const runtimes = new Map<string, Runtime>()
 const waiting = new Map<string, Array<() => void>>()
+/** The ids of servers that others have replaced, whether or not they were installed. */
+const replaced = new Set<string>()
 let hooks: ReturnType<typeof registerHooks> | undefined
 
 /** Load the runtime files listed in `manifest` with Node. */
@@ -43,14 +45,20 @@ export function install (manifest: NativeManifest): void {
   if (runtimes.has(manifest.id)) { return }
   hooks ??= registerHooks({ resolve, load: loadSource })
   runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, errors: new Map(), pendingUpdate: Promise.resolve() })
-  for (const resolve of waiting.get(manifest.id) ?? []) { resolve() }
-  waiting.delete(manifest.id)
+  for (const id of manifest.replaces ?? []) { replaced.add(id) }
+  for (const [id, callbacks] of waiting) {
+    if (!runtimes.has(id) && !replaced.has(id)) { continue }
+    waiting.delete(id)
+    for (const callback of callbacks) { callback() }
+  }
 }
 
-/** Wait for a manifest that another module installs. */
-export function whenInstalled (id: string): Promise<void> | undefined {
-  if (runtimes.has(id)) { return }
-  return new Promise(resolve => waiting.set(id, [...waiting.get(id) ?? [], resolve]))
+/** Wait for a manifest that another module installs. Rejects if a server is replaced before it has installed its own. */
+export async function whenInstalled (id: string): Promise<void> {
+  if (!runtimes.has(id) && !replaced.has(id)) {
+    await new Promise<void>(resolve => waiting.set(id, [...waiting.get(id) ?? [], resolve]))
+  }
+  if (!runtimes.has(id)) { throw new Error('The server restarted before it was ready.') }
 }
 
 export function uninstall (id: string): void {
