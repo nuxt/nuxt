@@ -51,9 +51,15 @@ Awaiting `useLazyFetch` initializes the call but does not wait for the data. Dur
 ```ts [Signature]
 export function useLazyFetch<ResT, ErrorT = NuxtError<unknown>, DataT = ResT> (
   url: string | Request | Ref<string | Request> | (() => string | Request),
-  options?: UseFetchOptions<ResT, DataT>,
+  options: UseFetchOptions<ResT, DataT> & { transform: (input: ResT) => DataT | Promise<DataT> },
 ): AsyncData<DataT, ErrorT> & Promise<AsyncData<DataT, ErrorT>>
+export function useLazyFetch<ResT, ErrorT = NuxtError<unknown>> (
+  url: string | Request | Ref<string | Request> | (() => string | Request),
+  options?: UseFetchOptions<ResT>,
+): AsyncData<ResT, ErrorT> & Promise<AsyncData<ResT, ErrorT>>
 ```
+
+Omit `ResT` to infer the response from the route. With `transform`, Nuxt infers `DataT` from the transform return value when you omit `ResT`. See [`useFetch`](/docs/api/composables/use-fetch#type) for the full type rules.
 
 ::note
 `useLazyFetch` is equivalent to `useFetch` with `lazy: true` option set. See [`useFetch`](/docs/api/composables/use-fetch) for full type definitions.
