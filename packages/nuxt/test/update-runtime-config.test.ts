@@ -21,7 +21,7 @@ describe('updateRuntimeConfig', () => {
       expect(before).toMatchObject({
         public: expect.any(Object),
         appSecret: expect.any(String),
-        nitro: { envPrefix: 'NUXT_', routeRules: expect.objectContaining({ '/__nuxt_error': expect.any(Object) }) },
+        nitro: { routeRules: expect.objectContaining({ '/__nuxt_error': expect.any(Object) }) },
       })
 
       await nuxt.runWithContext(() => updateRuntimeConfig({ foo: 'bar' }))

@@ -52,6 +52,10 @@ export const rendererDiagnostics = /* #__PURE__ */ defineDiagnostics({
       why: (p: { path: string, what: string, cause: string }) => `A page error interrupted the stream for \`${p.path}\`, and ${p.what} also failed while rendering the error response.\n  ${p.cause}`,
       fix: 'Fix the page error first. If it keeps happening, report the failure below - the browser will show a blank or partial page instead of the error page.',
     },
+    NUXT_E8025: {
+      why: (p: { path: string, key?: string }) => `The payload for \`${p.path}\` contains a sparse array${p.key ? ` in \`${p.key}\`` : ''}, which cannot be sent to the client.`,
+      fix: 'Give every index of the array a value, for example with `Array.from(array)` or `new Array(3).fill(null)`.',
+    },
   },
 })
 

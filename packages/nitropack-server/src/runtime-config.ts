@@ -13,10 +13,11 @@ const NITRO_INTERNAL_MODULE_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]runti
 const NITRO_PRESET_RUNTIME_RE = /[\\/]nitropack(?:-nightly)?[\\/]dist[\\/]presets[\\/](?:.+[\\/])?runtime[\\/]/
 const RELATIVE_CONFIG_MODULE_RE = /^\.\.?\/config\.mjs$/
 
-/** The schema the server applies environment variables to the runtime config with. */
+/** The runtime config and schema the server applies environment variables with. */
 export function getRuntimeConfigSchemaModule (nuxt: Nuxt, nitro: Nitro): string {
-  const schema = getRuntimeConfigSchema(nitro.options.runtimeConfig, nuxt.options._runtimeConfigSchemas)
-  return `export default ${JSON.stringify(schema)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
+  const runtimeConfig = nitro.options.runtimeConfig as Record<string, unknown>
+  const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas)
+  return `export default ${JSON.stringify(schema)}\nexport const runtimeConfig = ${JSON.stringify(runtimeConfig)}\nexport const skipEnvPaths = ${JSON.stringify(getBuildTimeRuntimeConfigPaths(nuxt))}\nexport const buildTimeValues = ${JSON.stringify(getBuildTimeRuntimeConfigValues(nuxt))}`
 }
 
 interface RuntimeConfigPluginOptions {

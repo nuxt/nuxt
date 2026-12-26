@@ -1,4 +1,3 @@
-import process from 'node:process'
 import { rollup } from 'rollup'
 import type { Plugin } from 'rollup'
 import { describe, expect, it, vi } from 'vitest'
@@ -8,7 +7,7 @@ import { getRuntimeConfigSchemaModule, runtimeConfigPlugin } from '../src/runtim
 
 vi.mock('#nitro-internal-virtual/app-config', () => ({ appConfig: {} }))
 const resolved = vi.hoisted(() => ({ config: {} as object, buildTimeValues: { 'app.buildId': 'build-id' } as Record<string, string> }))
-vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, skipEnvPaths: ['app.buildId'], get buildTimeValues () { return resolved.buildTimeValues } }))
+vi.mock('#internal/nuxt/runtime-config-schema', () => ({ default: { p: { apiSecret: 's' } }, runtimeConfig: { apiSecret: '' }, skipEnvPaths: ['app.buildId'], get buildTimeValues () { return resolved.buildTimeValues } }))
 vi.mock('nuxt/internal/runtime-config', () => ({ createRuntimeConfig: vi.fn(() => () => resolved.config) }))
 
 const RUNTIME_CONFIG = '/nuxt/nitropack-server/dist/runtime/runtime-config'
@@ -91,13 +90,14 @@ describe('runtimeConfigPlugin', () => {
 })
 
 describe('getRuntimeConfigSchemaModule', () => {
-  it('should export the schema inferred from the runtime config with the declared schemas applied', () => {
-    const nitro = { options: { runtimeConfig: { token: '', port: 3000, public: {} } } } as any
+  it('should export the schema and runtime config of the Nitro instance', () => {
+    const nitro = { options: { runtimeConfig: { token: '', port: 3000, nullable: null, public: {} } } } as any
     const nuxt = { options: { app: { baseURL: '/', buildAssetsDir: '/_nuxt/' }, buildId: 'build-id', runtimeConfig: { app: {} }, experimental: {}, _runtimeConfigSchemas: [{ path: ['token'], node: 's' as const, required: true }] } } as any
 
-    const [schema, ...rest] = getRuntimeConfigSchemaModule(nuxt, nitro).split('\n')
+    const [schema, runtimeConfig, ...rest] = getRuntimeConfigSchemaModule(nuxt, nitro).split('\n')
     expect(rest.join('\n')).not.toContain('strictPaths')
-    expect(JSON.parse(schema!.replace(/^export default /, ''))).toMatchObject({ p: { token: 's', port: 'n' }, r: ['token'] })
+    expect(JSON.parse(schema!.replace(/^export default /, ''))).toMatchObject({ p: { token: 's', port: 'n', nullable: { o: ['z', 's'] } }, r: ['token'] })
+    expect(JSON.parse(runtimeConfig!.replace(/^export const runtimeConfig = /, ''))).toEqual({ token: '', port: 3000, nullable: null, public: {} })
     expect(rest).toEqual([
       'export const skipEnvPaths = ["app.buildAssetsDir","app.buildId","app.baseURL"]',
       'export const buildTimeValues = {"app.buildAssetsDir":"/_nuxt/","app.buildId":"build-id","app.baseURL":"/"}',
@@ -110,7 +110,7 @@ describe('useRuntimeConfig', () => {
     const { createRuntimeConfig } = await import('nuxt/internal/runtime-config')
     await import('../src/runtime/runtime-config.ts')
 
-    expect(createRuntimeConfig).toHaveBeenCalledWith(process.env.RUNTIME_CONFIG, { p: { apiSecret: 's' } }, undefined, ['app.buildId'], { 'app.buildId': 'build-id' })
+    expect(createRuntimeConfig).toHaveBeenCalledWith({ apiSecret: '' }, { p: { apiSecret: 's' } }, undefined, ['app.buildId'], { 'app.buildId': 'build-id' })
   })
 
   it('should return the resolved config itself while prerendering', async () => {

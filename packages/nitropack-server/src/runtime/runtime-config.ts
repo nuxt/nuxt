@@ -3,14 +3,10 @@ import type { H3Event } from 'h3'
 import type { NitroRuntimeConfig } from 'nitropack/types'
 
 import { appConfig as _inlineAppConfig } from '#nitro-internal-virtual/app-config'
-import schema, { buildTimeValues, skipEnvPaths } from '#internal/nuxt/runtime-config-schema'
+import schema, { buildTimeValues, runtimeConfig, skipEnvPaths } from '#internal/nuxt/runtime-config-schema'
 import { createRuntimeConfig } from 'nuxt/internal/runtime-config'
 
-// replaced with the serialised runtime config when nitro bundles the server
-// eslint-disable-next-line no-restricted-globals
-const _inlineRuntimeConfig = process.env.RUNTIME_CONFIG as unknown as NitroRuntimeConfig
-
-const resolveRuntimeConfig = createRuntimeConfig(_inlineRuntimeConfig, schema, undefined, skipEnvPaths, buildTimeValues)
+const resolveRuntimeConfig = createRuntimeConfig(runtimeConfig, schema, undefined, skipEnvPaths, buildTimeValues)
 
 let _sharedRuntimeConfig: NitroRuntimeConfig | undefined
 

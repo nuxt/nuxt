@@ -131,8 +131,9 @@ export interface NuxtBuildOutputs {
   /**
    * Module body for the per-component SSR styles map, plus an `inlinedCSS`
    * named export mapping each emitted CSS file whose `<link>` may be dropped at
-   * render time to the groups of module IDs that inline its contents. Defaults
-   * to an empty map for both.
+   * render time to the groups of module IDs that inline its contents, and a
+   * `styleDeps` named export mapping each styled module ID to the styled module
+   * IDs whose CSS must precede it. Defaults to empty maps.
    */
   ssrStyles: () => string | Promise<string>
   /** Serialized client manifest for `vue-bundle-renderer`. */

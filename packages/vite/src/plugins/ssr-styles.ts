@@ -75,18 +75,23 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const cssSourcesByCSSFile = new Map<string, Set<string>>()
   const clientCSSMap: Record<string, Set<string>> = {}
   const emptyCSSModules = new Set<string>()
+  const clientChunkImports = new Map<string, string[]>()
+  const clientChunkModules = new Map<string, string[]>()
 
-  // The ssr build reads all three maps above, which only the client build fills in.
-  addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile', SavedSets>>('ssr-styles', {
+  addClientBuildState<Record<'clientCSSMap' | 'clientImporters' | 'cssSourcesByCSSFile' | 'clientChunkImports' | 'clientChunkModules', SavedSets>>('ssr-styles', {
     save: () => ({
       clientCSSMap: Object.entries(clientCSSMap).map(([id, files]) => [id, [...files]]),
       clientImporters: [...clientImporters].map(([id, importers]) => [id, [...importers]]),
       cssSourcesByCSSFile: [...cssSourcesByCSSFile].map(([file, sources]) => [file, [...sources]]),
+      clientChunkImports: [...clientChunkImports],
+      clientChunkModules: [...clientChunkModules],
     }),
     restore: (state) => {
       for (const [id, files] of state.clientCSSMap) { clientCSSMap[id] = new Set(files) }
       for (const [id, importers] of state.clientImporters) { clientImporters.set(id, new Set(importers)) }
       for (const [file, sources] of state.cssSourcesByCSSFile) { cssSourcesByCSSFile.set(file, new Set(sources)) }
+      for (const [chunk, imports] of state.clientChunkImports ?? []) { clientChunkImports.set(chunk, imports) }
+      for (const [chunk, modules] of state.clientChunkModules ?? []) { clientChunkModules.set(chunk, modules) }
     },
   }, nuxt)
 
@@ -144,6 +149,12 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
   const inlinedCSSConditions = new Map<string, string[][]>()
 
   const serializeInlinedCSSConditions = () => JSON.stringify(Object.fromEntries(inlinedCSSConditions))
+
+  const styleDeps = new Map<string, string[]>()
+
+  const serializeStyleDeps = () => JSON.stringify(Object.fromEntries(
+    [...styleDeps].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
+  ))
 
   /**
    * Decide how a droppable CSS file should be handled, recording a render-time
@@ -302,6 +313,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
 
   // server-side imports (query stripped) of each module
   const ssrImports = new Map<string, Set<string>>()
+  const ssrStaticImports = new Map<string, Set<string>>()
 
   /**
    * Modules reachable from a render with no stylesheet link to fall back to: an island's
@@ -534,6 +546,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             setBuildOutput('ssrStyles', () => [
               `export { default } from ${JSON.stringify(pathToFileURL(stylesPath).href)}`,
               `export const inlinedCSS = ${serializeInlinedCSSConditions()}`,
+              `export const styleDeps = ${serializeStyleDeps()}`,
             ].join('\n'), nuxt)
           }
         },
@@ -601,8 +614,10 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
         },
         generateBundle (outputOptions, bundle) {
           if (environment.name === 'client') {
+            const moduleOwnerChunk = new Map<string, string>()
             for (const chunk of Object.values(bundle)) {
               if (chunk.type !== 'chunk') { continue }
+              clientChunkImports.set(chunk.fileName, [...chunk.imports])
               for (const moduleId of chunk.moduleIds) {
                 const id = stripQuery(moduleId)
                 const importers = clientImporters.get(id) ?? new Set()
@@ -611,6 +626,12 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                   const importerId = stripQuery(importer)
                   if (importerId !== id) {
                     importers.add(importerId)
+                  }
+                }
+                if (!NUXT_COMPONENT_QUERY_RE.test(moduleId) && (isVue(id) || id === clientEntry)) {
+                  const rel = relativeToSrcDir(id)
+                  if (isCSS(moduleId) || !moduleOwnerChunk.has(rel)) {
+                    moduleOwnerChunk.set(rel, chunk.fileName)
                   }
                 }
               }
@@ -631,6 +652,26 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
                     sources.add(cssId)
                   }
                 }
+              }
+            }
+            for (const chunk of Object.values(bundle)) {
+              if (chunk.type !== 'chunk') { continue }
+              const modules: string[] = []
+              const seen = new Set<string>()
+              for (const moduleId of chunk.moduleIds) {
+                const id = stripQuery(moduleId)
+                if (NUXT_COMPONENT_QUERY_RE.test(moduleId) || (!isVue(id) && id !== clientEntry)) { continue }
+                const rel = relativeToSrcDir(id)
+                if (moduleOwnerChunk.get(rel) !== chunk.fileName) { continue }
+                if (seen.has(rel)) {
+                  modules.splice(modules.indexOf(rel), 1)
+                } else {
+                  seen.add(rel)
+                }
+                modules.push(rel)
+              }
+              if (modules.length) {
+                clientChunkModules.set(chunk.fileName, modules)
               }
             }
             return
@@ -692,6 +733,106 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             chunksWithInlinedCSS.add(key)
           }
 
+          styleDeps.clear()
+          const clientEntryId = relativeToSrcDir(clientEntry)
+          const ssrEntryId = relativeToSrcDir(ssrEntry)
+          const normalizeClientId = (id: string) => id === clientEntryId && ssrEntryId in emitted ? ssrEntryId : id
+
+          const styledInChunk = new Map<string, string[]>()
+          const clientOwned = new Set<string>()
+          for (const [chunkFile, modules] of clientChunkModules) {
+            const styled: string[] = []
+            for (const rawId of modules) {
+              const id = normalizeClientId(rawId)
+              if (id in emitted && !clientOwned.has(id)) {
+                clientOwned.add(id)
+                styled.push(id)
+              }
+            }
+            if (styled.length) {
+              styledInChunk.set(chunkFile, styled)
+            }
+          }
+
+          const chunkRepsCache = new Map<string, string[]>()
+          const getChunkReps = (chunkFile: string, visiting: Set<string>): [reps: string[], cyclic: boolean] => {
+            const cached = chunkRepsCache.get(chunkFile)
+            if (cached) { return [cached, false] }
+            const styled = styledInChunk.get(chunkFile)
+            if (styled?.length) {
+              const res = [styled[styled.length - 1]!]
+              chunkRepsCache.set(chunkFile, res)
+              return [res, false]
+            }
+            if (visiting.has(chunkFile)) { return [[], true] }
+            visiting.add(chunkFile)
+            const reps: string[] = []
+            const seen = new Set<string>()
+            let cyclic = false
+            for (const imp of clientChunkImports.get(chunkFile) ?? []) {
+              const [impReps, impCyclic] = getChunkReps(imp, visiting)
+              if (impCyclic) { cyclic = true }
+              for (const rep of impReps) {
+                if (!seen.has(rep)) {
+                  seen.add(rep)
+                  reps.push(rep)
+                }
+              }
+            }
+            visiting.delete(chunkFile)
+            if (!cyclic) {
+              chunkRepsCache.set(chunkFile, reps)
+            }
+            return [reps, cyclic]
+          }
+
+          for (const [chunkFile, styled] of styledInChunk) {
+            const first = styled[0]!
+            const firstDeps: string[] = []
+            const seen = new Set<string>(styled)
+            for (const imp of clientChunkImports.get(chunkFile) ?? []) {
+              const [impReps] = getChunkReps(imp, new Set())
+              for (const rep of impReps) {
+                if (!seen.has(rep)) {
+                  seen.add(rep)
+                  firstDeps.push(rep)
+                }
+              }
+            }
+            if (firstDeps.length) {
+              styleDeps.set(first, firstDeps)
+            }
+            for (let i = 1; i < styled.length; i++) {
+              styleDeps.set(styled[i]!, [styled[i - 1]!])
+            }
+          }
+
+          for (const mod of Object.keys(emitted)) {
+            if (clientOwned.has(mod)) { continue }
+            const deps: string[] = []
+            const seenDeps = new Set<string>([mod])
+            const visited = new Set<string>()
+            const walk = (absId: string) => {
+              if (visited.has(absId)) { return }
+              visited.add(absId)
+              for (const imported of ssrStaticImports.get(absId) ?? []) {
+                const rel = relativeToSrcDir(imported)
+                if (rel in emitted) {
+                  if (!seenDeps.has(rel)) {
+                    seenDeps.add(rel)
+                    deps.push(rel)
+                  }
+                } else {
+                  walk(imported)
+                }
+              }
+            }
+            walk(resolve(nuxt.options.srcDir, mod))
+            if (deps.length) {
+              styleDeps.set(mod, deps)
+            }
+          }
+
           // TODO: remove css from vite preload arrays
 
           const stylesMapEntries = Object.entries(emitted).map(([key, value]) =>
@@ -711,6 +852,7 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
             setBuildOutput('ssrStyles', () => [
               `export default ${genObjectFromRawEntries(envEntries)}`,
               `export const inlinedCSS = ${serializeInlinedCSSConditions()}`,
+              `export const styleDeps = ${serializeStyleDeps()}`,
             ].join('\n'), nuxt)
           }
         },
@@ -719,7 +861,20 @@ export function SSRStylesPlugin (nuxt: Nuxt): Plugin | undefined {
           const importerId = stripQuery(info.id)
           const imports = ssrImports.get(importerId) ?? new Set()
           ssrImports.set(importerId, imports)
-          for (const imported of [...info.importedIds, ...info.dynamicallyImportedIds]) {
+          const staticImporterId = NUXT_COMPONENT_QUERY_RE.test(info.id) ? info.id : importerId
+          const staticImports = ssrStaticImports.get(staticImporterId) ?? new Set()
+          ssrStaticImports.set(staticImporterId, staticImports)
+          for (const imported of info.importedIds) {
+            const id = stripQuery(imported)
+            if (id !== importerId) {
+              imports.add(id)
+            }
+            const staticId = NUXT_COMPONENT_QUERY_RE.test(imported) ? imported : id
+            if (staticId !== staticImporterId) {
+              staticImports.add(staticId)
+            }
+          }
+          for (const imported of info.dynamicallyImportedIds) {
             const id = stripQuery(imported)
             if (id !== importerId) {
               imports.add(id)

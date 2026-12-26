@@ -465,9 +465,15 @@ export async function renderStreamedResponse ({ instance, event, ssrContext, ren
         try {
           await maskPayloadError(ssrContext.payload?.error ?? error)
           if (!NO_SCRIPTS) {
-            ssrContext.head.push({
-              script: renderPayloadJsonScript({ ssrContext, data: ssrContext.payload }),
-            }, { tagPosition: 'bodyClose', tagPriority: 'high' })
+            let script: ReturnType<typeof renderPayloadJsonScript>
+            try {
+              script = renderPayloadJsonScript({ ssrContext, data: ssrContext.payload })
+            } catch {
+              // the payload itself may be what failed, and the error page only needs the error
+              const { error, path, serverRendered } = ssrContext.payload
+              script = renderPayloadJsonScript({ ssrContext, data: { error, path, serverRendered } })
+            }
+            ssrContext.head.push({ script }, { tagPosition: 'bodyClose', tagPriority: 'high' })
           }
           // a tag getter that throws on the error's broken state must not take
           // the payload script with it - the client needs it to render the

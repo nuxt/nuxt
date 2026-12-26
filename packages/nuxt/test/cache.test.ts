@@ -335,6 +335,50 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
     expect(restored.entryIds).not.toBe('export default []')
   })
 
+  it('should restore inline style dependency order on cache hit', { timeout: 300_000 }, async () => {
+    const rootDir = join(tmpDir, 'project-style-deps')
+    const outputDir = join(rootDir, '.output')
+    await mkdir(join(rootDir, 'components'), { recursive: true })
+    await mkdir(join(rootDir, 'pages'), { recursive: true })
+    await writeFile(join(rootDir, 'app.vue'), '<template><NuxtPage /></template>')
+    await writeFile(join(rootDir, 'components/ChildBox.vue'), '<template><div class="child-box" /></template><style>.child-box { color: red }</style>')
+    await writeFile(join(rootDir, 'pages/index.vue'), '<template><ChildBox class="parent" /></template><style>.parent { color: green }</style>')
+    await writeFile(join(rootDir, 'pages/other.vue'), '<template><ChildBox /></template>')
+
+    const buildAndRender = async (buildId: string, expectedBuildId: string) => {
+      const nuxt = await loadNuxt({
+        cwd: rootDir,
+        overrides: {
+          buildId,
+          experimental: { buildCache: true },
+          dev: false,
+          workspaceDir: tmpDir,
+        },
+      })
+      expect(nuxt.options.buildId).toBe(expectedBuildId)
+      await build(nuxt)
+      return {
+        outputs: await resolveBuildOutputs(nuxt),
+        html: await renderIndex(outputDir),
+      }
+    }
+
+    const cold = await buildAndRender('style-deps-1', 'style-deps-1')
+    await rm(outputDir, { recursive: true, force: true })
+    const warm = await buildAndRender('style-deps-2', 'style-deps-1')
+    const extractStyleDeps = (code?: string) => code?.match(/export const styleDeps = (.+)/)?.[1]
+
+    expect(extractStyleDeps(cold.outputs.ssrStyles)).toContain('"pages/index.vue":["components/ChildBox.vue"]')
+    expect(extractStyleDeps(warm.outputs.ssrStyles)).toBe(extractStyleDeps(cold.outputs.ssrStyles))
+    for (const { html } of [cold, warm]) {
+      const css = [...html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)].map(m => m[1]!).join('\n')
+      const childIndex = css.indexOf('.child-box')
+      const parentIndex = css.indexOf('.parent')
+      expect(childIndex).toBeGreaterThan(-1)
+      expect(parentIndex).toBeGreaterThan(childIndex)
+    }
+  })
+
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {
     const rootDir = join(tmpDir, 'project')
     const outputDir = join(rootDir, '.output')

@@ -4,6 +4,8 @@ import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '#app/nuxt'
 import ServerPlaceholder from '#app/components/server-placeholder'
 import { clientOnlySymbol } from '#app/components/client-only'
+import { wrapVaporComponent } from '#app/components/utils'
+import { vapor } from '#build/nuxt.config.mjs'
 
 function createPlaceholder () {
   return createCommentVNode('placeholder')
@@ -28,9 +30,15 @@ export async function createClientPage (loader?: AsyncComponentLoader): Promise<
 
 const cache = new WeakMap()
 
-function pageToClientOnly<T extends ComponentOptions> (component: T) {
+function pageToClientOnly<T extends ComponentOptions> (component: T): Component {
   if (cache.has(component)) {
     return cache.get(component)
+  }
+
+  if (vapor && component.__vapor) {
+    const wrapper = pageToClientOnly(wrapVaporComponent(component))
+    cache.set(component, wrapper)
+    return wrapper
   }
 
   const clone = { ...component }

@@ -122,7 +122,7 @@ catalogs:
     unctx: ^3.0.1
     unhead: ^3.5.5
     vue: ^3.5.48
-    vue-bundle-renderer: ^2.5.0
+    vue-bundle-renderer: ^2.5.1
     vue-router: ^5.7.6
 
   # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime, packages/nitro-compat/src/runtime)
@@ -250,7 +250,7 @@ catalogs:
     unplugin: ^3.8.0
     unrouting: ^0.3.3
     verkit: ^0.5.0
-    vue-bundle-renderer: ^2.5.0
+    vue-bundle-renderer: ^2.5.1
 
   # dev/test/workspace tooling (pinned)
   dev:

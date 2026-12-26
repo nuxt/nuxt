@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { expect } from 'vitest'
 import type { Page } from 'playwright-core'
-import { parse } from 'devalue'
+import { parse, unflatten } from 'devalue'
 import { reactive, ref, shallowReactive, shallowRef } from 'vue'
 import { createError } from 'h3'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
@@ -185,6 +185,11 @@ const revivers = {
 }
 export function parsePayload (payload: string) {
   return parse(payload || '', revivers)
+}
+/** Parse the contents of a `_payload.json`. */
+export function parsePayloadFile (contents: string) {
+  const { buildId, payload } = JSON.parse(contents)
+  return { ...unflatten(payload, revivers), buildId }
 }
 export function parseData (html: string) {
   const regexp = /<script type="application\/json" data-nuxt-data="[^"]+"(?<attrs>[^>]+)>(?<script>.*?)<\/script>/

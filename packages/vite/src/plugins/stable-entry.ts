@@ -10,8 +10,6 @@ import { toArray } from '../utils/index.ts'
 
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
-  let entryChunkFileName: string | undefined
-  const entryStaticImports = new Set<string>()
   let appliesToClient = false
 
   // synchronous when the client build cannot produce an entry file name, so the value can be
@@ -28,30 +26,6 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   return {
     name: 'nuxt:stable-entry',
     apply: () => !nuxt.options.dev && nuxt.options.experimental.entryImportMap,
-    configEnvironment (name, config) {
-      if (name !== 'client' || config.build?.modulePreload === false) {
-        return
-      }
-      const modulePreload = typeof config.build?.modulePreload === 'object' ? config.build.modulePreload : {}
-      const resolveDependencies = modulePreload.resolveDependencies
-      return {
-        build: {
-          modulePreload: {
-            ...modulePreload,
-            // the entry and everything it statically imports are already loaded by the time
-            // any chunk could preload them, and a chunk that reaches them only through
-            // `#entry` does not have their filenames in its hash. Leaving them in the list
-            // would let the same [hash] filename be emitted with different content across
-            // builds. An html host is the build document preloading the entry's own imports,
-            // which it loads immediately, so those are kept
-            resolveDependencies: (filename, deps, context) => {
-              const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
-              return context.hostType === 'js' ? resolved.filter(dep => !entryStaticImports.has(dep)) : resolved
-            },
-          },
-        },
-      }
-    },
     applyToEnvironment (environment) {
       if (environment.name !== 'client') {
         return false
@@ -84,30 +58,26 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
 
       return s.hasChanged() ? generateTransform(s, chunk.fileName) : undefined
     },
+    // Preload lists are written after hashing, so the hash has to identify their format:
+    // removing or changing this value reuses filenames that may be cached with other content.
+    augmentChunkHash: chunk => chunk.dynamicImports.length ? 'preload-without-entry' : undefined,
     generateBundle: {
       order: 'pre',
       handler (_options, bundle) {
-        entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
-        entryStaticImports.clear()
-        const stack = entryChunkFileName ? [entryChunkFileName] : []
-        while (stack.length) {
-          const fileName = stack.pop()!
-          if (entryStaticImports.has(fileName)) { continue }
-          entryStaticImports.add(fileName)
-          const chunk = bundle[fileName]
-          if (chunk?.type === 'chunk') {
-            stack.push(...chunk.imports)
+        const entry = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
+        entryFileName = entry?.startsWith(prefix) ? entry.slice(prefix.length) : entry
+        if (!entry) {
+          return
+        }
+        // Detach the entry from chunks before Vite walks `chunk.imports` for preload lists.
+        // HTML entry chunks keep it so Vite emits their script and stylesheet tags.
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type === 'chunk' && chunk.fileName !== entry && !(chunk.isEntry && chunk.facadeModuleId?.endsWith('.html')) && chunk.imports.includes(entry)) {
+            chunk.imports = chunk.imports.filter(fileName => fileName !== entry)
           }
         }
       },
-    },
-    writeBundle () {
-      let entry = entryChunkFileName
-      const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
-      if (entry?.startsWith(prefix)) {
-        entry = entry.slice(prefix.length)
-      }
-      entryFileName = entry
     },
   }
 }

@@ -372,6 +372,7 @@ export class SSRStylesPlugin {
       setBuildOutput('ssrStyles', () => [
         `export { default } from ${JSON.stringify(pathToFileURL(stylesPath).href)}`,
         'export const inlinedCSS = {}',
+        'export const styleDeps = {}',
       ].join('\n'), this.nuxt)
 
       const entryIds = Array.from(this.chunksWithInlinedCSS).filter(id => entryModules.has(id))

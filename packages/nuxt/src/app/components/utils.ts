@@ -1,5 +1,5 @@
-import { Transition, createStaticVNode, h } from 'vue'
-import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
+import { Transition, createStaticVNode, getCurrentInstance, h, onMounted } from 'vue'
+import type { ComponentInternalInstance, ComponentOptions, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
 import type { RouteLocationNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
@@ -99,6 +99,31 @@ export function isChangingPage (to: RouteLocationNormalized, from: RouteLocation
  */
 export function isVaporSlot (slot: ((...args: any[]) => any) | undefined | null): boolean {
   return !!rawVaporSlotKey && !!slot && !!(slot as any)[rawVaporSlotKey]
+}
+
+/**
+ * Wrap a vapor component, whose setup and render return DOM nodes, in a vdom component that renders
+ * vnodes. A template ref on the wrapper resolves to what the vapor component exposes.
+ */
+export function wrapVaporComponent (component: ComponentOptions): ComponentOptions {
+  return {
+    name: component.name || component.__name,
+    inheritAttrs: false,
+    setup (_props, { attrs, slots, expose }) {
+      const instance = getCurrentInstance()!
+      const exposed = (target: object) => instance.subTree?.component?.exposed ?? target
+      expose(new Proxy({}, {
+        get: (target, key) => Reflect.get(exposed(target), key),
+        has: (target, key) => Reflect.has(exposed(target), key),
+        set: (target, key, value) => Reflect.set(exposed(target), key, value),
+      }))
+      // replace a placeholder before the parent is mounted, so it can use the template ref in `onMounted`
+      onMounted(() => {
+        if (!instance.subTree.component) { instance.update() }
+      })
+      return () => h(component, attrs, slots)
+    },
+  }
 }
 
 const VALID_TAG_RE = /^[a-z][a-z0-9-]*$/i

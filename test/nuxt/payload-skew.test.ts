@@ -1,6 +1,7 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { stringify } from 'devalue'
 import { useNuxtApp, useRuntimeConfig } from '#app/nuxt'
 import { _loadPayload, loadPayload } from '#app/composables/payload'
 import { useRouter } from '#app/composables/router'
@@ -15,7 +16,7 @@ vi.mock('#build/nuxt.config.mjs', async importOriginal => ({
 const reloadNuxtApp = vi.hoisted(() => vi.fn())
 vi.mock('#app/composables/chunk', () => ({ reloadNuxtApp }))
 
-const payloadBody = (buildId: string) => `[{"data":1,"buildId":2},{"key":3},"${buildId}","value"]`
+const payloadBody = (buildId: string) => `{"buildId":"${buildId}","payload":${stringify({ data: { key: 'value' } })}}`
 
 function mockPayload (buildId: string) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(payloadBody(buildId))))
@@ -52,9 +53,19 @@ describe('payloads from another build', () => {
   })
 
   it('should reload for a payload from another build that uses types unknown to this build', async () => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1,"buildId":3},["UnknownType",2],{},"another-build"]')))
+    const unknown = {}
+    const payload = stringify({ data: { unknown } }, { UnknownType: data => data === unknown && 'unknown' })
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(`{"buildId":"another-build","payload":${payload}}`)))
     await useRouter().push('/pre/unknown-type')
     expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/pre/unknown-type', persistState: true })
+  })
+
+  it('should reload for a payload with no build id, from an older version of Nuxt', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response(`[{"data":1,"buildId":2},{"key":3},"${useRuntimeConfig().app.buildId}","value"]`)))
+    await useRouter().push('/isr/no-envelope')
+    expect(fetchSpy.mock.calls.map(([, init]) => init?.cache)).toEqual(['default', 'no-cache'])
+    expect(reloadNuxtApp).toHaveBeenCalledWith({ path: '/isr/no-envelope', persistState: true })
+    expect(useNuxtApp().static.data.key).toBeUndefined()
   })
 
   it('should not reload for a payload from another build once the navigation is superseded', async () => {

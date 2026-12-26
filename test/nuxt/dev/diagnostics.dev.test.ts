@@ -7,6 +7,7 @@ import { preloadComponents } from '#app/composables/preload'
 import { useNuxtApp } from '#app/nuxt'
 import { useAsyncData } from '#app/composables/asyncData'
 import { $cookie, useCookie } from '#app/composables/cookie'
+import { definePayloadReviver } from '#app/composables/payload'
 import { defineKeyedFunctionFactory } from '../../../packages/nuxt/src/compiler/runtime'
 import { withDiagnostics } from '../../capture-console.ts'
 
@@ -189,6 +190,19 @@ describe('compiler macro diagnostics (dev)', () => {
     withDiagnostics(() => {
       expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: \`createUseFetch\` is a compiler macro or compiler-hint helper and cannot be called at runtime. Its arguments are meant to be compiled away.]`)
     }, 'NUXT_E1007')
+  })
+})
+
+describe('payload diagnostics (dev)', () => {
+  it('warns once when a reviver has the name of a built-in type', () => {
+    const revivers = useNuxtApp()._payloadRevivers
+    withDiagnostics(() => {
+      definePayloadReviver('Date', data => data)
+      definePayloadReviver('Date', data => data)
+      definePayloadReviver('DateTime', data => data)
+    }, 'NUXT_E7013')
+    delete revivers.Date
+    delete revivers.DateTime
   })
 })
 

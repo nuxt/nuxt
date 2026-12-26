@@ -9,6 +9,7 @@ import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry, RuntimeConfigSchem
 import { applyRuntimeConfigSchema } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import type { RuntimeConfigIssue } from '../../../nuxt/src/runtime/server/runtime-config/schema.ts'
 import { resolveAppBaseURL } from './base-url.ts'
+import { readNuxtVersion } from '../compatibility.ts'
 import { configDiagnostics } from '../diagnostics/config.ts'
 
 type JSONSchema = Record<string, unknown>
@@ -824,26 +825,148 @@ function isPlainRecord (value: unknown): value is Record<string, unknown> {
  * that do not match their schema.
  */
 export function resolveRuntimeConfig (nuxt: Nuxt): { config: Record<string, any>, issues: RuntimeConfigIssue[] } {
-  const runtimeConfig = (nuxt.options.nitro as NitroConfig).runtimeConfig as Record<string, unknown>
+  const runtimeConfig = (nuxt.options.runtimeConfig ?? (nuxt.options.nitro as NitroConfig | undefined)?.runtimeConfig) as Record<string, unknown>
   const config = klona(runtimeConfig)
-  const nitroExperimental = (nuxt.options.nitro as { experimental?: { envExpansion?: boolean } } | undefined)?.experimental
-  const options = {
-    env: process.env,
-    prefix: 'NITRO_',
-    altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
-    envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
-    skip: getBuildTimeRuntimeConfigPaths(nuxt),
-  }
+  const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
+  const legacy = Number.parseInt(readNuxtVersion(nuxt) ?? '', 10) < 5
+  const options = runtimeConfigEnvOptions(nuxt, runtimeConfig, getBuildTimeRuntimeConfigPaths(nuxt), legacy)
   if (!supportsRuntimeConfigSchemas(nuxt)) {
     return { config: applyEnv(config, options), issues: [] }
   }
-  const infer = (nuxt.options.future?.compatibilityVersion ?? 4) >= 5
   const schema = getRuntimeConfigSchema(runtimeConfig, nuxt.options._runtimeConfigSchemas, { infer })
-  const issues = applyRuntimeConfigSchema(config, schema, options)
+  const issues = applyRuntimeConfigSchema(config, schema, legacy ? singlePrefixOptions(options) : options)
+  if (legacy) {
+    for (const issue of issues) {
+      const nitroEnv = options.prefix + issue.env.slice(options.altPrefix.length)
+      if (process.env[nitroEnv] !== undefined) {
+        issue.env = nitroEnv
+      }
+    }
+  }
   if (!infer) {
     applyEnv(config, options, schema)
   }
   return { config, issues }
+}
+
+function runtimeConfigEnvOptions (nuxt: Nuxt, runtimeConfig: Record<string, unknown>, skip: string[], legacy: boolean) {
+  if (!legacy) {
+    return {
+      env: process.env,
+      prefix: 'NUXT_',
+      altPrefix: 'NUXT_',
+      envExpansion: false,
+      skip,
+    }
+  }
+  const nitroExperimental = (nuxt.options.nitro as { experimental?: { envExpansion?: boolean } } | undefined)?.experimental
+  return {
+    env: process.env,
+    prefix: 'NITRO_',
+    altPrefix: (runtimeConfig.nitro as { envPrefix?: string } | undefined)?.envPrefix ?? process.env.NITRO_ENV_PREFIX ?? 'NUXT_',
+    envExpansion: nitroExperimental?.envExpansion ?? !!process.env.NITRO_ENV_EXPANSION,
+    skip,
+  }
+}
+
+/** Options that give the same values as `options` when only `altPrefix` is read. */
+function singlePrefixOptions (options: ReturnType<typeof runtimeConfigEnvOptions>) {
+  const env = { ...process.env }
+  for (const name in process.env) {
+    if (name.startsWith(options.prefix)) {
+      env[options.altPrefix + name.slice(options.prefix.length)] = process.env[name]
+    }
+  }
+  return { ...options, env, prefix: options.altPrefix, expand: options.envExpansion ? expandUnlessJSON : undefined }
+}
+
+/** Expand `value`, unless it is JSON that `node` may accept, whose strings are expanded once parsed. */
+function expandUnlessJSON (value: string, node: RuntimeConfigSchemaNode): string | undefined {
+  if (!isScalarNode(node)) {
+    try {
+      JSON.parse(value)
+      return
+    } catch {
+      // not JSON, so expanded as a string
+    }
+  }
+  return expandEnv(value)
+}
+
+function isScalarNode (node: RuntimeConfigSchemaNode): boolean {
+  if (typeof node === 'string') {
+    return node !== '*'
+  }
+  return 'e' in node || ('o' in node && node.o.every(isScalarNode))
+}
+
+interface NitroRuntimeConfigHost {
+  options: { runtimeConfig: object, _config: { runtimeConfig?: object } }
+  updateConfig: (config: any) => void | Promise<void>
+  hooks: {
+    hook: (name: any, handler: (argument: any) => void) => unknown
+    afterEach: (handler: (event: { name: string, args: any[] }) => void) => unknown
+  }
+}
+
+/**
+ * Keep the `null` values of the runtime config passed to Nitro, which drops them or replaces them
+ * with `''` when it is created, in `updateConfig` and when it creates the prerenderer. Call this
+ * before any other code can change `nitro.options` or listen to its hooks, so that later changes
+ * are kept.
+ */
+export function keepRuntimeConfigNulls (nitro: NitroRuntimeConfigHost, runtimeConfig: object | undefined, reloadHook: 'build:reload' | 'rollup:reload'): void {
+  restoreRuntimeConfigNulls(nitro.options.runtimeConfig, runtimeConfig)
+  restoreRuntimeConfigNulls(nitro.options._config.runtimeConfig, runtimeConfig)
+
+  let prerendererConfig: object | undefined
+  nitro.hooks.afterEach(({ name, args }) => {
+    if (name === 'prerender:config') {
+      prerendererConfig = klona(args[0].runtimeConfig)
+    }
+  })
+  nitro.hooks.hook('prerender:init', (prerenderer: NitroRuntimeConfigHost) => {
+    restoreRuntimeConfigNulls(prerenderer.options.runtimeConfig, prerendererConfig)
+  })
+
+  let updated: object | undefined
+  const restoreUpdated = () => {
+    restoreRuntimeConfigNulls(nitro.options.runtimeConfig, updated)
+    updated = undefined
+  }
+  const updateConfig = nitro.updateConfig
+  nitro.updateConfig = async (config) => {
+    updated = klona(config.runtimeConfig || nitro.options.runtimeConfig)
+    try {
+      await updateConfig(config)
+    } finally {
+      // an earlier `reloadHook` listener that throws keeps the one below from running
+      restoreUpdated()
+    }
+  }
+  nitro.hooks.hook(reloadHook, restoreUpdated)
+}
+
+/** Arrays whose length changed are left as they are, as their items no longer line up. */
+export function restoreRuntimeConfigNulls (target: unknown, source: unknown): void {
+  if (Array.isArray(target) && Array.isArray(source)) {
+    if (target.length !== source.length) {
+      return
+    }
+  } else if (!isPlainRecord(target) || !isPlainRecord(source)) {
+    return
+  }
+  const values = target as Record<string, unknown>
+  for (const [key, value] of Object.entries(source)) {
+    if (key === '__proto__') {
+      continue
+    }
+    if (value === null && (values[key] === undefined || values[key] === '')) {
+      values[key] = null
+    } else {
+      restoreRuntimeConfigNulls(values[key], value)
+    }
+  }
 }
 
 export function supportsRuntimeConfigSchemas (nuxt: Nuxt): nuxt is Nuxt & { options: { _runtimeConfigSchemas: NonNullable<Nuxt['options']['_runtimeConfigSchemas']> } } {
@@ -935,13 +1058,17 @@ function applyEnv (obj: Record<string, any>, opts: EnvOptions, schema?: RuntimeC
       obj[key] = envValue ?? obj[key]
     }
     if (opts.envExpansion && typeof obj[key] === 'string') {
-      obj[key] = obj[key].replace(ENV_EXPANSION_RE, (match: string, name: string) => process.env[name] || match)
+      obj[key] = expandEnv(obj[key])
     }
   }
   return obj
 }
 
 const ENV_EXPANSION_RE = /\{\{([^{}]*)\}\}/g
+
+function expandEnv (value: string): string {
+  return value.replace(ENV_EXPANSION_RE, (match, name: string) => process.env[name] || match)
+}
 
 function isObject (value: unknown): value is Record<string, any> {
   return typeof value === 'object' && !Array.isArray(value)

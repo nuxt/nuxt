@@ -24,7 +24,7 @@ import { callOnce } from '#app/composables/once'
 import { useLoadingIndicator } from '#app/composables/loading-indicator'
 import { useRouteAnnouncer } from '#app/composables/route-announcer'
 import { useAnnouncer } from '#app/composables/announcer'
-import { encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
+import { addRouteMiddleware, encodeRoutePath, encodeURL, onBeforeRouteLeave, onBeforeRouteUpdate, resolveRouteObject, useRouter } from '#app/composables/router'
 import { useRuntimeHook } from '#app/composables/runtime-hook'
 import { loadPayload, preloadPayload, shouldLoadPayload } from '#app/composables/payload'
 import { NuxtPage } from '#components'
@@ -1238,7 +1238,7 @@ describe('compiled route rules', () => {
   })
 
   it('should only use `force-cache` for immutable prerendered payloads', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{"payload":[{"data":1},{}]}')))
     try {
       await loadPayload('/pre/thing')
       expect(fetchSpy.mock.calls[0]![1]).toMatchObject({ cache: 'force-cache' })
@@ -1255,7 +1255,7 @@ describe('compiled route rules', () => {
   })
 
   it('should match route rules once per payload load', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('[{"data":1},{}]')))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(new Response('{"payload":[{"data":1},{}]}')))
     try {
       routeRulesMatcher.calls = 0
       await loadPayload('/pre/matched', { fresh: true })
@@ -2239,6 +2239,17 @@ describe('callOnce', () => {
       await navigateTo('/test')
       await execute()
       expect(fn).toHaveBeenCalledTimes(2)
+    })
+
+    it.runIf(options?.mode === 'navigation')('should not rerun after middleware refuses a navigation', async () => {
+      const fn = vi.fn()
+      const execute = () => callOnce('refused-nav', fn, options)
+      onTestFinished(addRouteMiddleware(to => to.path !== '/refused-nav'))
+
+      await execute()
+      await navigateTo('/refused-nav')
+      await execute()
+      expect(fn).toHaveBeenCalledTimes(1)
     })
 
     it.runIf(options?.mode === 'navigation')('should rerun on every consecutive navigation', async () => {
