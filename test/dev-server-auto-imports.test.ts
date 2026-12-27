@@ -167,20 +167,20 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
     await expect($fetch('/api/auto-import')).resolves.toEqual({ greeting: 'hello-v1', shared: 'shared-v1' })
     const reloads = probe!.reloads()
 
-    fixture.replace('server/utils/greeting.ts', 'hello-v1', 'hello-v2')
+    fixture.writeAtomic('server/utils/greeting.ts', fixture.read('server/utils/greeting.ts').replace('hello-v1', 'hello-v2'))
     await expect.poll(
       () => $fetch<{ greeting: string }>('/api/auto-import').then(r => r.greeting),
       { timeout: 15_000 },
     ).toBe('hello-v2')
     expect(probe!.reloads()).toBe(reloads)
 
-    fixture.write('server/types/info.ts', 'export interface ServerInfo { id: string }\nexport interface AddedServerInfo { ok: boolean }\n')
+    fixture.writeAtomic('server/types/info.ts', 'export interface ServerInfo { id: string }\nexport interface AddedServerInfo { ok: boolean }\n')
     await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).toContain('AddedServerInfo')
     expect(readServerType('types/server-globals.d.ts')).toContain('AddedServerInfo')
     expect(readServerType('types/server-imports.d.ts')).toContain('AddedServerInfo')
     expect(probe!.reloads()).toBe(reloads)
 
-    fixture.write('shared/types/shared.ts', 'export interface SharedInfo { name: string }\nexport interface AddedSharedInfo { count: number }\n')
+    fixture.writeAtomic('shared/types/shared.ts', 'export interface SharedInfo { name: string }\nexport interface AddedSharedInfo { count: number }\n')
     await expect.poll(
       () => readBuildType('types/shared-imports.d.ts'),
       { timeout: 15_000 },

@@ -1,4 +1,4 @@
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'pathe'
 import { isNitropack } from './matrix'
 
@@ -61,6 +61,13 @@ export function editFixture (fixtureDir: string) {
     writeFileSync(remember(file), contents)
   }
 
+  /** Write `file` in one step. `write` empties it first, and a server that reads it then sees its exports removed. */
+  function writeAtomic (file: string, contents: string): void {
+    const temporary = join(fixtureDir, 'node_modules/.fixture-write')
+    writeFileSync(temporary, contents)
+    renameSync(temporary, remember(file))
+  }
+
   function remove (file: string): void {
     rmSync(remember(file), { force: true })
   }
@@ -92,5 +99,5 @@ export function editFixture (fixtureDir: string) {
     write(file, contents.replace(needle, replacement))
   }
 
-  return { fixtureDir, positionOf, read, remove, replace, restore, write }
+  return { fixtureDir, positionOf, read, remove, replace, restore, write, writeAtomic }
 }
