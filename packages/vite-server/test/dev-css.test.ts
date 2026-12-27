@@ -4,13 +4,14 @@ import type { Nuxt, NuxtRequestContext } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
 import { setupDevServer } from '../src/dev.ts'
-import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED, connectDevClientCss, getDevClientCss, setDevClientCss } from '../src/runtime/dev-css.ts'
+import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED, DEV_CLIENT_CSS_SEEDED, connectDevClientCss, getDevClientCss, setDevClientCss } from '../src/runtime/dev-css.ts'
 import { createFetchHandler } from '../src/runtime/renderer.ts'
 import type { NuxtRenderer } from '../src/runtime/renderer.ts'
 
-function createHotBridge () {
+/** `latency` delays the messages the server sends, in order. */
+function createHotBridge (latency = 0) {
   const clientListeners = new Map<string, Set<(payload: unknown) => void>>()
-  const serverListeners = new Map<string, Set<() => void>>()
+  const serverListeners = new Map<string, Set<(payload: unknown) => void>>()
   const disposeCallbacks: Array<() => void> = []
 
   const clientHot = {
@@ -25,10 +26,10 @@ function createHotBridge () {
     off (event: string, listener: (payload: unknown) => void) {
       clientListeners.get(event)?.delete(listener)
     },
-    send (event: string) {
+    send (event: string, data?: unknown) {
       queueMicrotask(() => {
         for (const listener of serverListeners.get(event) ?? []) {
-          listener()
+          listener(data)
         }
       })
     },
@@ -38,7 +39,7 @@ function createHotBridge () {
   }
 
   const serverHot = {
-    on (event: string, listener: () => void) {
+    on (event: string, listener: (payload: unknown) => void) {
       let set = serverListeners.get(event)
       if (!set) {
         set = new Set()
@@ -47,8 +48,15 @@ function createHotBridge () {
       set.add(listener)
     },
     send (event: string, data: unknown) {
-      for (const listener of clientListeners.get(event) ?? []) {
-        listener(data)
+      const deliver = () => {
+        for (const listener of clientListeners.get(event) ?? []) {
+          listener(data)
+        }
+      }
+      if (latency) {
+        setTimeout(deliver, latency)
+      } else {
+        deliver()
       }
     },
   }
@@ -65,8 +73,8 @@ function createHotBridge () {
   }
 }
 
-function setupWorkerEnvironment (modules = new Map<string, DevCssModuleNode>()) {
-  const bridge = createHotBridge()
+function setupWorkerEnvironment (modules = new Map<string, DevCssModuleNode>(), latency?: number) {
+  const bridge = createHotBridge(latency)
   const workerEnv = {
     mode: 'dev' as const,
     config: { consumer: 'server' as const },
@@ -152,6 +160,19 @@ describe('dev client css over the hot channel', () => {
     })
   })
 
+  it('waits for the styles of a module that is evaluated before they are pushed', async () => {
+    const pageStyle = '/app/pages/styled.vue?vue&type=style&index=0&lang.css'
+    const worker = setupWorkerEnvironment(new Map(), 20)
+    bridges.push(worker.bridge)
+    vi.stubGlobal('__TEST_HOT__', worker.bridge.clientHot)
+
+    connectDevClientCss()
+    expect(await getDevClientCss()).toEqual([])
+
+    worker.triggerCssTransform(pageStyle, '/app/pages/styled.vue')
+    expect(await getDevClientCss()).toEqual([pageStyle])
+  })
+
   it('supplies dev css to error page renders without caller context', async () => {
     const errorStyle = '/app/error.vue?vue&type=style&index=0&lang.css'
     const worker = setupWorkerEnvironment(new Map([
@@ -218,6 +239,7 @@ describe('dev client css over the hot channel', () => {
   it('isolates the css of separate in-process environment module instances', async () => {
     vi.resetModules()
     const firstBridge = trackedBridge()
+    firstBridge.serverHot.on(DEV_CLIENT_CSS_SEED, seed => firstBridge.serverHot.send(DEV_CLIENT_CSS_SEEDED, seed))
     vi.stubGlobal('__TEST_HOT__', firstBridge.clientHot)
     const first = await import('../src/runtime/dev-css.ts')
     first.connectDevClientCss()
@@ -226,6 +248,7 @@ describe('dev client css over the hot channel', () => {
 
     vi.resetModules()
     const secondBridge = trackedBridge()
+    secondBridge.serverHot.on(DEV_CLIENT_CSS_SEED, seed => secondBridge.serverHot.send(DEV_CLIENT_CSS_SEEDED, seed))
     vi.stubGlobal('__TEST_HOT__', secondBridge.clientHot)
     const second = await import('../src/runtime/dev-css.ts')
     second.connectDevClientCss()
