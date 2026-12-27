@@ -718,7 +718,10 @@ export function _createUseFetch<
         ...fetchOptions,
         cache: computed(() => {
           const cache = toValue(fetchOptions.cache)
-          return cache === false ? 'no-store' : cache
+          if (typeof cache === 'boolean') {
+            return cache ? undefined : 'no-store'
+          }
+          return cache
         }),
       })
 

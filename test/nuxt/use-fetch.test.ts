@@ -54,6 +54,21 @@ describe('useFetch', () => {
     expect(customFetch).toHaveBeenLastCalledWith('/api/test', expect.objectContaining({ cache: 'reload' }))
   })
 
+  it('should ignore cache: true for backwards compatibility', async () => {
+    const customFetch = vi.fn().mockResolvedValue('ok')
+
+    await useFetch('/api/test', {
+      key: 'cache-true',
+      cache: true as unknown as false,
+      $fetch: customFetch as unknown as typeof $fetch,
+    })
+
+    expect(customFetch).toHaveBeenLastCalledWith(
+      '/api/test',
+      expect.objectContaining({ cache: undefined }),
+    )
+  })
+
   it('should match with/without computed values', async () => {
     const nuxtApp = useNuxtApp()
     const getPayloadEntries = () => Object.keys(nuxtApp.payload.data).length
