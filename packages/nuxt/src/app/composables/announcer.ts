@@ -21,11 +21,12 @@ export type NuxtAnnouncer = {
 /** @internal */
 export function createAnnouncer (opts: NuxtAnnouncerOpts = {}): NuxtAnnouncer {
   const message = shallowRef('')
-  const politeness = shallowRef<AnnouncerPoliteness>(opts.politeness || 'polite')
+  const defaultPoliteness: AnnouncerPoliteness = opts.politeness || 'polite'
+  const politeness = shallowRef<AnnouncerPoliteness>(defaultPoliteness)
   let restore: ReturnType<typeof setTimeout> | undefined
   let pendingMessage: string | undefined
 
-  function set (messageValue: string = '', politenessSetting: AnnouncerPoliteness = 'polite') {
+  function set (messageValue: string = '', politenessSetting: AnnouncerPoliteness = defaultPoliteness) {
     clearTimeout(restore)
     politeness.value = politenessSetting
     // a live region is only announced when its content changes
@@ -53,7 +54,7 @@ export function createAnnouncer (opts: NuxtAnnouncerOpts = {}): NuxtAnnouncer {
       clearTimeout(restore)
       pendingMessage = undefined
       message.value = ''
-      politeness.value = opts.politeness || 'polite'
+      politeness.value = defaultPoliteness
     },
   }
 }
