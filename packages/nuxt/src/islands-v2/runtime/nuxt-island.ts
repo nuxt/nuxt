@@ -1,5 +1,5 @@
 import type { DefineSetupFnComponent, PropType, Slot, SlotsType, VNode } from 'vue'
-import { createStaticVNode, defineComponent, getCurrentInstance, onBeforeMount, onBeforeUpdate, onMounted, shallowReactive, shallowRef, toRaw, useId, watch } from 'vue'
+import { defineComponent, getCurrentInstance, onBeforeMount, onBeforeUpdate, onMounted, shallowReactive, shallowRef, toRaw, useId, watch } from 'vue'
 import type { MarkerSet, NuxtAppLiterals, NuxtIslandResponse } from '#app/types'
 import { type NuxtApp, useNuxtApp } from '#app/nuxt'
 import { createError, isNuxtError } from '#app/composables/error'
@@ -7,7 +7,7 @@ import { useIslandFetch } from '#app/components/island-fetch'
 import { stripIslandScopeId, withIslandScopeId } from '#app/components/utils'
 import { renderDiagnostics } from '#app/diagnostics/render'
 import type { RemoteIsland } from './vnode/dom-walker'
-import { staticIslandOf } from './vnode/static-island'
+import { staticIslandOf, staticTreeOf } from './vnode/static-island'
 import { type MarkerNonces, createMarkerNonce, createMarkerSet, readMarkerNonces } from './utils/marker-nonces'
 import { rebindMarkers } from './utils/marker-rebind'
 import { readChunkPaths, readRemoteResponse } from './utils/remote'
@@ -119,7 +119,7 @@ const NuxtIsland = defineComponent({
           const applied = ++appliedResponses
           const key = islandKey.value
           if (!holdsNonces(html, markerNonces)) {
-            show(createStaticVNode(html, 1))
+            show(staticTreeOf(html, tree!.value))
           } else {
             const { htmlToVNode } = await import('./vnode/client')
             // A response applied meanwhile is newer, and one for props the island no longer has is stale.

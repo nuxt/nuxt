@@ -1,4 +1,4 @@
-import { Fragment, createElementVNode, createStaticVNode } from 'vue'
+import { Fragment, Static, createCommentVNode, createElementVNode, createStaticVNode } from 'vue'
 import type { VNode } from 'vue'
 import { escapeHtml } from '@vue/shared'
 
@@ -46,4 +46,21 @@ export function staticIslandOf (start: Node): StaticIsland | undefined {
     }
     count++
   }
+}
+
+/**
+ * The tree of a fetched island whose HTML carries no marker comments.
+ */
+export function staticTreeOf (html: string, previous: VNode | undefined): VNode {
+  // empty response
+  if (!html) { return createCommentVNode() }
+  // if preview is static and matches the HTML, reuse it
+  if (previous?.type === Static && previous.children === html && (previous.el as Node | null)?.nodeType === Node.ELEMENT_NODE) { return previous }
+  const vnode = createStaticVNode(html, 1)
+
+  // assign a unique key to force Vue to replace the previous tree instead of patching it.
+  vnode.key = Symbol()
+  // Vue rebuilds a cloned vnode's key from its props, so the key is kept there too.
+  vnode.props = { key: vnode.key }
+  return vnode
 }
