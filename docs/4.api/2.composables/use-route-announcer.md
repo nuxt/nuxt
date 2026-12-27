@@ -38,9 +38,9 @@ It hooks into Unhead's `dom:rendered` hook to read the page's title and set it a
 
 ## Methods
 
-### `set(message, politeness = "polite")`
+### `set(message, politeness?)`
 
-Sets the message to announce with its urgency level.
+Sets the message to announce with its urgency level. When `politeness` is omitted, the current one is used: the `politeness` option initially, or the one last set by `set`, `polite` or `assertive`.
 
 ### `polite(message)`
 
