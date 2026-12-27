@@ -211,6 +211,8 @@ class NativeRuntime {
   #nodes = new Map<string, ModuleNode>()
   /** The names imported from each module. */
   #names = new Map<string, Set<string>>()
+  /** The names each module exported when Node could first load it, as the exports of a binding cannot change. */
+  #exports = new Map<string, Set<string>>()
   #pending = new Set<string>()
   /** Modules with at least one static import. */
   #staticModules = new Set<string>()
@@ -371,11 +373,12 @@ class NativeRuntime {
     await this.#addPending()
     const previous = new Map([...this.#nodes].map(([id, { module }]) => [id, module.code]))
     this.#classify()
+    const isMissingExport = [...this.#exports].some(([id, names]) => this.#nodes.get(id)!.module.names.some(name => !names.has(name) && this.#names.get(id)!.has(name)))
 
     const excluded = this.#excluded.size
     this.#exclude()
-    if (this.#excluded.size !== excluded) {
-      // a file that Node has loaded cannot be loaded with Vite in the same server
+    // a file that Node has loaded cannot be loaded with Vite in the same server
+    if (isMissingExport || this.#excluded.size !== excluded) {
       this.#restart()
       return
     }
@@ -512,6 +515,7 @@ class NativeRuntime {
       node.module.code = native.has(id) ? node.code : undefined
       node.module.isLazy = !this.#staticModules.has(id)
       node.module.names = [...names.get(id)!].filter(name => IDENTIFIER_RE.test(name))
+      if (!this.#exports.has(id)) { this.#exports.set(id, new Set(node.module.names)) }
     }
   }
 

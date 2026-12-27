@@ -419,6 +419,24 @@ describe('NativeRuntimePlugin', () => {
     expect(callHook.mock.calls).toEqual([['restart']])
   })
 
+  it('restarts the dev server when a module starts to import another name from one that is loaded', async () => {
+    const modules: Record<string, string> = {
+      '#build/nuxt.config.mjs': 'import { b } from "#build/b"\nexport const appId = b',
+      '#build/b': 'export const b = 1',
+    }
+    const environment = createEnvironment({ modules })
+    const { api, callHook } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+
+    modules['#build/b'] = 'export const b = 1\nexport const extra = 2'
+    await api!.refresh()
+    expect(callHook).not.toHaveBeenCalled()
+
+    modules['#build/nuxt.config.mjs'] = 'import { extra } from "#build/b"\nexport const appId = extra'
+    await api!.refresh()
+    expect(callHook.mock.calls).toEqual([['restart']])
+  })
+
   it('restarts the dev server when a server file starts to reach the project', async () => {
     const modules: Record<string, string> = { 'nuxt/internal/renderer-plugins': 'export default []' }
     const environment = createEnvironment({ modules })
