@@ -1,4 +1,5 @@
-import { resolve } from 'pathe'
+import { isAbsolute, resolve } from 'pathe'
+import { withTrailingSlash } from 'ufo'
 import { normalizeModuleTranspilePath, resolveFiles, resolveModuleWithOptions } from '@nuxt/kit'
 import type { Nuxt, NuxtModule } from '@nuxt/schema'
 import escapeStringRegexp from 'escape-string-regexp'
@@ -38,13 +39,21 @@ export async function resolveModules (nuxt: Nuxt) {
   const modules = new Map<string | NuxtModule, Record<string, any>>()
   const paths = new Set<string>()
   const resolvedModulePaths = new Set<string>()
+  // `modules` keys a layer's module by its resolved path, so the definitions seen are tracked apart
+  const registeredModules = new Set<string | NuxtModule>()
 
-  const register = (module: Parameters<typeof resolveModuleWithOptions>[0], skipRegistered: boolean) => {
-    const resolvedModule = resolveModuleWithOptions(module, nuxt)
-    if (!resolvedModule || (skipRegistered && modules.has(resolvedModule.module)) || (resolvedModule.resolvedPath && resolvedModulePaths.has(resolvedModule.resolvedPath))) {
+  const register = (module: Parameters<typeof resolveModuleWithOptions>[0], skipRegistered: boolean, layerDir?: string) => {
+    const resolvedModule = resolveModuleWithOptions(module, nuxt, layerDir && withTrailingSlash(layerDir))
+    if (!resolvedModule || (skipRegistered && registeredModules.has(resolvedModule.module)) || (resolvedModule.resolvedPath && resolvedModulePaths.has(resolvedModule.resolvedPath))) {
       return
     }
-    modules.set(resolvedModule.module, resolvedModule.options)
+    // install an extended layer's module by the path it resolves to from that layer, as the bare
+    // name would later resolve from the project and Nuxt first and could pick another version
+    const key = layerDir && typeof resolvedModule.module === 'string' && resolvedModule.resolvedPath && isAbsolute(resolvedModule.resolvedPath)
+      ? resolvedModule.resolvedPath
+      : resolvedModule.module
+    modules.set(key, resolvedModule.options)
+    registeredModules.add(resolvedModule.module)
     const path = resolvedModule.resolvedPath || resolvedModule.module
     if (typeof path === 'string') {
       resolvedModulePaths.add(path)
@@ -52,8 +61,9 @@ export async function resolveModules (nuxt: Nuxt) {
   }
 
   for (const config of nuxt.options._layers.map(layer => layer.config).reverse()) {
+    const layerDir = config.rootDir === nuxt.options.rootDir ? undefined : config.rootDir
     for (const module of config.modules ?? []) {
-      register(module, false)
+      register(module, false, layerDir)
     }
 
     const modulesDir = resolve(config.srcDir, (config.rootDir === nuxt.options.rootDir ? nuxt.options.dir : config.dir)?.modules || 'modules')

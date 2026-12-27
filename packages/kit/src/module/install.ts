@@ -250,8 +250,9 @@ async function installModuleInContext (moduleToInstall: string | NuxtModule, { n
 export function resolveModuleWithOptions (
   definition: NuxtModule<any> | string | false | undefined | null | [(NuxtModule | string)?, Record<string, any>?],
   nuxt: Nuxt,
+  parentPath?: string,
 ): { resolvedPath?: string, module: string | NuxtModule<any>, options: Record<string, any> } | undefined {
-  return resolveModuleDefinition(definition, nuxt)
+  return resolveModuleDefinition(definition, nuxt, parentPath)
 }
 
 function resolveModuleDefinition (
