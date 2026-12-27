@@ -284,6 +284,19 @@ describe('native loader', () => {
     expect(stack).toContain(`${pathToFileURL(join(root, 'stack/runtime/entry.mjs')).href}:2:`)
   })
 
+  it('loads a module that is only imported dynamically again after it has failed', async () => {
+    const files = { 'runtime/entry.mjs': 'export const read = () => import("#app-manifest").then(module => module.id, error => error.message)' }
+    expect(await run('lazy-failed', files, { '#app-manifest': { ...live('id'), isLazy: true } }, `
+      let value = 'broken'
+      loader.install(manifest)
+      loader.setLoader('a', async () => { if (value.startsWith('broken')) { throw new Error(value) } return { id: value } })
+      const { read } = await load('entry.mjs')
+      const render = () => loader.loadApp('a').then(read, error => 'not created: ' + error.message)
+      result = [await render()]
+      for (value of ['fixed', 'edited', 'broken again', 'fixed again']) { result.push(await render()) }
+    `)).toEqual(['broken', 'fixed', 'edited', 'broken again', 'fixed again'])
+  })
+
   it('evaluates runtime files once for each dev server', async () => {
     const files = { 'runtime/entry.mjs': 'export const state = {}\nexport const version = __VERSION__' }
     expect(await run('isolation', files, {}, `

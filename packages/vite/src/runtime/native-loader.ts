@@ -19,6 +19,8 @@ interface Runtime {
   namespaces: Map<string, Namespace>
   /** Bindings whose module was not evaluated yet when they were created, because of an import cycle. */
   uninitialized: Array<() => void>
+  /** The number of times each module that is imported dynamically has failed to load. */
+  failures: Map<string, number>
   updates: number
   /** The errors of modules that could not be replaced. */
   errors: Map<string, unknown>
@@ -47,7 +49,7 @@ let hooks: ReturnType<typeof registerHooks> | undefined
 export function install (manifest: NativeManifest): void {
   if (runtimes.has(manifest.id)) { return }
   hooks ??= registerHooks({ resolve, load: loadSource })
-  runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], updates: 0, errors: new Map(), pendingUpdate: Promise.resolve() })
+  runtimes.set(manifest.id, { manifest, bindings: new Map(), namespaces: new Map(), uninitialized: [], failures: new Map(), updates: 0, errors: new Map(), pendingUpdate: Promise.resolve() })
   for (const id of manifest.replaces ?? []) { replaced.add(id) }
   for (const [id, callbacks] of waiting) {
     if (!runtimes.has(id) && !replaced.has(id)) { continue }
@@ -104,8 +106,15 @@ export async function loadApp (id: string): Promise<void> {
     if (!next.length) { break }
     // a module can depend on the side effects of those imported before it
     for (const [id, set] of next) {
+      const { isLazy, request } = modules[id] as NativeModule
       bound.add(id)
-      set(await runtime.load!((modules[id] as NativeModule).request))
+      try {
+        set(await runtime.load!(request))
+      } catch (error) {
+        if (!isLazy) { throw error }
+        // only the code that imports it depends on it
+        unbindLazy(runtime, id)
+      }
     }
   }
   // modules can change while others are loading
@@ -167,7 +176,18 @@ export function register (id: string, module: string, set: (namespace: Namespace
 /** Set the exports of a binding that is imported dynamically, which is after the others are set. */
 export async function bindLazy (id: string, module: string): Promise<void> {
   const runtime = runtimes.get(id)!
-  runtime.bindings.get(module)!(await runtime.load!((runtime.manifest.modules[module] as NativeModule).request))
+  try {
+    runtime.bindings.get(module)!(await runtime.load!((runtime.manifest.modules[module] as NativeModule).request))
+  } catch (error) {
+    unbindLazy(runtime, module)
+    throw error
+  }
+}
+
+/** Create a new binding the next time a module is imported dynamically, as Node does not evaluate one that failed again. */
+function unbindLazy ({ bindings, failures }: Runtime, module: string): void {
+  bindings.delete(module)
+  failures.set(module, (failures.get(module) ?? 0) + 1)
 }
 
 /** Create each app with the latest version of the modules it uses. */
@@ -227,7 +247,8 @@ const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
   const module = modules[specifier]
   if (typeof module === 'string') { return resolveFile(module) }
   if (module) {
-    return { url: withRuntime(MODULE_PREFIX + encodeURIComponent(specifier), id), format: 'module', shortCircuit: true }
+    const failures = runtime.failures.get(specifier)
+    return { url: withRuntime(MODULE_PREFIX + encodeURIComponent(specifier), id) + (failures ? `&retry=${failures}` : ''), format: 'module', shortCircuit: true }
   }
   return resolveWithNode(packages[specifier] ?? specifier)
 }
