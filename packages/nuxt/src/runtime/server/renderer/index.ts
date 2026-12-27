@@ -29,7 +29,7 @@ import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } 
 import { isRenderLoop, isRenderingError, runInErrorRender, runInRender } from './render-context'
 import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
-import { allowInlineScripts, applyCsp, createCspRenderState, isStoredResponse } from './csp'
+import { allowInlineScripts, applyCsp, clearCspNonceIfStored, createCspRenderState } from './csp'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
 import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
@@ -390,8 +390,8 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   }
 
   // the page may have set a header that lets a CDN store the response
-  if (NUXT_CSP && cspState && isStoredResponse(event, routeOptions)) {
-    cspState.nonce = undefined
+  if (NUXT_CSP && cspState) {
+    clearCspNonceIfStored(cspState, event, ssrContext, routeOptions)
   }
 
   // TODO: migrate to `ssrContext.head.render()` once `renderSSRHeadOptions` (e.g. `omitLineBreaks`) can be passed to `createServerHead` at construction time.
