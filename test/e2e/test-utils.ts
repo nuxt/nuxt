@@ -4,6 +4,7 @@ import { test as base, expect as baseExpect } from '@nuxt/test-utils/playwright'
 import type { Page } from '@playwright/test'
 import { fetch } from 'ofetch'
 import { joinURL } from 'ufo'
+import { closeInProcessNuxt } from '../single-dev-server'
 
 export interface MatrixOptions {
   isDev: boolean
@@ -34,6 +35,10 @@ export function consoleLogs (page: Page): ConsoleLog[] {
 }
 
 const test = base.extend<{ fetch: (path: string) => Promise<Response> } & MatrixOptions>({
+  _nuxtHooks: [async ({ _nuxtHooks }, use) => {
+    await closeInProcessNuxt(_nuxtHooks.ctx)
+    await use(_nuxtHooks)
+  }, { scope: 'worker' }],
   isDev: [false, { option: true }],
   builder: ['vite' as const, { option: true }],
   fetch: async ({ _nuxtHooks }, use) => {
