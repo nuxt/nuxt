@@ -229,10 +229,9 @@ describe.skipIf(!runs)('dev ssr stack mapping across edits', () => {
     const start = fixture.positionOf(file, 'new Error')
 
     async function expectFrameAt (line: number) {
-      await expect.poll(async () => frameAt((await renderErrorPage(path)).report, file)?.line, { timeout: 15_000 }).toBe(line)
-      const frame: Frame = frameAt((await renderErrorPage(path)).report, file)!
-      expect(frame.column).toBe(start.column)
-      expect(frame.snippet?.lines[frame.line! - frame.snippet.start]).toContain('throw new Error')
+      let frame: Frame | undefined
+      await expect.poll(async () => frame = frameAt((await renderErrorPage(path)).report, file), { timeout: 15_000 }).toMatchObject({ line, column: start.column })
+      expect(frame!.snippet?.lines[line - frame!.snippet.start]).toContain('throw new Error')
     }
 
     await expectFrameAt(start.line)
