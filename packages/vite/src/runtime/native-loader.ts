@@ -11,6 +11,8 @@ interface Runtime {
   manifest: NativeManifest
   load?: LoadWithVite
   onFailure?: () => void
+  /** The function that creates the app, from the latest entry. */
+  createApp?: (...args: unknown[]) => unknown
   /** Whether runtime files could not be evaluated, which Node does not retry. */
   hasFailed?: boolean
   /** Sets the exports of each binding that has been imported, by the id of its module. */
@@ -192,8 +194,11 @@ function unbindLazy ({ bindings, failures }: Runtime, module: string): void {
 
 /** Create each app with the latest version of the modules it uses. */
 function bindApp (id: string, module: Namespace): Namespace {
-  const createApp = module.default
-  return typeof createApp === 'function' ? { ...module, default: (...args: unknown[]) => loadApp(id).then(() => createApp(...args)) } : module
+  if (typeof module.default !== 'function') { return module }
+  const runtime = runtimes.get(id)!
+  runtime.createApp = module.default as Runtime['createApp']
+  // loading the app can replace the function
+  return { ...module, default: (...args: unknown[]) => loadApp(id).then(() => runtime.createApp!(...args)) }
 }
 
 function withRuntime (url: string, id: string): string {

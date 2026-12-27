@@ -297,6 +297,20 @@ describe('native loader', () => {
     `)).toEqual(['broken', 'fixed', 'edited', 'broken again', 'fixed again'])
   })
 
+  it('creates an app with the entry that was loaded for it', async () => {
+    const files = { 'runtime/entry.mjs': 'import createApp from "nuxt/internal/entry"\nexport const render = () => createApp()' }
+    expect(await run('entry', files, { 'nuxt/internal/entry': live() }, `
+      let version = 1
+      loader.install(manifest)
+      loader.setLoader('a', async () => { const loaded = version; return { default: () => loaded } })
+      await loader.loadApp('a')
+      const { render } = await load('entry.mjs')
+      result = [await render()]
+      version = 2
+      result.push(await render())
+    `)).toEqual([1, 2])
+  })
+
   it('evaluates runtime files once for each dev server', async () => {
     const files = { 'runtime/entry.mjs': 'export const state = {}\nexport const version = __VERSION__' }
     expect(await run('isolation', files, {}, `
