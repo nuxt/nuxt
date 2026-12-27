@@ -7,7 +7,7 @@ import { setupFixture } from './utils'
 
 const runs = runsOncePerEnvInMatrix && isDev && !isNitropack
 
-const setTemplate = (code: string) => fetch(`/__template?${encodeURIComponent(code)}`)
+const setTemplate = (name: 'one' | 'two' | 'broken') => fetch(`/__template/${name}`)
 const render = () => fetch('/', { headers: { accept: 'text/html' } }).then(async res => res.ok ? (await res.text()).match(/value: \d+/)?.[0] : res.status, () => undefined)
 
 describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: boolean }]>([
@@ -29,11 +29,11 @@ describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: b
   })
 
   it('updates a template that the files of Nuxt import', async () => {
-    await setTemplate('globalThis.__value = 1')
+    await setTemplate('one')
     await expect.poll(render, { timeout: 15_000 }).toBe('value: 1')
-    await setTemplate('throw new Error("broken")')
+    await setTemplate('broken')
     await expect.poll(render, { timeout: 15_000 }).toBe(500)
-    await setTemplate('globalThis.__value = 2')
+    await setTemplate('two')
     await expect.poll(render, { timeout: 15_000 }).toBe('value: 2')
   })
 
@@ -48,11 +48,11 @@ describe.skipIf(!runs).each<[string, NuxtConfig]>([
   ['Nitro', {}],
   ['the Vite server', { server: { builder: '@nuxt/vite-server' } }],
 ])('a template that cannot be evaluated when the dev server starts on %s', async (_, nuxtConfig) => {
-  await setupFixture('native-dev-runtime', runs, { nuxtConfig, env: { TEMPLATE_CODE: 'throw new Error("broken")' } })
+  await setupFixture('native-dev-runtime', runs, { nuxtConfig, env: { TEMPLATE: 'broken' } })
 
   it('is evaluated once it is fixed', async () => {
     await expect.poll(render, { timeout: 15_000 }).toBe(500)
-    await setTemplate('globalThis.__value = 1')
+    await setTemplate('one')
     await expect.poll(render, { timeout: 30_000 }).toBe('value: 1')
   })
 })
