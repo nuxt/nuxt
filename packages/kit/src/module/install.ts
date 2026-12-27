@@ -45,10 +45,11 @@ function mergeModuleOptions (optionsFns: ModuleOptionsFn[], configured: unknown,
 const ignoredConfigKeys = new Set(['components', 'imports', 'pages', 'devtools', 'telemetry'])
 
 /**
- * Installs a set of modules on a Nuxt instance.
+ * Installs a set of modules on a Nuxt instance, loading any listed in `modulePaths` from the path
+ * given there while keeping the name they were declared by.
  * @internal
  */
-export async function installModules (modulesToInstall: Map<ModuleToInstall, Record<string, any>>, resolvedModulePaths: Set<string>, nuxt: Nuxt = useNuxt()): Promise<void> {
+export async function installModules (modulesToInstall: Map<ModuleToInstall, Record<string, any>>, resolvedModulePaths: Set<string>, nuxt: Nuxt = useNuxt(), modulePaths?: Map<string, string>): Promise<void> {
   const localLayerModuleDirs: string[] = []
   for (const l of nuxt.options._layers) {
     const srcDir = l.config.srcDir || l.cwd
@@ -65,7 +66,7 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
   // preload known modules in parallel
   const moduleLoadCache = new Map<ModuleToInstall, Promise<{ nuxtModule: NuxtModule<any>, buildTimeModuleMeta: ModuleMeta, resolvedModulePath?: string }>>()
   for (const [key] of modulesToInstall) {
-    moduleLoadCache.set(key, loadNuxtModuleInstance(key, nuxt))
+    moduleLoadCache.set(key, loadNuxtModuleInstance((typeof key === 'string' && modulePaths?.get(key)) || key, nuxt))
   }
 
   const inlineConfigKeys = new Set(

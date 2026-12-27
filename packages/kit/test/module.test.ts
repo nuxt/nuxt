@@ -106,11 +106,12 @@ export default Object.assign((options) => {
     ...prefixed('nested-deps/incompatible', { ...parentModule, ...prefixed('node_modules/parent-module', nestedDependency('2.0.0')), ...nestedDependency('1.0.0') }),
     ...prefixed('nested-deps/hoisted', { ...parentModule, ...nestedDependency('3.0.0') }),
     // a layer listing the module, with its own copy next to a hoisted one of another version
-    ...prefixed('nested-deps/layer', {
+    ...Object.fromEntries(['layer', 'layer-and-app'].flatMap(scenario => Object.entries(prefixed(`nested-deps/${scenario}`, {
       ...fakePackage('module-layer', `export default { modules: ['nested-dependency'], nestedDependency: { message: 'configured' } }\n`, { exports: './nuxt.config.js' }),
       ...prefixed('node_modules/module-layer', nestedDependency('2.0.0')),
       ...nestedDependency('3.0.0'),
-    }),
+      'nuxt.config.js': `export default { extends: ['module-layer'], modules: ${scenario === 'layer' ? '[]' : `['nested-dependency']`} }\n`,
+    })))),
   })
 })
 
@@ -467,9 +468,12 @@ describe('nested module dependencies', { concurrent: false }, () => {
     await expect(load(scenario, modules)).resolves.toEqual({ version, message: 'configured', calls: 1 })
   })
 
-  it('loads the copy of a module a layer depends on rather than a hoisted one', async () => {
-    nuxt = await loadNuxt({ cwd: join(tempDir, 'nested-deps', 'layer'), overrides: { extends: ['module-layer'] } })
-    expect(nuxt.options.runtimeConfig.nestedDependency).toEqual({ version: '2.0.0', message: 'configured', calls: 1 })
+  it.each([
+    ['loads the copy of a module a layer depends on rather than a hoisted one', 'layer', '2.0.0'],
+    ['loads the project copy of a module the project declares as well', 'layer-and-app', '3.0.0'],
+  ])('%s', async (_, scenario, version) => {
+    nuxt = await loadNuxt({ cwd: join(tempDir, 'nested-deps', scenario) })
+    expect(nuxt.options.runtimeConfig.nestedDependency).toEqual({ version, message: 'configured', calls: 1 })
   })
 
   it.each([

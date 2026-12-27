@@ -1,4 +1,4 @@
-import { isAbsolute, resolve } from 'pathe'
+import { resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import { normalizeModuleTranspilePath, resolveFiles, resolveModuleWithOptions } from '@nuxt/kit'
 import type { Nuxt, NuxtModule } from '@nuxt/schema'
@@ -39,21 +39,24 @@ export async function resolveModules (nuxt: Nuxt) {
   const modules = new Map<string | NuxtModule, Record<string, any>>()
   const paths = new Set<string>()
   const resolvedModulePaths = new Set<string>()
-  // `modules` keys a layer's module by its resolved path, so the definitions seen are tracked apart
-  const registeredModules = new Set<string | NuxtModule>()
+  const modulePaths = new Map<string, string>()
 
   const register = (module: Parameters<typeof resolveModuleWithOptions>[0], skipRegistered: boolean, layerDir?: string) => {
     const resolvedModule = resolveModuleWithOptions(module, nuxt, layerDir && withTrailingSlash(layerDir))
-    if (!resolvedModule || (skipRegistered && registeredModules.has(resolvedModule.module)) || (resolvedModule.resolvedPath && resolvedModulePaths.has(resolvedModule.resolvedPath))) {
+    if (!resolvedModule || (skipRegistered && modules.has(resolvedModule.module)) || (resolvedModule.resolvedPath && resolvedModulePaths.has(resolvedModule.resolvedPath))) {
       return
     }
-    // install an extended layer's module by the path it resolves to from that layer, as the bare
-    // name would later resolve from the project and Nuxt first and could pick another version
-    const key = layerDir && typeof resolvedModule.module === 'string' && resolvedModule.resolvedPath && isAbsolute(resolvedModule.resolvedPath)
-      ? resolvedModule.resolvedPath
-      : resolvedModule.module
-    modules.set(key, resolvedModule.options)
-    registeredModules.add(resolvedModule.module)
+    modules.set(resolvedModule.module, resolvedModule.options)
+    if (typeof resolvedModule.module === 'string') {
+      // the bare name resolves from the project and Nuxt first, so load the copy next to the
+      // declaring layer where that differs, unless the project declares the module itself
+      const layerPath = layerDir && resolvedModule.resolvedPath
+      if (layerPath && layerPath !== resolveModuleWithOptions(module, nuxt)?.resolvedPath) {
+        modulePaths.set(resolvedModule.module, layerPath)
+      } else {
+        modulePaths.delete(resolvedModule.module)
+      }
+    }
     const path = resolvedModule.resolvedPath || resolvedModule.module
     if (typeof path === 'string') {
       resolvedModulePaths.add(path)
@@ -87,6 +90,7 @@ export async function resolveModules (nuxt: Nuxt) {
   return {
     paths,
     resolvedModulePaths,
+    modulePaths,
     modules,
   }
 }

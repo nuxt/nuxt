@@ -235,13 +235,13 @@ async function initNuxt (nuxt: Nuxt) {
   nuxt._perf?.startPhase('modules')
   await nuxt.callHook('modules:before')
 
-  const { paths: watchedModulePaths, resolvedModulePaths, modules } = await resolveModules(nuxt)
+  const { paths: watchedModulePaths, resolvedModulePaths, modulePaths, modules } = await resolveModules(nuxt)
 
   nuxt.options.watch.push(...watchedModulePaths)
 
   addBuiltinsBeforeModules(nuxt)
 
-  await installModules(modules, resolvedModulePaths, nuxt)
+  await installModules(modules, resolvedModulePaths, nuxt, modulePaths)
 
   // Registered after modules so its `post` transform runs after auto-import injection.
   if (nuxt.options.experimental.navigateToEarlyReturn) {
