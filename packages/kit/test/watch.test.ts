@@ -83,31 +83,21 @@ describe('recoverThrottledChanges', () => {
     expect(changes).toHaveLength(0)
   })
 
-  it('does not re-emit the tail of a write that was already reported', async () => {
-    const { watcher, changes } = createWatcher()
-
-    watcher.emit('add', file, { mtimeMs: 1000 })
-    mtimes.set(file, 1005)
-    watcher.emit('raw', 'change', 'index.vue', { watchedPath: dir })
-    await vi.advanceTimersByTimeAsync(RECHECK_DELAY)
-
-    expect(changes).toHaveLength(0)
-  })
-
   it.each([
-    { reported: 30, size: 30, changes: 1, name: 're-emits a change that follows the previous one closely' },
-    { reported: 0, size: 30, changes: 0, name: 'does not re-emit a write that was reported when it had truncated the file' },
-  ])('$name', async ({ reported, size, changes: count }) => {
+    { name: 'a write reported when it had truncated the file', reported: { mtimeMs: 1000, size: 0 }, mtimeMs: 1002 },
+    { name: 'a write that has the mtime of its truncation', reported: { mtimeMs: 1000, size: 0 }, mtimeMs: 1000 },
+    { name: 'a save that closely follows the previous one', reported: { mtimeMs: 1000, size: 30 }, mtimeMs: 1002 },
+  ])('re-emits $name', async ({ reported, mtimeMs }) => {
     const { watcher, changes } = createWatcher()
 
-    watcher.emit('change', file, { mtimeMs: 1000, size: reported })
+    watcher.emit('change', file, reported)
     changes.length = 0
-    mtimes.set(file, 1002)
-    sizes.set(file, size)
+    mtimes.set(file, mtimeMs)
+    sizes.set(file, 30)
     watcher.emit('raw', 'change', 'index.vue', { watchedPath: dir })
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY)
 
-    expect(changes).toHaveLength(count)
+    expect(changes).toEqual([[file, { mtimeMs, size: 30 }]])
   })
 
   it('does not emit for files chokidar has never reported', async () => {
