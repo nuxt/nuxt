@@ -8,7 +8,7 @@ import { joinURL } from 'ufo'
 import type { Connect, DevEnvironment, Plugin, ViteDevServer } from 'vite'
 
 import { errorChannelAccess, listenForRemoteDevErrors, reportFileAccess, serveErrorChannel, withDevBadge } from './dev-errors.ts'
-import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED } from './runtime/dev-css.ts'
+import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED, DEV_CLIENT_CSS_SEEDED } from './runtime/dev-css.ts'
 import type { DevClientCssGetter } from './runtime/dev-css.ts'
 import type { DevErrorContext } from './runtime/dev-error.ts'
 import { withoutBaseURL } from './runtime/base.ts'
@@ -207,7 +207,12 @@ function DevClientCssPlugin (nuxt: Nuxt): Plugin {
     configureServer (server) {
       for (const environment of Object.values(server.environments)) {
         if (environment.config.consumer !== 'server') { continue }
-        environment.hot.on(DEV_CLIENT_CSS_SEED, () => push(environment))
+        environment.hot.on(DEV_CLIENT_CSS_SEED, (seed?: number) => {
+          push(environment)
+          if (seed !== undefined) {
+            environment.hot.send(DEV_CLIENT_CSS_SEEDED, seed)
+          }
+        })
       }
     },
     transform: {
