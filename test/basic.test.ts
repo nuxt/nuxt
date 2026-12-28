@@ -216,7 +216,7 @@ describe.skipIf(!once)('server sessions', () => {
   it('should seal, read back and clear a session cookie', async () => {
     const updated = await fetch('/api/session/update?user=daniel')
     const cookie = sessionCookie(updated)!
-    expect(cookie).toMatch(/^nuxt-session=Fe26\.2\*/)
+    expect(cookie).toMatch(/^nuxt-session=Fe26\.3\*/)
 
     const read = await fetch('/api/session/read', { headers: { cookie } })
     expect(await read.json()).toEqual({ user: 'daniel' })
