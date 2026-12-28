@@ -162,6 +162,10 @@ Nuxt exposes the following properties through `ssrContext`:
   })
   ```
 
+  A reducer is only called with objects and functions. Return the data to send to the client, which can be any value the payload supports, or a falsy value to leave the object to other reducers.
+
+  The names of types that payloads already support, such as `Date`, `Map`, `RegExp` or `URL`, are reserved.
+
 ### `isHydrating`
 
 Use `nuxtApp.isHydrating` (boolean) to check if the Nuxt app is hydrating on the client side.
@@ -264,13 +268,13 @@ The `unjs/unctx` transformation to automatically restore context seems buggy wit
 
 #### Native Async Context
 
-Using a new experimental feature, it is possible to enable native async context support using [Node.js `AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) and new unctx support to make async context available **natively** to **any nested async composable** without needing a transform or manual passing/calling with context.
+With `features.asyncContext: true`, Nuxt enables native async context support using [Node.js `AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) and unctx to make async context available **natively** on the server to **any nested async composable** without needing a transform or manual passing/calling with context.
 
 ::tip
-Native async context support works currently in Bun and Node.
+Native async context support needs a server runtime that provides `AsyncLocalStorage`, such as Node.js, Bun or Deno. On Cloudflare Workers, it relies on the `nodejs_compat` compatibility flag. The Cloudflare presets enable it in the Wrangler config that Nitro generates. If you deploy with your own Wrangler config, add the flag there.
 ::
 
-:read-more{to="/docs/guide/going-further/experimental-features#asynccontext"}
+:read-more{to="/docs/guide/going-further/features#asynccontext"}
 
 ## tryUseNuxtApp :badge[v3.10]{color="info" size="xs" class="align-middle"}
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { normalize, relative, resolve } from 'pathe'
 import { withTrailingSlash } from 'ufo'
 import { hash } from 'ohash'
@@ -8,7 +9,7 @@ import { getLayerDirectories } from '@nuxt/kit'
 import { isWithinDir } from '@nuxt/kit/internal'
 import { createFsAccessCheck, createReportFsLoader, openErrorBroadcast } from '../runtime/server/dev-error/index.ts'
 import type { ErrorChannelMessage } from '../runtime/server/dev-error/index.ts'
-import { createTemplateDiagnostics } from './plugins/template-diagnostics.ts'
+import { createTemplateDiagnostics, readDeclaredComponentProps } from './plugins/template-diagnostics.ts'
 
 type RouteMatcher = (path: string) => boolean
 
@@ -21,25 +22,47 @@ export function setTemplateDiagnosticsRouteMatcher (nuxt: Nuxt, matcher: RouteMa
 
 /** Register the template diagnostics on the Vue compiler used by every builder. */
 export function setupTemplateDiagnostics (nuxt: Nuxt): void {
-  const serverComponents = new WeakMap<Component[], Set<string>>()
+  const serverComponents = new WeakMap<Component[], Map<string, string>>()
+  const declaredPropsCache = new Map<string, ReadonlySet<string> | undefined>()
   const publisher = nuxt.options.dev ? createWarningPublisher(nuxt) : undefined
   const layerDirs = nuxt.options._layers
     .map(layer => withTrailingSlash(normalize(layer.config.rootDir)))
     .filter(dir => dir === withTrailingSlash(normalize(nuxt.options.rootDir)) || !dir.includes('/node_modules/'))
 
+  const getServerComponentMap = () => {
+    const components = nuxt.apps.default?.components
+    if (!components) {
+      return
+    }
+    let tags = serverComponents.get(components)
+    if (!tags) {
+      tags = resolveServerComponentTags(components)
+      serverComponents.set(components, tags)
+    }
+    return tags
+  }
+
   const diagnostics = createTemplateDiagnostics({
     getRouteMatcher: () => routeMatchers.get(nuxt),
-    getServerComponents: () => {
-      const components = nuxt.apps.default?.components
-      if (!components) {
+    getServerComponents: () => getServerComponentMap(),
+    getServerComponentProps: (tag) => {
+      if (!nuxt.options.experimental.componentIslands) {
         return
       }
-      let tags = serverComponents.get(components)
-      if (!tags) {
-        tags = resolveServerComponentTags(components)
-        serverComponents.set(components, tags)
+      const filePath = getServerComponentMap()?.get(tag)
+      if (!filePath?.endsWith('.vue')) {
+        return
       }
-      return tags
+      if (declaredPropsCache.has(filePath)) {
+        return declaredPropsCache.get(filePath)
+      }
+      try {
+        const props = readDeclaredComponentProps(readFileSync(filePath, 'utf8'), filePath)
+        declaredPropsCache.set(filePath, props)
+        return props
+      } catch {
+        return
+      }
     },
     displayPath: file => relative(nuxt.options.rootDir, file),
     filter: (file) => {
@@ -52,8 +75,10 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
 
   if (publisher) {
     nuxt.hook('builder:watch', (event, relativePath) => {
+      const fullPath = resolve(nuxt.options.srcDir, relativePath)
+      declaredPropsCache.delete(fullPath)
       if (event === 'unlink' || event === 'unlinkDir') {
-        diagnostics.forget(resolve(nuxt.options.srcDir, relativePath))
+        diagnostics.forget(fullPath)
       }
     })
   }
@@ -70,17 +95,17 @@ export function setupTemplateDiagnostics (nuxt: Nuxt): void {
   })
 }
 
-/** Tag names of the components that only render on the server, as islands. */
-function resolveServerComponentTags (components: Component[]): Set<string> {
-  const tags = new Set<string>()
+/** Tag names of the components that only render on the server, as islands, mapped to their file path. */
+function resolveServerComponentTags (components: Component[]): Map<string, string> {
+  const tags = new Map<string, string>()
   for (const component of components) {
     if (component.mode !== 'server' || components.some(other => other.mode !== 'server' && other.pascalName === component.pascalName)) {
       continue
     }
-    tags.add(component.pascalName)
-    tags.add(component.kebabName)
-    tags.add(`Lazy${component.pascalName}`)
-    tags.add(`lazy-${component.kebabName}`)
+    tags.set(component.pascalName, component.filePath)
+    tags.set(component.kebabName, component.filePath)
+    tags.set(`Lazy${component.pascalName}`, component.filePath)
+    tags.set(`lazy-${component.kebabName}`, component.filePath)
   }
   return tags
 }

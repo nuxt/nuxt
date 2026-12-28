@@ -8,6 +8,7 @@ import * as v from 'valibot'
 import { toStandardJsonSchema } from '@valibot/to-json-schema'
 import { type } from 'arktype'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { kitDiagnostics } from '../src/diagnostics/kit-api.ts'
 import { defineNuxtModule, loadNuxt } from '../src/index.ts'
 import { writeFiles } from './utils.ts'
@@ -57,13 +58,15 @@ describe('defineNuxtModule with a Standard Schema', () => {
     })
 
     it('throws a diagnostic listing every issue', async () => {
-      const error = await module.getOptions!(undefined, fakeNuxt({ schemaModule: { enabled: 'yes', mode: 'c' } })).catch(error => error)
-      expect(error).toBeInstanceOf(Error)
-      expect(error.code).toBe('NUXT_B8026')
-      expect(error.message).toContain('The options for module `schema-module` do not match its schema:')
-      expect(error.message).toMatch(/\n {2}- `enabled`: .+/)
-      expect(error.message).toMatch(/\n {2}- `mode`: .+/)
-      expect(error.fix).toContain('Update `schemaModule` in `nuxt.config`')
+      await withDiagnosticsAsync(async () => {
+        const error = await module.getOptions!(undefined, fakeNuxt({ schemaModule: { enabled: 'yes', mode: 'c' } })).catch(error => error)
+        expect(error).toBeInstanceOf(Error)
+        expect(error.code).toBe('NUXT_B8026')
+        expect(error.message).toContain('The options for module `schema-module` do not match its schema:')
+        expect(error.message).toMatch(/\n {2}- `enabled`: .+/)
+        expect(error.message).toMatch(/\n {2}- `mode`: .+/)
+        expect(error.fix).toContain('Update `schemaModule` in `nuxt.config`')
+      }, 'NUXT_B8026')
     })
   })
 
@@ -76,31 +79,37 @@ describe('defineNuxtModule with a Standard Schema', () => {
   })
 
   it('reports nested paths and issues without a path', async () => {
-    const module = defineNuxtModule({
-      meta: { name: 'nested-module' },
-      schema: z.object({ nested: z.object({ items: z.array(z.string()) }) }).refine(() => false, 'is never valid'),
-    })
-    const error = await module.getOptions!({ nested: { items: ['a', 1 as any] } }, fakeNuxt()).catch(error => error)
-    expect(error.message).toContain('- `nested.items.1`: ')
-    const root = await module.getOptions!({ nested: { items: [] } }, fakeNuxt()).catch(error => error)
-    expect(root.message).toContain('- is never valid')
-    expect(root.fix).toContain('Update `nested-module` in `nuxt.config`')
+    await withDiagnosticsAsync(async () => {
+      const module = defineNuxtModule({
+        meta: { name: 'nested-module' },
+        schema: z.object({ nested: z.object({ items: z.array(z.string()) }) }).refine(() => false, 'is never valid'),
+      })
+      const error = await module.getOptions!({ nested: { items: ['a', 1 as any] } }, fakeNuxt()).catch(error => error)
+      expect(error.message).toContain('- `nested.items.1`: ')
+      const root = await module.getOptions!({ nested: { items: [] } }, fakeNuxt()).catch(error => error)
+      expect(root.message).toContain('- is never valid')
+      expect(root.fix).toContain('Update `nested-module` in `nuxt.config`')
+    }, ['NUXT_B8026', 'NUXT_B8026'])
   })
 
   it('names the inline options when the module has no config key', async () => {
-    const module = defineNuxtModule({ schema: z.object({ enabled: z.boolean() }) })
-    const error = await module.getOptions!({}, fakeNuxt()).catch(error => error)
-    expect(error.message).toContain('The options for module `module` do not match its schema:')
-    expect(error.fix).toContain('Update the inline options passed with the module to match the schema.')
+    await withDiagnosticsAsync(async () => {
+      const module = defineNuxtModule({ schema: z.object({ enabled: z.boolean() }) })
+      const error = await module.getOptions!({}, fakeNuxt()).catch(error => error)
+      expect(error.message).toContain('The options for module `module` do not match its schema:')
+      expect(error.fix).toContain('Update the inline options passed with the module to match the schema.')
+    }, 'NUXT_B8026')
   })
 
   it('supports asynchronous validation', async () => {
-    const module = defineNuxtModule({
-      meta: { configKey: 'asyncModule' },
-      schema: z.object({ token: z.string().refine(value => Promise.resolve(value === 'valid'), 'must be valid') }),
-    })
-    await expect(module.getOptions!(undefined, fakeNuxt({ asyncModule: { token: 'valid' } }))).resolves.toEqual({ token: 'valid' })
-    await expect(module.getOptions!(undefined, fakeNuxt({ asyncModule: { token: 'invalid' } }))).rejects.toThrow('- `token`: must be valid')
+    await withDiagnosticsAsync(async () => {
+      const module = defineNuxtModule({
+        meta: { configKey: 'asyncModule' },
+        schema: z.object({ token: z.string().refine(value => Promise.resolve(value === 'valid'), 'must be valid') }),
+      })
+      await expect(module.getOptions!(undefined, fakeNuxt({ asyncModule: { token: 'valid' } }))).resolves.toEqual({ token: 'valid' })
+      await expect(module.getOptions!(undefined, fakeNuxt({ asyncModule: { token: 'invalid' } }))).rejects.toThrow('- `token`: must be valid')
+    }, 'NUXT_B8026')
   })
 
   it('passes the output of the schema to `onUpgrade`', async () => {
@@ -221,7 +230,9 @@ describe('installing a module with a Standard Schema', { concurrent: false }, ()
   })
 
   it('fails to start with invalid options', async () => {
-    await expect(load({ installedSchemaModule: { timeout: 'slow' } })).rejects.toThrow('The options for module `installed-schema-module` do not match its schema')
+    await withDiagnosticsAsync(async () => {
+      await expect(load({ installedSchemaModule: { timeout: 'slow' } })).rejects.toThrow('The options for module `installed-schema-module` do not match its schema')
+    }, 'NUXT_B8026')
   })
 })
 

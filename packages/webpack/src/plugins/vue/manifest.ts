@@ -8,7 +8,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import type { Nuxt } from '@nuxt/schema'
 import { hash } from 'ohash'
 import { join, resolve } from 'pathe'
-import { serialize } from 'seroval'
+import { uneval } from 'devalue'
 import { normalizeWebpackManifest, precomputeDependencies } from 'vue-bundle-renderer'
 
 import { getModuleIdentifier } from '../../loaders/vue-module-identifier.ts'
@@ -60,8 +60,8 @@ export function createClientManifestEmitter (nuxt: Nuxt) {
   return async (stats: ClientManifestStats) => {
     const manifest = normalizeWebpackManifest(createWebpackManifest(stats, nuxt.options.srcDir) as any)
     await nuxt.callHook('build:manifest', manifest)
-    precomputedCode = 'export default ' + serialize(precomputeDependencies(manifest))
-    manifestCode = 'export default ' + serialize(manifest)
+    precomputedCode = 'export default ' + uneval(precomputeDependencies(manifest))
+    manifestCode = 'export default ' + uneval(manifest)
 
     if (!nuxt.options.dev && nuxt.options.experimental.buildCache) {
       await mkdir(serverDist, { recursive: true })

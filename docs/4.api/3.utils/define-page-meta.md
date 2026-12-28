@@ -65,6 +65,8 @@ interface PageMeta {
 
     You may define a [custom regular expression](/docs/api/utils/define-page-meta#using-a-custom-regular-expression) if you have a more complex pattern than can be expressed with the file name.
 
+    Use a quoted string, not a variable, an expression or a template literal. Route rules, prerendering and [early 404 responses](/docs/guide/going-further/experimental-features#early404) are set up when the app is built, so they cannot take a value into account that is only known at runtime. To compute a path, use the [`pages:extend`](/docs/guide/recipes/custom-routing#pages-hook) hook.
+
   **`props`**
   
   - **Type**: [`RouteRecordRaw['props']`](https://router.vuejs.org/guide/essentials/passing-props)
@@ -75,7 +77,7 @@ interface PageMeta {
 
   - **Type**: `string | string[]`
 
-    Aliases for the record. Allows defining extra paths that will behave like a copy of the record. Allows having paths shorthands like `/users/:id` and `/u/:id`. All `alias` and `path` values must share the same params.
+    Aliases for the record. Allows defining extra paths that will behave like a copy of the record. Allows having paths shorthands like `/users/:id` and `/u/:id`. All `alias` and `path` values must share the same params. As with `path`, use only quoted strings.
 
   **`groups`** :badge[v4.3]{color="info" size="xs" class="align-middle"}
 

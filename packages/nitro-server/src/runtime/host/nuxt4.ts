@@ -13,8 +13,9 @@ import { mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { getRequestState } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRendererOptions, RendererEvent } from 'nuxt/internal/renderer/runtime'
 import { createRuntimeConfig as createCoreRuntimeConfig } from 'nuxt/internal/runtime-config'
+import { createIslandRenderState, getIslandRenderStateResponse } from 'nuxt/internal/renderer/island-render-state'
 import type { RuntimeConfigSchemaObject } from '@nuxt/schema/internal'
-import type { NuxtPayload, SerializedErrorCause } from '#app/types'
+import type { IslandRenderState, NuxtPayload, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 
 import { withBaseURL } from '../utils/base'
 
@@ -177,9 +178,109 @@ function withRequestURL (event: RendererEvent, url: URL): NonNullable<RendererEv
 
 const VITE_NODE_ENTRY_RE = /[\\/]vite-node-entry\.(?:mjs|ts)(?:$|[?#])/
 
+/** Whether the app has a payload reviver for `RegExp`, and so needs it written by a matching reducer. */
+export const revivesRegExp: boolean = false
+
 /** Whether a dev server log record belongs to the host runtime and should not be forwarded to the client. */
 export function shouldIgnoreDevLog (caller: string | undefined, log: Pick<LogObject, 'type'>): boolean {
   // the vite-node entry logs its hmr summary, but consola re-reports throttled
   // records from the stack that flushes them, so match the record type as well
   return !!caller && VITE_NODE_ENTRY_RE.test(caller) && log.type === 'success'
+}
+
+export function attachIslandRenderState (ssrContext: NuxtSSRContext): IslandRenderState | undefined {
+  const islands = createIslandRenderState()
+  ssrContext.islands = islands
+  return islands
+}
+
+interface LegacyIslandSlot {
+  props: Array<unknown>
+  scopeId?: string
+  fallback?: string
+}
+
+interface LegacyIslandComponent {
+  html: string
+  props: unknown
+  chunk: string
+  slots?: Record<string, string>
+  uid?: string
+}
+
+/** The slots and client components that `<Teleport>` islands record while they render. */
+interface LegacyIslandContext {
+  slots: Record<string, Omit<LegacyIslandSlot, 'fallback'>>
+  components: Record<string, Omit<LegacyIslandComponent, 'html'>>
+}
+
+interface LegacyIslandResponse {
+  slots?: Record<string, LegacyIslandSlot>
+  components?: Record<string, LegacyIslandComponent>
+}
+
+/** The context of an island render. */
+export function createIslandContext<T extends object> (context: T): T & LegacyIslandContext {
+  return { ...context, slots: {}, components: {} }
+}
+
+/** The fields of an island response that depend on how the Nuxt version renders slots and client components. */
+export function getIslandResponseFields (ssrContext: NuxtSSRContext, islands: IslandRenderState | undefined): ReturnType<typeof getIslandRenderStateResponse> & LegacyIslandResponse {
+  const { slots = {}, components = {} } = (ssrContext.islandContext ?? {}) as Partial<LegacyIslandContext>
+  return {
+    components: getClientIslandResponse(ssrContext, components),
+    slots: getSlotIslandResponse(ssrContext, slots),
+    ...getIslandRenderStateResponse(islands),
+  }
+}
+
+const SSR_ISLAND_TELEPORT_MARKER = /^uid=([^;]*);(slot|client)=(.*)$/
+const SSR_CLIENT_SLOT_MARKER = /^island-slot=([^;]*);(.*)$/
+
+function getSlotIslandResponse (ssrContext: NuxtSSRContext, slots: LegacyIslandContext['slots']): LegacyIslandResponse['slots'] {
+  if (!Object.keys(slots).length) { return undefined }
+  const response: LegacyIslandResponse['slots'] = {}
+  for (const [name, slot] of Object.entries(slots)) {
+    response[name] = {
+      ...slot,
+      fallback: ssrContext.teleports?.[`island-fallback=${name}`],
+    }
+  }
+  return response
+}
+
+function getClientIslandResponse (ssrContext: NuxtSSRContext, components: LegacyIslandContext['components']): LegacyIslandResponse['components'] {
+  if (!Object.keys(components).length) { return undefined }
+  const teleports = ssrContext.teleports ?? {}
+
+  const clientTeleports = new Map<string, string>()
+  const slotTeleports = new Map<string, Record<string, string>>()
+  for (const key in teleports) {
+    const [, , kind, componentUid] = key.match(SSR_ISLAND_TELEPORT_MARKER) ?? []
+    if (kind === 'client') {
+      if (!clientTeleports.has(componentUid!)) { clientTeleports.set(componentUid!, teleports[key]!) }
+      continue
+    }
+    const [, id, slot] = key.match(SSR_CLIENT_SLOT_MARKER) ?? []
+    if (!slot) { continue }
+    const slots = slotTeleports.get(id!) ?? {}
+    slots[slot] = teleports[key]!
+    slotTeleports.set(id!, slots)
+  }
+
+  const response: LegacyIslandResponse['components'] = {}
+  for (const [clientUid, component] of Object.entries(components)) {
+    response[clientUid] = {
+      ...component,
+      // when there's no teleport for the component UID, use the one keyed by island and component UID
+      html: withoutTeleportAnchor(teleports[clientUid]) || withoutTeleportAnchor(clientTeleports.get(clientUid)),
+      slots: slotTeleports.get(clientUid) ?? {},
+    }
+  }
+  return response
+}
+
+/** Remove the teleport anchor to avoid hydration issues. */
+function withoutTeleportAnchor (html: string | undefined): string {
+  return html?.replaceAll('<!--teleport start anchor-->', '') || ''
 }

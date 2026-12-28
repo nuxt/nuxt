@@ -2,14 +2,14 @@ import process from 'node:process'
 import { resolveAlias } from '@nuxt/kit'
 import { isWithinDir } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
-import { dirname, isAbsolute, resolve } from 'pathe'
+import { basename, dirname, isAbsolute, resolve } from 'pathe'
 import { createUnplugin } from 'unplugin'
 import escapeStringRegexp from 'escape-string-regexp'
 import { withTrailingSlash } from 'ufo'
 import { combineRE } from '../utils/plugins.ts'
 import { fromVirtualId, toVirtualId } from '../utils/virtual.ts'
 
-const PREFIX_RE = /^\/?virtual:nuxt:/
+const PREFIX_RE = /^\0?\/?virtual:nuxt:/
 
 interface VirtualFSPluginOptions {
   mode: 'client' | 'server'
@@ -32,7 +32,33 @@ export const VirtualFSPlugin = (nuxt: Nuxt, options: VirtualFSPluginOptions) => 
     }
   }
 
+  const hasRelativeAlias = Object.keys(alias).some(key => key.startsWith('.'))
+  const buildDirName = basename(nuxt.options.buildDir)
+
   function resolveId (id: string, importer?: string) {
+    if (!hasRelativeAlias && id.charCodeAt(0) === 46 && RELATIVE_ID_RE.test(id)) {
+      if (!importer) {
+        return
+      }
+      const isVirtualImporter = PREFIX_RE.test(importer)
+      if (!isVirtualImporter) {
+        if (vfsEntries.size === 0 && buildDirName && !importer.includes(buildDirName) && !id.includes(buildDirName)) {
+          return
+        }
+        if (id.charCodeAt(1) !== 46 && !id.includes('/', 2) && !id.includes('\\', 2) && !vfsLocationRE.test(importer)) {
+          return
+        }
+      }
+      const search = id.match(QUERY_RE)?.[0] || ''
+      const cleanId = search ? id.slice(0, -search.length) : id
+      const path = resolve(dirname(withoutQuery(fromVirtualId(importer, nuxt))), cleanId)
+      if (!isVirtualImporter && !vfsLocationRE.test(path)) {
+        return
+      }
+      const resolved = resolveWithExt(path)
+      return resolved ? toVirtualId(resolved, nuxt) + search : undefined
+    }
+
     id = resolveAlias(id, alias)
 
     if (PREFIX_RE.test(id)) {

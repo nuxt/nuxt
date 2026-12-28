@@ -10,6 +10,7 @@ import layouts from '#build/layouts.mjs'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useRoute } from '#app/composables/router'
 import { resolveLayoutName, useLayout } from '#app/composables/layout'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('NuxtLayout', () => {
   let router: ReturnType<typeof useRouter>
@@ -308,10 +309,90 @@ describe('layout switching', () => {
     router.removeRoute('layout-switch-end')
     delete layouts['layout-async']
   })
+
+  // #37286
+  it('does not render the destination page in a `layout: false` fork while the new async layout is pending', async () => {
+    const router = useRouter()
+    let resolveLayout!: () => void
+    const renderedRoutes: string[] = []
+
+    layouts['layout-deferred-async'] = defineComponent({
+      async setup (_, ctx) {
+        await new Promise<void>((resolve) => {
+          resolveLayout = resolve
+        })
+        return () => h('div', { class: 'async-layout' }, ctx.slots.default?.())
+      },
+    })
+    router.addRoute({
+      name: 'no-layout-start',
+      path: '/no-layout-start',
+      meta: { layout: false },
+      component: defineComponent({
+        setup: () => () => h('div', { id: 'start' }),
+      }),
+    })
+    router.addRoute({
+      name: 'no-layout-second',
+      path: '/no-layout-second',
+      meta: { layout: false },
+      component: defineComponent({
+        setup: () => () => h('div', { id: 'second' }),
+      }),
+    })
+    router.addRoute({
+      name: 'other-layout-end',
+      path: '/other-layout-end',
+      // @ts-expect-error dynamically-added layout is not typed
+      meta: { layout: 'layout-deferred-async' },
+      component: defineComponent({
+        setup: () => () => h('div', { id: 'end' }),
+      }),
+    })
+
+    const el = await mountSuspended({
+      setup: () => () => h(NuxtLayout, {}, {
+        default: () => h(NuxtPage, {}, {
+          default: ({ Component, route }: { Component: ReturnType<typeof defineComponent>, route: RouteLocationNormalizedLoaded }) => {
+            renderedRoutes.push(route.path)
+            return h(Component)
+          },
+        }),
+      }),
+    })
+
+    try {
+      await navigateTo('/no-layout-start')
+      await flushPromises()
+      expect(el.html()).toContain('id="start"')
+
+      await navigateTo('/no-layout-second')
+      await flushPromises()
+      expect(el.html()).toContain('id="second"')
+
+      renderedRoutes.length = 0
+      await navigateTo('/other-layout-end')
+      await flushPromises()
+      expect(el.html()).toContain('id="second"')
+      expect(renderedRoutes).not.toContain('/other-layout-end')
+
+      resolveLayout()
+      await flushPromises()
+      expect(el.html()).toContain('async-layout')
+      expect(el.html()).toContain('id="end"')
+      expect(renderedRoutes).toContain('/other-layout-end')
+    } finally {
+      el.unmount()
+      router.removeRoute('no-layout-start')
+      router.removeRoute('no-layout-second')
+      router.removeRoute('other-layout-end')
+      delete layouts['layout-deferred-async']
+    }
+  })
 })
 
 describe('layout hydration', () => {
-  it('should release the hydration guard when unmounted before its suspense resolves', async () => {
+  it('should release the hydration guard when unmounted before its suspense resolves', () => withAllowedLogsAsync(async () => {
     const nuxtApp = useNuxtApp()
     const done = vi.fn()
     const deferHydration = vi.spyOn(nuxtApp, 'deferHydration').mockReturnValue(done)
@@ -332,7 +413,7 @@ describe('layout hydration', () => {
 
     deferHydration.mockRestore()
     delete layouts['layout-pending']
-  })
+  }, [/^\[Vue warn\]: injection "Symbol\(route\)" not found\./]))
 })
 
 describe('layout transition', () => {

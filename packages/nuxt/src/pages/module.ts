@@ -10,7 +10,7 @@ import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { collectRuntimeRoutes, dynamicPageMetaCache, resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
 import { findRoutesModifyingRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
 import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.ts'
@@ -255,6 +255,8 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         dependsOn: [],
         getContents: () => [
           'export { useRoute } from \'#app/composables/router\'',
+          'export const onBeforeRouteLeave = undefined',
+          'export const onBeforeRouteUpdate = undefined',
           `export { parseQuery, stringifyQuery } from ${JSON.stringify(ufoPath)}`,
           'export const START_LOCATION = Symbol(\'router:start-location\')',
         ].join('\n'),
@@ -473,10 +475,13 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     // paths that cannot match any page, before loading the app.
     nuxt.hook('nitro:build:before', async (nitro) => {
       if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
+      // without `scanPageMeta`, the router reads `path` and `alias` from the page metadata at runtime
+      if (!nuxt.options.experimental.scanPageMeta) { return }
 
-      const blockedRoutes = new Set<string>()
-      const patterns = collectRou3PagePatterns(nuxt.apps.default?.pages || [], ['/'], route => blockedRoutes.add(route))
-      if (!patterns) {
+      const pages = nuxt.apps.default?.pages || []
+      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
+      const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
+      if (!patterns || blockedRoutes.size) {
         pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })
         return
       }
@@ -505,7 +510,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       // lookups ignore trailing slashes, which `strict` routing does not
       const { hashMode, sensitive, strict } = nuxt.options.router.options
       if (nuxt.options.dev || hashMode || strict || !nuxt.apps.default?.pages?.length) { return }
-      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history', 'strict'])) { return }
+      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
       const pageSources = collectRou3PageSources(nuxt.apps.default.pages, nuxt.options.srcDir)
       if (!pageSources) { return }
@@ -697,7 +702,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       getContents: () => [
         'import routerOptions from \'#build/router.options.mjs\'',
         'import { parseQuery as _parseQuery, stringifyQuery as _stringifyQuery } from \'vue-router\'',
-        'export { START_LOCATION, useRoute } from \'vue-router\'',
+        'export { START_LOCATION, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from \'vue-router\'',
         'export const parseQuery = search => (routerOptions.parseQuery || _parseQuery)(search[0] === \'?\' ? search.slice(1) : search)',
         'export const stringifyQuery = query => (routerOptions.stringifyQuery || _stringifyQuery)(query)',
       ].join('\n'),

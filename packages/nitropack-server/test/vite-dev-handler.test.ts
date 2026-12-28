@@ -5,6 +5,7 @@ import type { Nitro } from 'nitropack/types'
 import type { Connect, ViteDevServer } from 'vite'
 import { createEvent } from 'h3'
 import { describe, expect, it } from 'vitest'
+import { captureConsole } from '../../../test/capture-console.ts'
 import { applyDevServerCors, createViteDevHandler } from '../src/vite/dev-handler.ts'
 
 const origin = 'http://allowed.test'
@@ -38,19 +39,25 @@ function setup ({ baseURL, handlers = [], devHandlers = [], devProxy = {}, publi
   applyDevServerCors(nuxt, nitro, server, () => false)
 
   return async (url: string, method = 'OPTIONS') => {
-    const req = new IncomingMessage(new Socket())
-    const headers = method === 'OPTIONS' ? { origin, 'access-control-request-method': 'GET' } : { origin }
-    Object.assign(req, { method, url, originalUrl: url, headers })
-    const res = new ServerResponse(req)
-    const ended = new Promise<false>((resolve) => {
-      const end = res.end.bind(res)
-      res.end = ((...args: Parameters<typeof end>) => {
-        resolve(false)
-        return end(...args)
-      }) as typeof res.end
-    })
-    const passedOn = await Promise.race([Promise.resolve(viteDevHandler(createEvent(req, res))).then(() => true), ended])
-    return { passedOn, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), res }
+    const logs = captureConsole()
+    try {
+      const req = new IncomingMessage(new Socket())
+      const headers = method === 'OPTIONS' ? { origin, 'access-control-request-method': 'GET' } : { origin }
+      Object.assign(req, { method, url, originalUrl: url, headers })
+      const res = new ServerResponse(req)
+      const ended = new Promise<false>((resolve) => {
+        const end = res.end.bind(res)
+        res.end = ((...args: Parameters<typeof end>) => {
+          resolve(false)
+          return end(...args)
+        }) as typeof res.end
+      })
+      const passedOn = await Promise.race([Promise.resolve(viteDevHandler(createEvent(req, res))).then(() => true), ended])
+      logs.expectOnly([/^\[h3\] Please prefer using `message`/])
+      return { passedOn, status: res.statusCode, allowOrigin: res.getHeader('access-control-allow-origin'), res }
+    } finally {
+      logs.restore()
+    }
   }
 }
 

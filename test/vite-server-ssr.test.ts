@@ -94,6 +94,22 @@ describe.skipIf(!runsDev)('pure vite dev server with ssr', () => {
     expect((await fetch('/api/echo')).status).toBe(404)
   })
 
+  it('serves chrome devtools workspace settings to local requests and refuses cross-site requests', async () => {
+    const local = await fetch('/.well-known/appspecific/com.chrome.devtools.json')
+    expect(local.status).toBe(200)
+    expect(await local.json()).toEqual({
+      workspace: {
+        uuid: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/),
+        root: expect.any(String),
+      },
+    })
+
+    const crossSite = await fetch('/.well-known/appspecific/com.chrome.devtools.json', {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    })
+    expect(crossSite.status).toBe(403)
+  })
+
   it('reloads a module registered with `addServerTemplate()` when its contents change', async () => {
     expect(await $fetch<string>('/')).toContain('<meta name="server-template"')
     expect(await $fetch<string>('/__renderer-plugin/update-template')).toBe('updated')
@@ -166,6 +182,12 @@ describe.skipIf(!runsOnceInMatrix)('pure vite server build', () => {
   it('links the client build the document hydrates with', () => {
     expect(html).toMatch(/<script type="module" src="\/_nuxt\/[^"]+\.js"/)
     expect(html).toContain('"#entry"')
+  })
+
+  it.each(['GET', 'POST'])('has no island endpoint for a %s request', async (method) => {
+    const response = await render('/__nuxt_island/Foo_abc.json', { method, body: method === 'POST' ? '{}' : undefined })
+
+    expect(response.status).toBe(404)
   })
 
   it('renders each route it serves', async () => {

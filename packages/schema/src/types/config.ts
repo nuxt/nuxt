@@ -15,6 +15,7 @@ import type { AppHeadMetaObject } from './head.ts'
 import type { AppConfigSchemaEntry, RuntimeConfigSchemaEntry } from './runtime-config.ts'
 import type { ComponentsOptions } from './components.ts'
 import type { NuxtCompilerOptions } from './compiler.ts'
+import type { ResolvedCSPOptions } from './csp.ts'
 import type { ImportsOptions } from './imports.ts'
 import type { NuxtDebugOptions } from './debug.ts'
 import type { NuxtModule } from './module.ts'
@@ -95,7 +96,7 @@ export interface RuntimeConfig extends RuntimeConfigNamespace {
 /**
  * User configuration in `nuxt.config` file
  */
-export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
+export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' | 'csp' | 'vue' | 'vite' | 'rsbuild' | 'runtimeConfig' | 'appConfig' | 'webpack' | 'nitro' | 'experimental' | '_loadOptions'>>, Partial<Pick<ConfigSchema, 'components' | 'csp' | 'vite' | 'nitro' | 'rsbuild' | '_loadOptions'>> {
   vue?: Omit<DeepPartial<ConfigSchema['vue']>, 'config'> & { config?: Partial<Filter<VueAppConfig, string | boolean>> }
   runtimeConfig?: Overrideable<RuntimeConfig> | StandardSchemaWithJSONSchema<unknown, Record<string, unknown>>
   /**
@@ -108,6 +109,13 @@ export interface NuxtConfig extends DeepPartial<Omit<ConfigSchema, 'components' 
   webpack?: DeepPartial<ConfigSchema['webpack']> & {
     $client?: DeepPartial<ConfigSchema['webpack']>
     $server?: DeepPartial<ConfigSchema['webpack']>
+  }
+  experimental?: DeepPartial<ConfigSchema['experimental']> & {
+    /**
+     * @deprecated Use `features.asyncContext` instead. It is still read when `features.asyncContext` is not set.
+     */
+    // TODO: remove in Nuxt 6, with the fallback in `nuxt/config`
+    asyncContext?: boolean
   }
 }
 
@@ -250,16 +258,15 @@ interface ResolvedConfigSchema {
   features: { noScripts: Exclude<ConfigSchema['features']['noScripts'], true> }
   experimental: {
     payloadExtraction: Exclude<ConfigSchema['experimental']['payloadExtraction'], undefined>
-    componentIslands: Exclude<ConfigSchema['experimental']['componentIslands'], 'local' | 'local+remote'>
+    componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
-    parseErrorData: true
   }
   imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }
   compiler: Required<NuxtCompilerOptions>
-  unhead: { legacy: never }
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
   tracingChannel: Exclude<ConfigSchema['tracingChannel'], true>
+  csp: false | ResolvedCSPOptions
   nitroLegacy: ResolvedNitroLegacyOptions
   telemetry: { enabled?: boolean, [key: string]: any }
   devtools: { enabled: boolean, [key: string]: any }

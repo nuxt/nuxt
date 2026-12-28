@@ -9,7 +9,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { createClientOnly } from '../../packages/nuxt/src/app/components/client-only'
 import { createClientPage } from '../../packages/nuxt/src/components/runtime/client-component'
 import ServerPlaceholder from '../../packages/nuxt/src/app/components/server-placeholder'
-import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
 import { clearNuxtData, useAsyncData } from '#app/composables/asyncData'
 import { useNuxtApp } from '#app/nuxt'
 import { ClientOnly } from '#components'
@@ -200,20 +199,14 @@ describe('createClientOnly - interaction', () => {
 })
 
 describe('ServerPlaceholder', () => {
-  it('should render the correct placeholder based on clientNodePlaceholder flag', () => {
+  it('should render a comment', () => {
     const wrapper = mount(ServerPlaceholder)
-    if (clientNodePlaceholder) {
-      // v5 behavior: comment node placeholder
-      expect(wrapper.html()).toBe('<!--placeholder-->')
-    } else {
-      // v4 behavior: empty div placeholder
-      expect(wrapper.html()).toBe('<div></div>')
-    }
+    expect(wrapper.html()).toBe('<!--placeholder-->')
   })
 })
 
 describe('createClientOnly - placeholder during hydration', () => {
-  it('should render the correct placeholder during hydration based on clientNodePlaceholder flag', async () => {
+  it('should render a comment until mounted', async () => {
     const nuxtApp = useNuxtApp()
     nuxtApp.isHydrating = true
 
@@ -227,16 +220,55 @@ describe('createClientOnly - placeholder during hydration', () => {
 
       // Before onMounted fires, should show placeholder
       expect(wrapper.find('#real').exists()).toBe(false)
-      if (clientNodePlaceholder) {
-        expect(wrapper.html()).toBe('<!--placeholder-->')
-      } else {
-        expect(wrapper.html()).toBe('<div></div>')
-      }
+      expect(wrapper.html()).toBe('<!--placeholder-->')
 
-      // After mounting, should show real content regardless of flag
       await flushPromises()
       expect(wrapper.find('#real').exists()).toBe(true)
       expect(wrapper.html()).toBe('<div id="real">real content</div>')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+})
+
+describe('createClientOnly - attrs during hydration', () => {
+  it('should expose attrs in setup and apply them once mounted', async () => {
+    const nuxtApp = useNuxtApp()
+    nuxtApp.isHydrating = true
+
+    try {
+      let setupAttrs: Record<string, unknown> | undefined
+      const ClientComp = createClientOnly(defineComponent({
+        setup () {
+          setupAttrs = { ...useAttrs() }
+          return {}
+        },
+        render: () => h('div', 'content'),
+      }) as ComponentOptions)
+      const wrapper = mount(ClientComp, { attrs: { id: 'client' } })
+
+      expect(setupAttrs).toEqual({ id: 'client' })
+      expect(wrapper.html()).toBe('<!--placeholder-->')
+
+      await flushPromises()
+      expect(wrapper.html()).toBe('<div id="client">content</div>')
+    } finally {
+      nuxtApp.isHydrating = false
+    }
+  })
+
+  it.each([
+    ['directly', { inheritAttrs: false }],
+    ['in a mixin', { mixins: [{ inheritAttrs: false }] }],
+    ['in an extended component', { extends: { inheritAttrs: false } }],
+  ])('should respect `inheritAttrs: false` declared %s', async (_, options) => {
+    const nuxtApp = useNuxtApp()
+    nuxtApp.isHydrating = true
+
+    try {
+      const wrapper = mount(createClientOnly({ ...options, render: () => h('div', 'content') }), { attrs: { id: 'client' } })
+      await flushPromises()
+      expect(wrapper.html()).toBe('<div>content</div>')
     } finally {
       nuxtApp.isHydrating = false
     }

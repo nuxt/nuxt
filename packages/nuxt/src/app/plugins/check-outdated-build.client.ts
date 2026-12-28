@@ -1,6 +1,5 @@
 import { defineNuxtPlugin } from '../nuxt'
 import type { ObjectPlugin, Plugin } from '../nuxt'
-import { getAppManifest } from '../composables/manifest'
 import type { NuxtAppManifestMeta } from '../composables/manifest'
 import { onNuxtReady } from '../composables/ready'
 import { buildAssetsURL } from '#internal/nuxt/paths'
@@ -11,36 +10,28 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
   setup (nuxtApp) {
     if (import.meta.test) { return }
 
-    let timeout: ReturnType<typeof setTimeout>
+    const currentBuildId = nuxtApp.$config.app.buildId
+    if (!currentBuildId) { return }
 
     async function getLatestManifest () {
-      let currentManifest: NuxtAppManifestMeta | undefined
-      try {
-        currentManifest = await getAppManifest()
-      } catch (e) {
-        const err = e as { status?: number } & Error
-        // The build is already outdated but the manifest was not cached
-        if (!('status' in err && (err.status === 404 || err.status === 403))) {
-          throw err
-        }
-      }
-      if (timeout) { clearTimeout(timeout) }
-      timeout = setTimeout(getLatestManifest, outdatedBuildInterval)
+      let meta: NuxtAppManifestMeta | undefined
       try {
         const res = await fetch(buildAssetsURL('builds/latest.json') + `?${Date.now()}`, { priority: 'low' })
-        if (!res.ok) { return }
-        const meta = await res.json() as NuxtAppManifestMeta
-        if (meta.id !== currentManifest?.id) {
-          // There is a newer build which we will let the user handle
-          nuxtApp.hooks.callHook('app:manifest:update', meta)
-          if (timeout) { clearTimeout(timeout) }
+        if (res.ok) {
+          meta = await res.json() as NuxtAppManifestMeta
         }
       } catch {
         // fail gracefully on network issue
       }
+      if (typeof meta?.id === 'string' && meta.id && meta.id !== currentBuildId) {
+        // There is a newer build which we will let the user handle
+        nuxtApp.hooks.callHook('app:manifest:update', meta)
+        return
+      }
+      setTimeout(getLatestManifest, outdatedBuildInterval)
     }
 
-    onNuxtReady(() => { timeout = setTimeout(getLatestManifest, outdatedBuildInterval) })
+    onNuxtReady(() => { setTimeout(getLatestManifest, outdatedBuildInterval) })
   },
 })
 

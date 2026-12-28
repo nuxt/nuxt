@@ -108,7 +108,7 @@ const FOURX_VALUE_EXPORTS = [
 const MAIN_ONLY_VALUE_EXPORTS = ['NuxtError']
 
 describe('the `nuxt/server` surface against 4.x', () => {
-  it('carries every value export 4.x does, and nothing else but `NuxtError`', async () => {
+  it('carries every value export 4.x does, plus main-only exports', async () => {
     const names = await resolveModuleExportNames(new URL('../src/server/index.ts', import.meta.url).pathname, { url: import.meta.url })
 
     expect(FOURX_VALUE_EXPORTS.filter(name => !names.includes(name))).toEqual([])

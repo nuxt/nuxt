@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 import { normalize, resolve } from 'pathe'
 import { addBuildPlugin, addComponent, addPlugin, addTemplate, addVitePlugin, defineNuxtModule, directoryToURL } from '@nuxt/kit'
-import { headDiagnostics, useServerBuild } from '@nuxt/kit/internal'
+import { compileCsp, useServerBuild } from '@nuxt/kit/internal'
 import type { NuxtApp, NuxtOptions } from '@nuxt/schema'
 import type { SerializableHead } from '@unhead/vue/types'
 import type { Unimport } from 'unimport'
@@ -26,6 +26,8 @@ function loadStreamingIife () {
 
 const components = ['NoScript', 'Link', 'Base', 'Title', 'Meta', 'Style', 'Head', 'Html', 'Body']
 
+const WEBPACK_BUILDERS = new Set<unknown>(['@nuxt/webpack-builder', '@nuxt/rspack-builder', '@nuxt/rsbuild-builder'])
+
 export default defineNuxtModule<NuxtOptions['unhead']>({
   meta: {
     name: 'nuxt:meta',
@@ -33,9 +35,6 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
   },
   setup (options, nuxt) {
     const runtimeDir = resolve(distDir, 'head/runtime')
-
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    const headNext = nuxt.options.experimental.headNext
 
     // Transpile @unhead/vue
     nuxt.options.build.transpile.push('@unhead/vue')
@@ -173,10 +172,6 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       filename: 'unhead-options.mjs',
       dependsOn: [],
       getContents () {
-        if (headNext === false) {
-          headDiagnostics.NUXT_B6004()
-        }
-
         // TemplateParamsPlugin is kept because %s / %siteName / %separator title
         // interpolation is a core Nuxt SEO idiom; other plugins must be registered explicitly.
         return [
@@ -194,12 +189,23 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
       dependsOn: [],
       getContents () {
         const client = JSON.stringify(resolveNuxtUnhead('@unhead/vue/client'))
+        const cspImports = nuxt.options.csp
+          ? [
+              `import { cspHeadPlugin } from ${JSON.stringify(resolve(distDir, 'csp/runtime/head.client'))};`,
+              // style-loader sets this nonce on the styles it adds
+              ...!WEBPACK_BUILDERS.has(nuxt.options.builder) ? [] : [`import { readCspNonceMeta } from ${JSON.stringify(resolve(distDir, 'csp/runtime/tags'))};`, `__webpack_nonce__ = readCspNonceMeta();`],
+            ]
+          : []
+        const optionsExpr = nuxt.options.csp
+          ? `{ ...unheadOptions, plugins: [...(unheadOptions.plugins || []), cspHeadPlugin(${!nuxt.options.csp.reportOnly && !!compileCsp(nuxt)?.hash.includes('\'nuxt-style\'')})] }`
+          : 'unheadOptions'
         if (!ssrStreamingEnabled) {
           return [
             `import { createHead } from ${client};`,
+            ...cspImports,
             `import unheadOptions from '#build/unhead-options.mjs';`,
             `export { appComponentHead } from '#build/unhead.config.mjs';`,
-            `export const createClientHead = () => createHead(unheadOptions);`,
+            `export const createClientHead = () => createHead(${optionsExpr});`,
           ].join('\n')
         }
         // `createStreamableHead` consumes the `window.__unhead__` queue populated during SSR
@@ -207,9 +213,10 @@ export default defineNuxtModule<NuxtOptions['unhead']>({
         return [
           `import { createHead } from ${client};`,
           `import { createStreamableHead } from ${JSON.stringify(resolveNuxtUnhead('@unhead/vue/stream/client'))};`,
+          ...cspImports,
           `import unheadOptions from '#build/unhead-options.mjs';`,
           `export { appComponentHead } from '#build/unhead.config.mjs';`,
-          `export const createClientHead = () => createStreamableHead(unheadOptions) || createHead(unheadOptions);`,
+          `export const createClientHead = () => { const opts = ${optionsExpr}; return createStreamableHead(opts) || createHead(opts); };`,
         ].join('\n')
       },
     })

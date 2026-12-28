@@ -12,6 +12,7 @@ import { generateRouteKey, memoizeRouteComponent } from '../src/pages/runtime/ut
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
 import { useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
+import { captureConsole } from '../../../test/capture-console.ts'
 import fc from 'fast-check'
 import { joinURL, withoutTrailingSlash } from 'ufo'
 
@@ -61,6 +62,7 @@ interface PageTest {
   files?: Array<{ path: string, template?: string, meta?: Record<string, any> }>
   output?: Array<NuxtPage & { dynamic?: string[] }>
   error?: string
+  diagnostics?: string[]
 }
 
 async function resolvePageTest (test: PageTest): Promise<NuxtPage[]> {
@@ -98,11 +100,17 @@ describe('pages:generateRoutesFromFiles', () => {
   for (const test of pageTests) {
     if (!test.files) { continue }
     it(test.description, async () => {
-      if (test.error) {
-        await expect(resolvePageTest(test)).rejects.toThrow(test.error)
-      } else {
-        expect(toComparable(await resolvePageTest(test), true)).toEqual(toComparable(test.output!))
+      const logs = captureConsole()
+      try {
+        if (test.error) {
+          await expect(resolvePageTest(test)).rejects.toThrow(test.error)
+        } else {
+          expect(toComparable(await resolvePageTest(test), true)).toEqual(toComparable(test.output!))
+        }
+      } finally {
+        logs.restore()
       }
+      logs.expectDiagnostics(test.diagnostics ?? [])
     })
   }
 
@@ -725,6 +733,7 @@ const pageTests: PageTest[] = [
       { name: 'parent-child', path: '/parent/:child()', file: `${pagesDir}/parent/[child].vue` },
       { name: 'parent-child', path: '/parent-:child()', file: `${pagesDir}/parent-[child].vue` },
     ],
+    diagnostics: ['NUXT_B4004'],
   },
   {
     description: 'should generate correct id for catchall (order 1)',
@@ -832,6 +841,7 @@ const pageTests: PageTest[] = [
       { name: 'c33c', path: '/:c33c?', file: `${pagesDir}/[[c3@3c]].vue` },
       { name: 'd44d', path: '/:d44d?', file: `${pagesDir}/[[d4-4d]].vue` },
     ],
+    diagnostics: ['NUXT_B4011', 'NUXT_B4011'],
   },
   {
     description: 'should properly override route name if definePageMeta name override is defined.',
@@ -880,6 +890,7 @@ const pageTests: PageTest[] = [
       { name: 'foo', path: '/:foo()', file: `${pagesDir}/[foo].vue` },
       { name: 'foo', path: '/:foo?', file: `${pagesDir}/[[foo]].vue` },
     ],
+    diagnostics: ['NUXT_B4004'],
   },
   {
     description: 'should correctly merge nested routes',
@@ -954,6 +965,7 @@ const pageTests: PageTest[] = [
   },
   {
     description: 'should use fallbacks when normalized with `overrideMeta: true`',
+    diagnostics: ['NUXT_B4038'],
     files: [
       {
         path: `${pagesDir}/index.vue`,

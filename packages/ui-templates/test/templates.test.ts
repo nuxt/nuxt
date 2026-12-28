@@ -9,6 +9,10 @@ import { HtmlValidate } from 'html-validate'
 
 const distDir = fileURLToPath(new URL('../node_modules/.temp/dist/templates', import.meta.url))
 
+async function loadTemplate (name: string) {
+  return await import(/* @vite-ignore */ `file://${distDir}/${name}.ts`) as { template: (messages?: Record<string, string>) => string }
+}
+
 describe('template', () => {
   beforeAll(async () => {
     await exec('pnpm', ['build'], {
@@ -60,7 +64,7 @@ describe('template', () => {
     expect(await formatCss(scopedStyle?.[1] || '')).toMatchSnapshot()
     expect(await formatCss(globalStyle?.[1] || '')).toMatchSnapshot()
 
-    const { template } = await import(`file://${distDir}/${file}.ts`) as { template: () => string }
+    const { template } = await loadTemplate(file) as { template: () => string }
     const html = template()
     const { valid, results } = await (validator as any).validateString(html)
     expect.soft(valid).toBe(true)
@@ -68,7 +72,7 @@ describe('template', () => {
   })
 
   it('escapes message values in text and attributes', async () => {
-    const { template } = await import(`file://${distDir}/loading.ts`) as { template: (messages: Record<string, string>) => string }
+    const { template } = await loadTemplate('loading')
     const appName = '<b class="app">Nuxt</b>'
     const escaped = '&lt;b class=&quot;app&quot;&gt;Nuxt&lt;&#x2F;b&gt;'
     const html = template({ appName })
@@ -79,7 +83,7 @@ describe('template', () => {
   })
 
   it('escapes message values in the error template', async () => {
-    const { template } = await import(`file://${distDir}/error-500.ts`) as { template: (messages: Record<string, string>) => string }
+    const { template } = await loadTemplate('error-500')
     const statusText = '<b>/secret</b>'
     const escaped = '&lt;b&gt;&#x2F;secret&lt;&#x2F;b&gt;'
     const html = template({ statusText })
@@ -91,7 +95,7 @@ describe('template', () => {
 
   describe('loading template poll', () => {
     async function runPoll (options: { body: string }) {
-      const { template } = await import(`file://${distDir}/loading.ts`) as { template: () => string }
+      const { template } = await loadTemplate('loading')
       const script = template().match(/<script>([^<]*__NUXT_LOADING__[^<]*)<\/script>/)![1]!
 
       const delays: number[] = []
@@ -159,7 +163,7 @@ describe('template', () => {
   })
 
   it('renders the loading lockup as a button instead of a link', async () => {
-    const { template } = await import(`file://${distDir}/loading.ts`) as { template: () => string }
+    const { template } = await loadTemplate('loading')
     const html = template()
 
     expect(html).toMatch(/<button[^>]*class="nuxt-lockup"[^>]*>/)
@@ -167,7 +171,7 @@ describe('template', () => {
   })
 
   it('reflects loading bar progress in the document title', async () => {
-    const { template } = await import(`file://${distDir}/loading.ts`) as { template: () => string }
+    const { template } = await loadTemplate('loading')
     const script = template().match(/<script>([^<]*nuxt-progress[^<]*)<\/script>/)![1]!
     let progress = ''
     let update: (() => void) | undefined

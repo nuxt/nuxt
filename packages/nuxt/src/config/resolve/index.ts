@@ -5,6 +5,7 @@ import type { RawConfig } from '../validate.ts'
 import { resolveApp } from './app.ts'
 import { resolveBuilders } from './builders.ts'
 import { resolveCore } from './core.ts'
+import { resolveCsp } from './csp.ts'
 import { resolveEnv } from './env.ts'
 import { resolveExperimental } from './experimental.ts'
 import { resolveModuleOptions } from './modules.ts'
@@ -57,6 +58,7 @@ export function resolveNuxtOptions (config: NuxtConfig): NuxtOptions {
     ...paths,
     ...env,
     ...core,
+    csp: resolveCsp(input.csp),
     ...experimental,
     ...app,
     ...resolveModuleOptions(input),

@@ -1,9 +1,9 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { addBuildPlugin, addTemplate, addTypeTemplate, createIsIgnored, defineNuxtModule, getLayerDirectories, packageName, resolveAlias, resolveTypePaths, updateTemplates, useNuxt } from '@nuxt/kit'
-import { headDiagnostics, ignoreAmbientTypeReExportImports, isWithinDir, resolveTypeImportSpecifier, useServerBuild } from '@nuxt/kit/internal'
-import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
-import type { Import, InlinePreset, Unimport } from 'unimport'
-import { createUnimport, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
+import { headDiagnostics, isWithinDir, resolveTypeImportSpecifier, useServerBuild } from '@nuxt/kit/internal'
+import { dirname, isAbsolute, join, normalize, relative, resolve } from 'pathe'
+import type { Import, InlinePreset, ScanDirExportsOptions, Unimport } from 'unimport'
+import { createUnimport, dedupeDtsExports, scanDirExports, toExports, toTypeDeclarationFile, toTypeReExports } from 'unimport'
 import escapeRE from 'escape-string-regexp'
 import { withTrailingSlash } from 'ufo'
 import { klona } from 'klona'
@@ -18,7 +18,7 @@ import { createFsAccessCheck } from '../runtime/server/dev-error/index.ts'
 import type { ProblemScan } from '../core/scan-problems.ts'
 import { RemovedImportsPlugin, TransformPlugin, getImportsSignature } from './transform.ts'
 import { appCompatPresets, defaultPresets, removedImports } from './presets.ts'
-import type { ImportsOptions, NuxtOptions, ResolvedNuxtTemplate } from 'nuxt/schema'
+import type { ImportsOptions, NuxtOptions, ResolvedNuxtTemplate, WatchEvent } from 'nuxt/schema'
 
 import { pagesImportPresets, routeRulesPresets } from '../pages/module.ts'
 
@@ -151,6 +151,8 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     addBuildPlugin(TransformPlugin({
       ctx: {
         injectImports: (code, id, options) => ctx.injectImports(code, id, options),
+        getImportMap: () => ctx.getImportMap(),
+        getImports: () => ctx.getImports(),
       },
       options,
       sourcemap: !!nuxt.options.sourcemap.server || !!nuxt.options.sourcemap.client,
@@ -200,59 +202,78 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     let lastScannedFiles = new Set<string>()
     let lastScannedImports: Import[] | undefined
     let importsSignature: string | undefined
+    let dynamicImportsHash: string | undefined
+    let regenerationId = 0
+    let hasReportedProblems = false
     let importsVersion = 0
     let resolvedImports: Import[] = []
     let importsHash: string | undefined
     const regenerateImports = async ({ rescan = true } = {}) => {
+      const nextImports: Import[] = []
+
+      // Scan for `composables/` and `utils/` directories
+      if (options.scan) {
+        if (rescan || !lastScannedImports) {
+          const scanStartedAt = Date.now()
+          const scannedFiles = new Set<string>()
+          lastScannedImports = await scanExistingDirExports(composablesDirs, nuxt.options.rootDir, {
+            fileFilter: (file) => {
+              if (isIgnored(file)) { return false }
+              scannedFiles.add(file)
+              return true
+            },
+          })
+          lastScanStartedAt = scanStartedAt
+          lastScannedFiles = new Set([...scannedFiles, ...lastScannedImports.map(i => i.from)])
+          for (const i of lastScannedImports) {
+            i.priority ||= priorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
+          }
+        }
+        // `imports:extend` hooks may change the entries they are given
+        nextImports.push(...lastScannedImports.map(i => ({ ...i })))
+      }
+
+      // Modules extending
+      await nuxt.callHook('imports:extend', nextImports)
+
+      const nextDynamicHash = hash(nextImports)
+      const unchanged = dynamicImportsHash !== undefined && nextDynamicHash === dynamicImportsHash
+      if (unchanged && !(nuxt.options.dev && rescan && hasReportedProblems)) {
+        return
+      }
+
       const scan = problems.scan()
-      let registeredFiles = new Set<string>()
-      await ctx.modifyDynamicImports(async (imports) => {
-        // Clear old imports
-        imports.length = 0
-
-        // Scan for `composables/` and `utils/` directories
-        if (options.scan) {
-          if (rescan || !lastScannedImports) {
-            const scanStartedAt = Date.now()
-            const scannedFiles = new Set<string>()
-            lastScannedImports = await scanDirExports(composablesDirs, {
-              fileFilter: (file) => {
-                if (isIgnored(file)) { return false }
-                scannedFiles.add(file)
-                return true
-              },
-            })
-            lastScanStartedAt = scanStartedAt
-            lastScannedFiles = new Set([...scannedFiles, ...lastScannedImports.map(i => i.from)])
-            for (const i of lastScannedImports) {
-              i.priority ||= priorities.find(([dir]) => isWithinDir(i.from, dir))?.[1]
-            }
-          }
-          // `imports:extend` hooks may change the entries they are given
-          imports.push(...lastScannedImports.map(i => ({ ...i })))
-        }
-
-        // Modules extending
-        await nuxt.callHook('imports:extend', imports)
-        for (const i of imports) {
-          if (!nuxtImportSources.has(i.from)) {
-            const value = i.as || i.name
-            if (nuxtImports.has(value) && (!i.priority || i.priority >= 0 /* default priority */)) {
-              const relativePath = isAbsolute(i.from) ? linkToAlias(i.from, nuxt) : i.from
-              scan.report(`NUXT_B6002\0${value}\0${i.from}`, isAbsolute(i.from) ? [i.from] : [], () => headDiagnostics.NUXT_B6002({ name: value, file: relativePath }))
-            }
+      let reportedCount = 0
+      const trackedScan: ProblemScan = {
+        report (key, files, create) {
+          reportedCount++
+          scan.report(key, files, create)
+        },
+        done: () => scan.done(),
+      }
+      for (const i of nextImports) {
+        if (!nuxtImportSources.has(i.from)) {
+          const value = i.as || i.name
+          if (nuxtImports.has(value) && (!i.priority || i.priority >= 0 /* default priority */)) {
+            const relativePath = isAbsolute(i.from) ? linkToAlias(i.from, nuxt) : i.from
+            trackedScan.report(`NUXT_B6002\0${value}\0${i.from}`, isAbsolute(i.from) ? [i.from] : [], () => headDiagnostics.NUXT_B6002({ name: value, file: relativePath }))
           }
         }
+      }
 
-        const signature = getImportsSignature(imports)
+      let generation = regenerationId
+      if (!unchanged) {
+        const signature = getImportsSignature(nextImports)
         if (importsSignature !== undefined && signature !== importsSignature) {
           importsVersion++
         }
         importsSignature = signature
 
-        registeredFiles = new Set(imports.map(i => i.from).filter(from => isAbsolute(from)))
-        return imports
-      })
+        generation = ++regenerationId
+        dynamicImportsHash = undefined
+        await ctx.modifyDynamicImports(() => nextImports)
+      }
+      const registeredFiles = new Set(nextImports.map(i => i.from).filter(from => isAbsolute(from)))
 
       const readable = nuxt.options.dev
         ? await (canRead ||= createFsAccessCheck({
@@ -261,55 +282,77 @@ export default defineNuxtModule<NuxtOptions['imports']>({
           }))
         : () => false
       // the files a warning names are only read when this scan registered them
-      dedupingScans.set(scan, (file, name) => registeredFiles.has(file) && readable(file) ? locateExport(file, name) : file)
+      dedupingScans.set(trackedScan, (file, name) => registeredFiles.has(file) && readable(file) ? locateExport(file, name) : file)
       try {
         ctx.getInternalContext().invalidate()
         resolvedImports = await ctx.getImports()
-        importsHash = undefined
+        if (!unchanged) {
+          importsHash = undefined
+        }
       } finally {
-        dedupingScans.delete(scan)
+        dedupingScans.delete(trackedScan)
       }
-      scan.done()
+      trackedScan.done()
+      hasReportedProblems = reportedCount > 0
+
+      if (unchanged) {
+        return
+      }
 
       await updateTemplates({
         filter: isImportsTemplate,
       })
+      dynamicImportsHash = generation === regenerationId ? nextDynamicHash : undefined
     }
 
-    function isScanned (path: string) {
-      let modified: number | undefined
+    /** When `path` was last modified: `undefined` if it does not exist, or `NaN` if that is unknown. */
+    function getModifiedTime (path: string) {
       try {
-        modified = statSync(path, { throwIfNoEntry: false })?.mtimeMs
+        return statSync(path, { throwIfNoEntry: false })?.mtimeMs
       } catch {
-        return false
+        return Number.NaN
       }
+    }
+
+    function isScanned (path: string, modified: number | undefined) {
       return modified === undefined ? !lastScannedFiles.has(path) : lastScannedFiles.has(path) && modified < lastScanStartedAt
     }
 
     /** Rescan the files we scan for imports, deduping concurrent requests to do so. */
     let pendingRegeneration: Promise<void> | undefined
+    let pendingTrigger: { path: string, modified: number | undefined } | undefined
     let staleScan = false
     const isComposablesPath = (path: string) => composablesDirs.some(dir => isWithinDir(path, dir))
-    function refreshImports (path: string) {
+    function refreshImports (path: string, event?: WatchEvent) {
       if (!options.scan || !isComposablesPath(path)) {
         return
       }
+      // a file can be recreated with an older modification time
+      const forceRescan = event !== undefined && event !== 'change'
+      const modified = getModifiedTime(path)
       if (pendingRegeneration) {
-        // a change may land after the in-flight scan has already read the directory,
-        // so schedule a single extra pass rather than resolving with stale imports
-        staleScan = true
+        // a change may land after the in-flight scan has already read the directory, so schedule an
+        // extra pass unless this is the file that last triggered one and it has not changed since
+        if (forceRescan || pendingTrigger?.path !== path || pendingTrigger.modified !== modified) {
+          staleScan = true
+          pendingTrigger = { path, modified }
+        }
         return pendingRegeneration
       }
-      if (isScanned(path)) {
+      if (!forceRescan && isScanned(path, modified)) {
         return Promise.resolve()
       }
+      pendingTrigger = { path, modified }
       pendingRegeneration = (async () => {
-        staleScan = false
-        await regenerateImports()
-        if (staleScan) {
-          await regenerateImports()
+        try {
+          do {
+            staleScan = false
+            await regenerateImports()
+          } while (staleScan)
+        } finally {
+          pendingRegeneration = undefined
         }
-      })().finally(() => { pendingRegeneration = undefined })
+      })()
       return pendingRegeneration
     }
 
@@ -322,8 +365,8 @@ export default defineNuxtModule<NuxtOptions['imports']>({
     }, options)
 
     // Watch composables/ directory
-    nuxt.hook('builder:watch', async (_, relativePath) => {
-      await refreshImports(resolve(nuxt.options.srcDir, relativePath))
+    nuxt.hook('builder:watch', async (event, relativePath) => {
+      await refreshImports(resolve(nuxt.options.srcDir, relativePath), event)
     })
 
     // Watch for template generation
@@ -396,7 +439,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       const aliased = aliasedPaths.get(from)!
       if (isAbsolute(aliased)) {
         const isInBuildDir = !relative(nuxt.options.buildDir, aliased).startsWith('..')
-        if (isInBuildDir || resolveModulePath(aliased, { try: true, extensions: nuxt.options.extensions, suffixes: ['', '/index'] })) { continue }
+        if (isInBuildDir || existsSync(aliased) || resolveModulePath(aliased, { try: true, extensions: nuxt.options.extensions, suffixes: ['', '/index'] })) { continue }
       } else if (resolved.has(from)) { continue }
       warnedUnresolvedSources.add(from)
       const name = imports.find(i => (i.typeFrom || i.from) === from)
@@ -441,7 +484,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       await cacheImportPaths(imports)
       return GENERATED_BY_COMMENT + (
         options.autoImport
-          ? ignoreAmbientTypeReExportImports(await ctx.generateTypeDeclarations({ resolvePath: r }))
+          ? await ctx.generateTypeDeclarations({ resolvePath: r })
           : AUTO_IMPORTS_DISABLED_COMMENT
       )
     },
@@ -493,7 +536,7 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
       )
 
       if (typeImports.length) {
-        dts += '\n' + ignoreAmbientTypeReExportImports(toTypeReExports(typeImports, { resolvePath: r }))
+        dts += '\n' + toTypeReExports(typeImports, { resolvePath: r })
       }
 
       return GENERATED_BY_COMMENT + dts
@@ -525,4 +568,55 @@ function addDeclarationTemplates (ctx: Pick<Unimport, 'getImports' | 'generateTy
   nuxt.hook('prepare:types', ({ references }) => {
     references.push({ path: appServerImports.dst })
   })
+}
+
+const GLOB_META_RE = /[*?[\]{}()]/
+
+function getStaticGlobBase (pattern: string): string {
+  const normalized = pattern.replace(/\\/g, '/')
+  const match = GLOB_META_RE.exec(normalized)
+  if (!match) {
+    return normalized
+  }
+  const prefix = normalized.slice(0, match.index)
+  const lastSlash = prefix.lastIndexOf('/')
+  return lastSlash === -1 ? '' : prefix.slice(0, lastSlash)
+}
+
+async function scanExistingDirExports (dirs: string[], rootDir: string, options: ScanDirExportsOptions): Promise<Import[]> {
+  if (dirs.length === 0) {
+    return []
+  }
+  if (dirs.some(dir => dir.startsWith('!'))) {
+    return scanDirExports(dirs, { cwd: rootDir, ...options })
+  }
+  const existing = dirs.filter((dir) => {
+    const base = getStaticGlobBase(dir)
+    if (!base) { return true }
+    return existsSync(isAbsolute(base) ? base : resolve(rootDir, base))
+  })
+  if (existing.length === 0) {
+    return []
+  }
+  const scanOne = (dir: string) => {
+    const base = getStaticGlobBase(dir)
+    const cwd = isAbsolute(dir) && base ? dirname(base) : rootDir
+    return scanDirExports([dir], { cwd, ...options })
+  }
+  if (existing.length === 1) {
+    return scanOne(existing[0]!)
+  }
+  const results = await Promise.all(existing.map(scanOne))
+  const seen = new Set<string>()
+  const merged: Import[] = []
+  for (const list of results) {
+    for (const item of list) {
+      const key = `${item.from}\0${item.name}\0${item.as ?? ''}\0${item.type ? 1 : 0}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        merged.push(item)
+      }
+    }
+  }
+  return dedupeDtsExports(merged)
 }

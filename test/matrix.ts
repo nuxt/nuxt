@@ -75,8 +75,10 @@ export function withMatrix (config: NuxtConfig) {
     ...serverBuilderConfig,
     builder,
     devtools: { enabled: false },
-    experimental: {
+    features: {
       asyncContext,
+    },
+    experimental: {
       appManifest: isTestingAppManifest,
       ...legacyComponentResolution ? { compilerComponentResolution: false } : {},
     },

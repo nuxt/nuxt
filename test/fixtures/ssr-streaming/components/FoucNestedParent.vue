@@ -5,7 +5,7 @@
          resolves — i.e. after the first stream chunk. Its module (and SFC
          `<style>`) is therefore registered too late for the post-shell styles
          chunk and is emitted in the closing HTML instead. -->
-    <FoucAsyncBlock
+    <LazyFoucAsyncBlock
       name="flashy"
       :delay="40"
     />

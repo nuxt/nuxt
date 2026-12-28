@@ -223,5 +223,20 @@ export const buildDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it.`,
       docs: false,
     },
+    NUXT_B1040: {
+      why: (p: { builder: string, modules: string }) => `These modules depend on an \`@nuxt/kit\` that predates support for the \`${p.builder}\` server builder, so a server registration they write for a specific Nitro version can be skipped: ${p.modules}.`,
+      fix: 'Update these modules to versions that support Nuxt 5, or add `@nuxt/kit@^4.7.2` to your project so their `^4.6.x` range resolves to a copy that recognises this server builder.',
+      docs: false,
+    },
+    NUXT_B1041: {
+      why: '`chokidar` is not installed, so file watching could not be started.',
+      fix: (p: { installCommand: string }) => `Run \`${p.installCommand}\` to install it, or use \`experimental.watcher: 'builder'\` with Vite.`,
+      docs: false,
+    },
+    NUXT_B1043: {
+      why: (p: { directive: string, value: string }) => `\`${p.value}\` was dropped from the \`${p.directive}\` directive of \`csp\`.`,
+      fix: 'Pass each CSP source as its own string of printable ASCII characters, without spaces, `;` or `,`.',
+      docs: false,
+    },
   },
 })

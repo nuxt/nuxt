@@ -316,7 +316,8 @@ function StaticAssetsURLPlugin (nuxt: Nuxt): Plugin {
  * derives from the client build is read once the client environment has built.
  *
  * In development, a module registered with `addServerTemplate()` is reloaded when the app
- * templates are regenerated and its contents have changed.
+ * templates are regenerated and its contents have changed. So is the renderer config, which
+ * contains the SPA loading template and the CSP.
  */
 export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServerRuntime): Plugin {
   const prefix = '\0nuxt-server-runtime:'
@@ -360,7 +361,7 @@ export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServe
         const module = serverRuntime.modules[specifier]
         if (!module) { return }
         const code = await module.code()
-        if (nuxt.options.dev && Object.hasOwn(nuxt.options._serverTemplates, specifier)) {
+        if (nuxt.options.dev && (specifier === 'nuxt/internal/renderer-config' || Object.hasOwn(nuxt.options._serverTemplates, specifier))) {
           const { name } = this.environment
           const templates = loadedTemplates.get(name) ?? new Map<string, string>()
           loadedTemplates.set(name, templates.set(specifier, code))
@@ -374,7 +375,7 @@ export function ServerRuntimeModulesPlugin (nuxt: Nuxt, serverRuntime: NuxtServe
 /**
  * Turn off what this build cannot render with, and report it for the builder's warning.
  */
-function disableUnsupported (nuxt: Nuxt): string[] {
+export function disableUnsupported (nuxt: Nuxt): string[] {
   const unsupported: string[] = []
 
   // TODO: the styles map is only final in the ssr environment's `generateBundle`, after

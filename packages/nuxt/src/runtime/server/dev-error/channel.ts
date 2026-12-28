@@ -202,6 +202,10 @@ function createOwnedChannel (channel: Channel): Channel {
     get problems () {
       return channel.problems
     },
+    close () {
+      broadcast.close()
+      channel.close()
+    },
   }
 }
 

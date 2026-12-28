@@ -46,11 +46,18 @@ function getNuxtServerImportsPreset (portable: ServerImportsBase['portable'], ov
   return [...grouped].map(([from, imports]) => ({ from, imports }))
 }
 
-/** The Nitro v2 auto-import names implemented by the compat runtime rather than by Nitro v3. */
-function getLegacyImportsPreset (appConfig: string): Array<LegacyImportsPreset & { priority?: number }> {
+/** The Nitro v2 auto-import names that only the compat runtime provides, with no Nitro v3 export to import instead. */
+export function getLegacyOnlyImportsPreset (): LegacyImportsPreset[] {
   return [
     { from: compatRuntimePath('render'), imports: ['defineRenderHandler'] },
     { from: compatRuntimePath('event'), imports: ['useEvent'] },
+  ]
+}
+
+/** The Nitro v2 auto-import names implemented by the compat runtime rather than by Nitro v3. */
+function getLegacyImportsPreset (appConfig: string): Array<LegacyImportsPreset & { priority?: number }> {
+  return [
+    ...getLegacyOnlyImportsPreset(),
     { from: appConfig, imports: [{ name: 'useAppConfig', typeFrom: 'nuxt/server' }], priority: -1 },
   ]
 }

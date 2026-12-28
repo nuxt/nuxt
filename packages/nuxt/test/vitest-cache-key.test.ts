@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'pathe'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import type { VitestPluginContext } from 'vitest/node'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { loadNuxt } from '../src/index.ts'
 import { createApp, generateApp } from '../src/core/app.ts'
 import { vitestCacheKey } from '../src/core/utils/plugins.ts'
@@ -12,6 +14,7 @@ type CacheKeyGenerator = Parameters<VitestPluginContext['defineCacheKeyGenerator
 async function createProject (files: Record<string, string>) {
   const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-vitest-cache-key-'))
   onTestFinished(() => rm(rootDir, { recursive: true, force: true }))
+  await linkWorkspacePackages(rootDir)
   const write = async (files: Record<string, string>) => {
     for (const [file, contents] of Object.entries(files)) {
       await mkdir(dirname(join(rootDir, file)), { recursive: true })
@@ -23,22 +26,28 @@ async function createProject (files: Record<string, string>) {
 }
 
 async function loadProject (rootDir: string) {
-  const nuxt = await loadNuxt({ cwd: rootDir, overrides: { logLevel: 'silent' } })
-  const app = nuxt.apps.default = createApp(nuxt)
-  await generateApp(nuxt, app)
-  await nuxt.callHook('build:before')
-  const config = { plugins: [] as any[] }
-  await nuxt.callHook('vite:extend', { config } as any)
-  const generatorOf = (name: string) => {
-    const generators: CacheKeyGenerator[] = []
-    config.plugins.flat().find(plugin => plugin?.name === name).configureVitest({ defineCacheKeyGenerator: (generator: CacheKeyGenerator) => generators.push(generator) })
-    expect(generators).toHaveLength(1)
-    return generators[0]!
-  }
-  return {
-    nuxt,
-    regenerate: () => generateApp(nuxt, app),
-    cacheKey: (name: string, file: string) => generatorOf(name)({ id: join(rootDir, file) } as Parameters<CacheKeyGenerator>[0]),
+  const logs = captureConsole()
+  try {
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { logLevel: 'silent' } })
+    const app = nuxt.apps.default = createApp(nuxt)
+    await generateApp(nuxt, app)
+    await nuxt.callHook('build:before')
+    const config = { plugins: [] as any[] }
+    await nuxt.callHook('vite:extend', { config } as any)
+    const generatorOf = (name: string) => {
+      const generators: CacheKeyGenerator[] = []
+      config.plugins.flat().find(plugin => plugin?.name === name).configureVitest({ defineCacheKeyGenerator: (generator: CacheKeyGenerator) => generators.push(generator) })
+      expect(generators).toHaveLength(1)
+      return generators[0]!
+    }
+    logs.expectNoLogs()
+    return {
+      nuxt,
+      regenerate: () => generateApp(nuxt, app),
+      cacheKey: (name: string, file: string) => generatorOf(name)({ id: join(rootDir, file) } as Parameters<CacheKeyGenerator>[0]),
+    }
+  } finally {
+    logs.restore()
   }
 }
 

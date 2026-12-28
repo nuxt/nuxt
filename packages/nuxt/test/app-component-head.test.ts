@@ -312,7 +312,7 @@ describe('app component head in a nuxt build', async () => {
     const rootDir = resolve(repoRoot, 'node_modules/.fixture', randomUUID())
     rootDirs.push(rootDir)
     await mkdir(rootDir, { recursive: true })
-    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev } })
+    const nuxt = await loadNuxt({ cwd: rootDir, overrides: { pages: false, dev, experimental: { componentIslands: false } } })
     await setup(nuxt, rootDir)
     const app = nuxt.apps.default = createApp(nuxt)
     const generate = () => generateApp(nuxt, app)

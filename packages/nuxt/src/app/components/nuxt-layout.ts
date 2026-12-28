@@ -1,4 +1,4 @@
-import type { DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode } from 'vue'
+import type { AllowedComponentProps, DefineComponent, ExtractPublicPropTypes, MaybeRef, PropType, VNode, VNodeProps } from 'vue'
 import { Suspense, computed, defineComponent, h, inject, mergeProps, nextTick, onBeforeUnmount, onMounted, provide, shallowReactive, shallowRef, unref } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 
@@ -14,6 +14,7 @@ import { LayoutMetaSymbol, LayoutSymbol, PageRouteSymbol } from './injections'
 import { useRoute as useVueRouterRoute } from '#build/pages'
 import layouts from '#build/layouts'
 import { appLayoutTransition as defaultLayoutTransition, vapor } from '#build/nuxt.config.mjs'
+import renderCheckpoint from '#build/render-checkpoint'
 
 const LayoutLoader = defineComponent({
   name: 'LayoutLoader',
@@ -25,7 +26,10 @@ const LayoutLoader = defineComponent({
   setup (props, context) {
     // This is a deliberate hack - this component must always be called with an explicit key to ensure
     // that setup reruns when the name changes.
-    return () => h(layouts[props.name! as keyof typeof layouts], props.layoutProps, context.slots)
+    return () => {
+      const vnode = h(layouts[props.name! as keyof typeof layouts], props.layoutProps, context.slots)
+      return import.meta.server && renderCheckpoint ? renderCheckpoint(vnode) : vnode
+    }
   },
 })
 
@@ -40,6 +44,22 @@ const nuxtLayoutProps = {
     type: [String, Object] as PropType<unknown extends PageMeta['layout'] ? MaybeRef<string> : PageMeta['layout']>,
     default: null,
   },
+}
+
+type KeysOfUnion<T> = T extends unknown ? keyof T : never
+type ValueOfUnion<T, K extends PropertyKey> = T extends unknown ? K extends keyof T ? T[K] : never : never
+type StripIndexSignature<T> = 0 extends (1 & T)
+  ? never
+  : {
+      [K in keyof T as string extends K ? never : number extends K ? never : symbol extends K ? never : K]: T[K]
+    }
+
+// Drop `any` and index signatures so an unresolved layout does not widen `<NuxtLayout>` to accept every attribute.
+type ResolvedLayoutProps = { [K in keyof NuxtLayouts]: StripIndexSignature<NuxtLayouts[K]> }[keyof NuxtLayouts]
+
+// Merge every layout's props into one optional object (rather than a union) to keep `DefineComponent` intact.
+type LayoutProps = {
+  [K in Exclude<KeysOfUnion<ResolvedLayoutProps>, keyof typeof nuxtLayoutProps | keyof VNodeProps | keyof AllowedComponentProps>]?: ValueOfUnion<ResolvedLayoutProps, K>
 }
 
 export default defineComponent({
@@ -142,7 +162,7 @@ export default defineComponent({
       }).default()
     }
   },
-}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps>>
+}) as DefineComponent<ExtractPublicPropTypes<typeof nuxtLayoutProps> & LayoutProps>
 
 const LayoutProvider = defineComponent({
   name: 'NuxtLayoutProvider',
@@ -175,8 +195,7 @@ const LayoutProvider = defineComponent({
     const name = props.name
     if (props.shouldProvide) {
       provide(LayoutMetaSymbol, {
-        // When name=false, always return true so NuxtPage doesn't skip rendering
-        isCurrent: (route: RouteLocationNormalizedLoaded) => name === false || name === props.resolveRouteLayout(route),
+        isCurrent: (route: RouteLocationNormalizedLoaded) => name === props.resolveRouteLayout(route),
       })
     }
 

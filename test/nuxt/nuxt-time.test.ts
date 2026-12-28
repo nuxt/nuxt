@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import { defineComponent, h, nextTick, shallowRef } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import { injectHead } from '#unhead/composables'
+import { useNuxtApp } from '#app/nuxt'
 
 import { NuxtTime } from '#components'
 import { getFormatter } from '../../packages/nuxt/src/app/components/nuxt-time-formatter'
+import { withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('<NuxtTime>', () => {
   it('should not serialise data in the DOM in the client', async () => {
@@ -77,6 +79,82 @@ describe('<NuxtTime>', () => {
     expect(thing.html()).toMatchInlineSnapshot(
       `"<time datetime="${new Date(datetime).toISOString()}">5 min ago</time>"`,
     )
+  })
+
+  it('should tick relative time when `relative` is enabled after mount', async () => {
+    vi.useFakeTimers()
+    try {
+      const baseTimers = vi.getTimerCount()
+      const datetime = Date.now() - 5 * 1000
+      const relative = shallowRef(false)
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime,
+              relative: relative.value,
+              locale: 'en-GB',
+            }),
+        }),
+      )
+      expect(thing.element.textContent).not.toContain('ago')
+      expect(vi.getTimerCount()).toBe(baseTimers)
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      relative.value = true
+      await nextTick()
+      expect(thing.element.textContent).toBe('15 seconds ago')
+      expect(vi.getTimerCount()).toBe(baseTimers + 1)
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(thing.element.textContent).toBe('16 seconds ago')
+
+      relative.value = false
+      await nextTick()
+      expect(thing.element.textContent).not.toContain('ago')
+      expect(vi.getTimerCount()).toBe(baseTimers)
+
+      await vi.advanceTimersByTimeAsync(10_000)
+      relative.value = true
+      await nextTick()
+      expect(thing.element.textContent).toBe('26 seconds ago')
+      expect(vi.getTimerCount()).toBe(baseTimers + 1)
+
+      thing.unmount()
+      expect(vi.getTimerCount()).toBe(baseTimers)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('should preserve `_nuxtTimeNow` during hydration when `relative` is enabled', async () => {
+    vi.useFakeTimers()
+    const nuxtApp = useNuxtApp()
+    const prevHydrating = nuxtApp.isHydrating
+    const prevNow = window._nuxtTimeNow
+    try {
+      const seededNow = Date.now() - 30 * 1000
+      const datetime = seededNow - 5 * 1000
+      nuxtApp.isHydrating = true
+      window._nuxtTimeNow = seededNow
+
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime,
+              relative: true,
+              locale: 'en-GB',
+            }),
+        }),
+      )
+      expect(thing.element.textContent).toBe('5 seconds ago')
+      thing.unmount()
+    } finally {
+      nuxtApp.isHydrating = prevHydrating
+      window._nuxtTimeNow = prevNow
+      vi.useRealTimers()
+    }
   })
 
   it('should display datetime in title', async () => {
@@ -247,7 +325,7 @@ describe('<NuxtTime>', () => {
       )
     })
 
-    it('should fallback to current date when datetime is falsy', async () => {
+    it('should fallback to current date when datetime is falsy', () => withAllowedLogsAsync(async () => {
       // When datetime is falsy (null, undefined, empty string), it falls back to new Date()
       const beforeMount = Date.now()
       const thing = await mountSuspended(
@@ -270,6 +348,59 @@ describe('<NuxtTime>', () => {
       const renderedDate = new Date(datetimeMatch![1]!)
       expect(renderedDate.getTime()).toBeGreaterThanOrEqual(beforeMount)
       expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
+    }, [/^\[Vue warn\]: Invalid prop: type check failed for prop "datetime"\./]))
+
+    it('should fallback to current date when datetime is an empty string', async () => {
+      const beforeMount = Date.now()
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime: '',
+              locale: 'en-GB',
+              dateStyle: 'short',
+              timeZone: 'UTC',
+            }),
+        }),
+      )
+      const afterMount = Date.now()
+      const datetimeMatch = thing.html().match(/datetime="([^"]+)"/)
+      expect(datetimeMatch).toBeTruthy()
+      const renderedDate = new Date(datetimeMatch![1]!)
+      expect(renderedDate.getTime()).toBeGreaterThanOrEqual(beforeMount)
+      expect(renderedDate.getTime()).toBeLessThanOrEqual(afterMount)
+    })
+
+    it('should treat datetime={0} as the epoch, not as a missing value', async () => {
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime: 0,
+              locale: 'en-GB',
+              dateStyle: 'short',
+              timeZone: 'UTC',
+            }),
+        }),
+      )
+      expect(thing.html()).toMatchInlineSnapshot(
+        `"<time datetime="1970-01-01T00:00:00.000Z">01/01/1970</time>"`,
+      )
+    })
+
+    it('should display "Invalid Date" for datetime={NaN}, like other invalid input', async () => {
+      const thing = await mountSuspended(
+        defineComponent({
+          render: () =>
+            h(NuxtTime, {
+              datetime: Number.NaN,
+              locale: 'en-GB',
+            }),
+        }),
+      )
+      expect(thing.html()).toMatchInlineSnapshot(
+        `"<time>Invalid Date</time>"`,
+      )
     })
   })
 })

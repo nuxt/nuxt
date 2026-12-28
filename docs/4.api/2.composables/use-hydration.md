@@ -8,24 +8,20 @@ links:
     size: xs
 ---
 
-`useHydration` is a built-in composable that provides a way to set data on the server side every time a new HTTP request is made and receive that data on the client side. This way `useHydration` allows you to take full control of the hydration cycle.
+`useHydration` sets data on the server for each HTTP request and restores it on the client. Use it when you need full control over the hydration cycle.
 
 ::note
-This is an advanced composable, primarily designed for use within plugins, mostly used by Nuxt modules.
-::
-
-::note
-`useHydration` is designed to **ensure state synchronization and restoration during SSR**. If you need to create a globally reactive state that is SSR-friendly in Nuxt, [`useState`](/docs/api/composables/use-state) is the recommended choice.
+This is an advanced composable for plugins and Nuxt modules to synchronize and restore state during SSR. If you need globally reactive, SSR-friendly state in your app, use [`useState`](/docs/api/composables/use-state) instead.
 ::
 
 ## Usage
 
-The data returned from the `get` function on the server is stored in `nuxtApp.payload` under the unique key provided as the first parameter to `useHydration`. During hydration, this data is then retrieved on the client, preventing redundant computations or API calls.
+On the server, `useHydration` stores the result of `get` in `nuxtApp.payload` under the key you provide. During hydration, the client reads that value and passes it to `set`. This avoids redundant computations or API calls.
 
 ::code-group
 
 ```ts [With useHydration]
-export default defineNuxtPlugin((nuxtApp) => {
+export default defineNuxtPlugin(() => {
   const myStore = new MyStore()
 
   useHydration(
@@ -41,13 +37,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   const myStore = new MyStore()
 
   if (import.meta.server) {
-    nuxt.hooks.hook('app:rendered', () => {
+    nuxtApp.hooks.hook('app:rendered', () => {
       nuxtApp.payload.myStoreState = myStore.getState()
     })
   }
 
   if (import.meta.client) {
-    nuxt.hooks.hook('app:created', () => {
+    nuxtApp.hooks.hook('app:created', () => {
       myStore.setState(nuxtApp.payload.myStoreState)
     })
   }
@@ -58,17 +54,21 @@ export default defineNuxtPlugin((nuxtApp) => {
 ## Type
 
 ```ts [Signature]
-export function useHydration<T> (key: string, get: () => T, set: (value: T) => void): void
+export const useHydration: <K extends keyof NuxtPayload, T = NuxtPayload[K]>(key: K, get: () => T, set: (value: T) => void) => void
 ```
 
 ## Parameters
 
 | Parameter | Type | Description |
 | --- | --- | --- |
-| `key` | `string` | A unique key that identifies the data in your Nuxt application. |
-| `get` | `() => T` | A function executed **only on the server** (called when SSR rendering is done) to set the initial value. |
-| `set` | `(value: T) => void` | A function executed **only on the client** (called when the app is created, or immediately when registered later during hydration) to receive the data. |
+| `key` | `K extends keyof NuxtPayload` | A unique key that identifies the data in `nuxtApp.payload`. |
+| `get` | `() => T` | A function that runs **only on the server** (after SSR rendering finishes) to return the value to store in the payload. |
+| `set` | `(value: T) => void` | A function that runs **only on the client** (when the app is created, or immediately when registered later during hydration) to receive the data. |
 
 ## Return Values
 
 This composable does not return any value.
+
+::read-more{to="/docs/api/composables/on-prehydrate"}
+Read more about running a callback in the browser immediately before hydration with `onPrehydrate`.
+::

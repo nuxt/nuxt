@@ -6,13 +6,14 @@ import type { AppHeadMetaObject, NuxtAppConfig, NuxtOptions, ViewTransitionOptio
 import { bool, isObject, isPlainObject, objectOrEmpty, string, withDefaults } from '../validate.ts'
 import type { RawConfig } from '../validate.ts'
 
-export type AppOptions = Pick<NuxtOptions, 'vue' | 'app' | 'spaLoadingTemplate' | 'plugins' | 'css' | 'runtimeConfig'>
+export type AppOptions = Pick<NuxtOptions, 'vue' | 'app' | '_serverHead' | 'spaLoadingTemplate' | 'plugins' | 'css' | 'runtimeConfig'>
 
 export function resolveApp (input: RawConfig, resolved: Pick<NuxtOptions, 'dev' | 'srcDir' | 'buildId'>): AppOptions {
   const app = resolveAppNamespace(input.app, input.experimental?.viewTransition, resolved.dev)
   return {
     vue: resolveVue(input.vue),
     app,
+    _serverHead: objectOrEmpty(input._serverHead),
     spaLoadingTemplate: typeof input.spaLoadingTemplate === 'string'
       ? resolve(resolved.srcDir, input.spaLoadingTemplate)
       : typeof input.spaLoadingTemplate === 'boolean' ? input.spaLoadingTemplate : null,

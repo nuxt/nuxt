@@ -133,7 +133,7 @@ const fixtureExclude = [...configDefaults.exclude, 'test/e2e/**', 'e2e/**', 'nux
 
 // stands in for the defines and aliases a server builder applies in its own bundle
 function rendererProject (name: string, include: string[], rendererConfig: string, fixtureDir = './test/fixtures/standalone-renderer') {
-  const artifact = (path: string) => resolve(fixtureDir, '.nuxt', path)
+  const artifact = (path: string) => resolve(fixtureDir, '.nuxt-renderer', path)
   return {
     define: {
       'import.meta.dev': 'false',
@@ -168,13 +168,13 @@ function rendererProject (name: string, include: string[], rendererConfig: strin
 
 const rendererProjects = [
   {
-    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt/renderer/renderer-config.mjs'),
+    ...rendererProject('renderer', ['test/renderer/*.test.ts', '!test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/.nuxt-renderer/renderer/renderer-config.mjs'),
     plugins: [runtimeImportMeta({ dev: '(globalThis.__TEST_DEV__ ?? false)', prerender: '(globalThis.__TEST_PRERENDER__ ?? false)' })],
   },
   rendererProject('renderer-legacy-errors', ['test/renderer/legacy-errors.test.ts'], './test/fixtures/standalone-renderer/renderer-config-legacy-errors.mjs'),
 ]
 
-const benchmarkRendererProject = rendererProject('benchmark-renderer', [], './test/fixtures/bench-renderer/.nuxt/renderer/renderer-config.mjs', './test/fixtures/bench-renderer')
+const benchmarkRendererProject = rendererProject('benchmark-renderer', [], './test/fixtures/bench-renderer/.nuxt-renderer/renderer/renderer-config.mjs', './test/fixtures/bench-renderer')
 
 export default defineConfig({
   test: {
@@ -276,6 +276,7 @@ export default defineConfig({
             '#build/routes': resolve('./test/mocks/routes'),
             '#internal/nuxt.config.mjs': resolve('./test/mocks/nitro-nuxt-config'),
             '#internal/nuxt/paths': resolve('./test/mocks/paths'),
+            '#islands-v2-manifest': resolve('./test/mocks/islands-v2-manifest'),
             '#internal/nuxt/error-channel': resolve('./packages/nitro-server/src/runtime/utils/error-channel'),
             '#internal/nuxt/host': resolve('./packages/nitro-server/src/runtime/host/nuxt5'),
             '#nuxt-compat/import-meta': resolve('./test/mocks/nitro-compat-import-meta'),
@@ -285,14 +286,18 @@ export default defineConfig({
             '#nuxt-compat/route-rules': resolve('./packages/nitro-server/src/runtime/utils/route-rules'),
             '#nuxt-compat/app-config': resolve('./packages/nitro-server/src/runtime/utils/app-config'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
+            '#build/island-slots': resolve('./packages/nuxt/src/islands-v2/runtime/utils/render-island-slots'),
+            '#build/island-ssr': resolve('./packages/nuxt/src/app/composables/ssr'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },
         test: {
           name: 'unit',
+          isolate: false,
           benchmark: { include: [] },
           globalSetup: ['./test/setup-prepare.ts'],
-          setupFiles: ['./test/setup-env.ts'],
+          setupFiles: ['./test/setup-unit.ts'],
           include: ['packages/**/*.{test,spec}.ts', 'scripts/*.test.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           // Excluded plugin because it should throw an error when accidentally loaded via Nuxt
@@ -314,14 +319,18 @@ export default defineConfig({
             '#internal/nuxt/paths': resolve('./test/mocks/paths'),
             '#internal/nuxt/error-channel': resolve('./packages/nitropack-server/src/runtime/utils/error-channel'),
             '#build/app.config.mjs': resolve('./test/mocks/app-config'),
+            '#build/fetch': resolve('./test/mocks/fetch'),
+            '#build/island-slots': resolve('./packages/nuxt/src/islands-v2/runtime/utils/render-island-slots'),
+            '#build/island-ssr': resolve('./packages/nuxt/src/app/composables/ssr'),
             '#app': resolve('./packages/nuxt/src/app'),
           },
         },
         test: {
           name: 'unit-nitropack',
+          isolate: false,
           benchmark: { include: [] },
           globalSetup: ['./test/setup-prepare.ts'],
-          setupFiles: ['./test/setup-env.ts'],
+          setupFiles: ['./test/setup-unit.ts'],
           include: ['packages/nitropack-server/**/*.{test,spec}.ts'],
           testTimeout: isWindows ? 60000 : 10000,
           exclude: fixtureExclude,

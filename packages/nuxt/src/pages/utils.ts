@@ -130,12 +130,11 @@ export function createPagesContext (options: PagesContextOptions = {}): PagesCon
 /** Scan the pages directories of every layer and resolve the full route tree. */
 export async function resolvePagesRoutes (pattern: string | string[], nuxt = useNuxt(), ctx?: PagesContext, originalPagePaths?: WeakMap<NuxtPage, string>, report?: ScanReporter): Promise<NuxtPage[]> {
   const pagesDirs = getLayerDirectories(nuxt).map(d => d.appPages)
+  const filesPerLayer = await Promise.all(pagesDirs.map(dir => resolveFiles(dir, pattern)))
 
   const inputFiles: InputFile[] = []
-  for (let priority = 0; priority < pagesDirs.length; priority++) {
-    const dir = pagesDirs[priority]!
-    const files = await resolveFiles(dir, pattern)
-    for (const file of files) {
+  for (let priority = 0; priority < filesPerLayer.length; priority++) {
+    for (const file of filesPerLayer[priority]!) {
       inputFiles.push({ path: file, priority })
     }
   }

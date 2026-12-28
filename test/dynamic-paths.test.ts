@@ -28,6 +28,11 @@ describe.skipIf(!runsOncePerBuilderInMatrix)('dynamic paths', () => {
     return true
   }
 
+  it('should serve pages at a `path` or `alias` only known at runtime', async () => {
+    expect(await $fetch<string>('/runtime/path')).toContain('runtime path page')
+    expect(await $fetch<string>('/runtime/alias')).toContain('runtime alias page')
+  })
+
   it('should keep url() wrappers in inlined styles', async () => {
     const html: string = await $fetch<string>('/inline-url')
     const inlinedStyles = Array.from(html.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g), m => m[1]!).join('\n')

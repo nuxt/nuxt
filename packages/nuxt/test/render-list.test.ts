@@ -20,7 +20,7 @@ function transform (code: string, id = 'Component.vue') {
 }
 
 function compile (source: string) {
-  return compileTemplate({ source, filename: 'Component.vue', id: 'test', ssr: true }).code
+  return compileTemplate({ source, filename: 'Component.vue', id: 'test', ssr: true, ssrCssVars: [] }).code
 }
 
 describe('render-list plugin', () => {

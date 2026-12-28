@@ -1,4 +1,5 @@
 import { readdir, rm } from 'node:fs/promises'
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -182,10 +183,54 @@ describe('top-level vite build.sourcemap for shared-config builds', () => {
     const dev = await inspectConfig({ sourcemap: { server: true, client: true } }, { dev: true })
     expect(dev.extended.top).toBeUndefined()
 
+    const consoleLog = console.log
+    const stdoutWrite = process.stdout.write
+    const stderrWrite = process.stderr.write
     const separate = await inspectConfig({
       server: { builder: '@nuxt/nitropack-server' },
       sourcemap: { server: true, client: false },
     })
     expect(separate.extended).toEqual({ top: undefined, client: false, ssr: true })
+    expect(console.log).toBe(consoleLog)
+    expect(process.stdout.write).toBe(stdoutWrite)
+    expect(process.stderr.write).toBe(stderrWrite)
+  }, 60_000)
+
+  it.each([[false, true], [true, false]] as const)('scopes Vue transform sourcemaps per environment for client=%s, server=%s', async (client, server) => {
+    await writeFiles(tmpDir, {
+      'app/app.vue': '<script setup>import { ref } from "vue"; const count = ref(1)</script>\n<template><div>{{ count }}</div></template>',
+    })
+    const maps: Record<'client' | 'ssr', boolean[]> = { client: [], ssr: [] }
+    await buildFixture(tmpDir, {
+      sourcemap: { client, server },
+      vite: {
+        plugins: [{
+          name: 'test:observe-vue-transform-maps',
+          configResolved (config) {
+            for (const plugin of config.plugins) {
+              if (plugin.name !== 'vite:vue' || !plugin.transform) { continue }
+              const hook = plugin.transform
+              const original = typeof hook === 'function' ? hook : hook.handler
+              const handler: typeof original = async function (this, ...args) {
+                const result = await original.apply(this, args)
+                const env = this.environment.name
+                const id = String(args[1] ?? '')
+                if (id.endsWith('/app/app.vue') && result && typeof result === 'object' && (env === 'client' || env === 'ssr')) {
+                  const rawMap = result.map
+                  const map = typeof rawMap === 'string' ? JSON.parse(rawMap) : rawMap
+                  maps[env].push(Boolean(map?.mappings))
+                }
+                return result
+              }
+              plugin.transform = typeof hook === 'function' ? handler : { ...hook, handler }
+            }
+          },
+        }],
+      },
+    })
+    expect(maps.client.length).toBeGreaterThan(0)
+    expect(maps.ssr.length).toBeGreaterThan(0)
+    expect(maps.client.every(value => value === client)).toBe(true)
+    expect(maps.ssr.every(value => value === server)).toBe(true)
   }, 60_000)
 })

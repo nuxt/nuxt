@@ -10,32 +10,13 @@ function ssrContext (context: Partial<NuxtSSRContext> = {}) {
 describe('detectClientScriptReliance', () => {
   it('returns no reasons for a static render', () => {
     expect(detectClientScriptReliance(ssrContext())).toEqual([])
-    expect(detectClientScriptReliance(ssrContext({
-      'teleports': { 'island-fallback=default': '<p>fallback</p>' },
-      '~lazyHydratedModules': new Set(),
-    }))).toEqual([])
+    expect(detectClientScriptReliance(ssrContext({ '~lazyHydratedModules': new Set() }))).toEqual([])
   })
 
   it('detects lazy hydrated modules', () => {
     const reasons = detectClientScriptReliance(ssrContext({ '~lazyHydratedModules': new Set(['components/Counter.vue']) }))
     expect(reasons).toHaveLength(1)
     expect(reasons[0]).toContain('lazy hydration')
-  })
-
-  it('detects nuxt-client components within server components', () => {
-    const reasons = detectClientScriptReliance(ssrContext({
-      teleports: { 'uid=v-0-1;client=Counter': '<p>client component</p>' },
-    }))
-    expect(reasons).toHaveLength(1)
-    expect(reasons[0]).toContain('nuxt-client')
-  })
-
-  it('collects multiple reasons', () => {
-    const reasons = detectClientScriptReliance(ssrContext({
-      'teleports': { 'uid=v-0-1;client=Counter': '<p>client component</p>' },
-      '~lazyHydratedModules': new Set(['components/Counter.vue']),
-    }))
-    expect(reasons).toHaveLength(2)
   })
 })
 

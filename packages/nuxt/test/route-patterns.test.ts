@@ -5,6 +5,7 @@ import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
 
 import type { NuxtApp, NuxtPage } from 'nuxt/schema'
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from '../src/pages/route-patterns.ts'
 import { getRouterOptionsKeys, routerOptionsMayModifyRoutes } from '../src/pages/router-options.ts'
@@ -134,7 +135,7 @@ describe('pages module route patterns', () => {
 
       const nitro = (nuxt as any)._nitro
       nitro.options.ssrRoutes = ['/existing']
-      await nuxt.callHook('nitro:build:before', nitro)
+      await withDiagnosticsAsync(async () => { await nuxt.callHook('nitro:build:before', nitro) }, 'NUXT_B4019')
 
       expect(nitro.options.ssrRoutes).toStrictEqual([
         '/existing',

@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url'
 import { dirname, join, resolve } from 'pathe'
 import { joinURL, parseURL, withBase, withoutBase, withoutLeadingSlash } from 'ufo'
 import { logger } from '@nuxt/kit'
-import { buildDiagnostics } from '@nuxt/kit/internal'
+import { buildDiagnostics, resolveBuildTimestamp } from '@nuxt/kit/internal'
 import { parse, walk } from 'ultrahtml'
 import type { Nuxt, NuxtPage, NuxtPrerenderFailure, NuxtPrerenderRoute } from '@nuxt/schema'
 
@@ -178,15 +178,6 @@ export async function prerenderRoutes (nuxt: Nuxt, options: { publicDir: string,
 function seedRoutes (nuxt: Nuxt, config: ResolvedPrerenderConfig): Set<string> {
   const routes = new Set<string>(config.routes)
 
-  const errorPageOption = nuxt.options.experimental.prerenderErrorPages
-  const errorPages = errorPageOption === true ? [404] : errorPageOption || []
-  for (const route of ['/200.html', '/404.html']) {
-    routes.add(route)
-  }
-  for (const status of errorPages) {
-    routes.add(`/${status}.html`)
-  }
-
   const rules = nuxt.options.routeRules || {}
   for (const path in rules) {
     if (rules[path]?.prerender && !path.includes('*')) {
@@ -206,6 +197,15 @@ function seedRoutes (nuxt: Nuxt, config: ResolvedPrerenderConfig): Set<string> {
 
   if (!routes.size && config.crawlLinks) {
     routes.add('/')
+  }
+
+  const errorPageOption = nuxt.options.experimental.prerenderErrorPages
+  const errorPages = errorPageOption === true ? [404] : errorPageOption || []
+  for (const route of ['/200.html', '/404.html']) {
+    routes.add(route)
+  }
+  for (const status of errorPages) {
+    routes.add(`/${status}.html`)
   }
 
   return routes
@@ -364,13 +364,7 @@ export async function writeAppManifest (nuxt: Nuxt, publicDir: string, routes: s
 
 const PAYLOAD_SUFFIX = '/_payload.json'
 
-const timestamps = new WeakMap<Nuxt, number>()
-
 /** One timestamp per build, shared by the stub the bundle inlines and the file the client fetches. */
 export function manifestTimestamp (nuxt: Nuxt): number {
-  const existing = timestamps.get(nuxt)
-  if (existing !== undefined) { return existing }
-  const timestamp = Date.now()
-  timestamps.set(nuxt, timestamp)
-  return timestamp
+  return resolveBuildTimestamp(nuxt)
 }

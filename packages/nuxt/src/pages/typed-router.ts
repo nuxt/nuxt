@@ -21,9 +21,18 @@ interface TypedRouterContext {
 export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext): Promise<boolean> {
   const unpluginPath = resolveModulePath('vue-router/unplugin', { from: withTrailingSlash(nuxt.options.appDir), try: true })
   if (!unpluginPath) { return false }
-  const { createRoutesContext, resolveOptions } = await import(pathToFileURL(unpluginPath).href) as typeof import('vue-router/unplugin')
 
   const declarationFile = resolve(nuxt.options.buildDir, 'types/typed-router.d.ts')
+
+  nuxt.hook('prepare:types', ({ references }) => {
+    references.push({ path: declarationFile })
+  })
+
+  if (!nuxt.options.dev && !nuxt.options._prepare && !nuxt.options.typescript.typeCheck) {
+    return true
+  }
+
+  const { createRoutesContext, resolveOptions } = await import(pathToFileURL(unpluginPath).href) as typeof import('vue-router/unplugin')
 
   function addPage (parent: EditableTreeNode, page: NuxtPage) {
     let insertedPath = page.path
@@ -89,10 +98,6 @@ export async function setupTypedRouter (nuxt: Nuxt, ctx: TypedRouterContext): Pr
       }
     },
   }
-
-  nuxt.hook('prepare:types', ({ references }) => {
-    references.push({ path: declarationFile })
-  })
 
   const context = createRoutesContext(resolveOptions(typedRouterOptions))
 

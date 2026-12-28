@@ -131,8 +131,9 @@ export interface NuxtBuildOutputs {
   /**
    * Module body for the per-component SSR styles map, plus an `inlinedCSS`
    * named export mapping each emitted CSS file whose `<link>` may be dropped at
-   * render time to the groups of module IDs that inline its contents. Defaults
-   * to an empty map for both.
+   * render time to the groups of module IDs that inline its contents, and a
+   * `styleDeps` named export mapping each styled module ID to the styled module
+   * IDs whose CSS must precede it. Defaults to empty maps.
    */
   ssrStyles: () => string | Promise<string>
   /** Serialized client manifest for `vue-bundle-renderer`. */
@@ -172,6 +173,11 @@ export interface NuxtServerBuildOutput {
    * without a trailing slash.
    */
   publicDir: () => string
+  /**
+   * Absolute path to the directory of built server artifacts within the output,
+   * without a trailing slash.
+   */
+  serverDir?: () => string
 }
 
 /**
@@ -326,6 +332,11 @@ export interface NuxtServerBuild {
    * When omitted, or when it resolves to `false`, the `ssr` environment builds again.
    */
   canReuseSsrBuild?: (environment: BuildEnvironment) => Promise<boolean>
+  /**
+   * Cache key for the server build output when it can be safely restored without re-bundling
+   * (e.g. non-static builds without prerendering). Returns `undefined` to bypass server output caching.
+   */
+  getServerBuildCacheKey?: (environment: BuildEnvironment) => Promise<string | undefined>
 }
 
 export interface Nuxt {
@@ -385,6 +396,16 @@ export interface Nuxt {
    * @internal
    */
   '_clientBuild'?: Promise<void>
+  /**
+   * Files read by the build that the build cache validates before it reuses the build, by environment name.
+   * @internal
+   */
+  '_buildInputs'?: Map<string, Set<string>>
+  /**
+   * When the build started, as recorded in the app manifest. A build cache hit restores it with the build id.
+   * @internal
+   */
+  '_buildTimestamp'?: number
 
   /**
    * The configured server builder, loaded before modules are installed. `name` is the

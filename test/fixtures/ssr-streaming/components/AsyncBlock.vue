@@ -5,7 +5,13 @@
 </template>
 
 <script setup lang="ts">
-const { name, delay, progress } = defineProps<{ name: string, delay: number, progress: number }>()
+import { waitForRelease } from '#shared/release-gate'
+
+const { name, delay, progress, gate } = defineProps<{ name: string, delay: number, progress: number, gate?: string }>()
+
+if (import.meta.server && gate) {
+  await waitForRelease(gate)
+}
 
 await new Promise(resolve => setTimeout(resolve, import.meta.server ? delay : 0))
 

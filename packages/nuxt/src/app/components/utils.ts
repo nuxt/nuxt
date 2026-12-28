@@ -1,15 +1,64 @@
-import { Transition, createStaticVNode, h } from 'vue'
-import type { ComponentInternalInstance, RendererNode, TransitionProps, VNode } from 'vue'
+import { Transition, createStaticVNode, getCurrentInstance, h, onMounted } from 'vue'
+import type { ComponentInternalInstance, ComponentOptions, RendererNode, TransitionProps, VNode } from 'vue'
 import { defu } from 'defu'
-// eslint-disable-next-line
-import { isString, isArray, isObject } from '@vue/shared'
 import type { RouteLocationNormalized } from 'vue-router'
 import { renderDiagnostics } from '../diagnostics/render'
-import { MAX_VFOR_LENGTH } from './vfor'
 import { toArray } from '../utils'
 import type { NuxtApp } from '../nuxt'
 import { START_LOCATION } from '#build/pages'
 import { rawVaporSlotKey } from '#build/nuxt.config.mjs'
+import { VUE_SCOPE_ID_RE } from './island-shared'
+
+// Start of an island's root opening tag, such as `<div`, where the parent's scope id is appended.
+const ISLAND_SCOPE_ID_RE = /^<[a-z][\w:-]*/i
+
+/**
+ * Add the parent's scope id to an island's root tag, reporting an invalid one in dev.
+ * A root comment, such as a fragment or a marker, is left untouched as it has no tag.
+ */
+export function withIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId) { return html }
+  if (!VUE_SCOPE_ID_RE.test(scopeId)) {
+    if (import.meta.dev) {
+      renderDiagnostics.NUXT_E4019({ scopeId })
+    }
+    return html
+  }
+  if (!html.startsWith('<') || html.startsWith('<!--')) { return html }
+  return html.replace(ISLAND_SCOPE_ID_RE, full => full + ' ' + scopeId)
+}
+
+/**
+ * Remove a parent's scope id from an island's root opening tag before caching the HTML across instances.
+ */
+const HTML_ATTR_RE = /(\s+)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g
+
+export function stripIslandScopeId (html: string, scopeId: string | null | undefined): string {
+  if (!scopeId || !VUE_SCOPE_ID_RE.test(scopeId) || !html.startsWith('<') || html.startsWith('<!--')) {
+    return html
+  }
+  const tagEnd = openTagEnd(html)
+  if (tagEnd === -1) { return html }
+  const openTag = html.slice(0, tagEnd + 1)
+  const stripped = openTag.replace(HTML_ATTR_RE, (attribute, _space, name: string) => name === scopeId ? '' : attribute)
+  return stripped === openTag ? html : stripped + html.slice(tagEnd + 1)
+}
+
+// The `>` closing the opening tag, skipping any inside a quoted attribute value.
+function openTagEnd (html: string): number {
+  let quote: string | undefined
+  for (let i = 1; i < html.length; i++) {
+    const char = html[i]
+    if (quote) {
+      if (char === quote) { quote = undefined }
+    } else if (char === '"' || char === '\'') {
+      quote = char
+    } else if (char === '>') {
+      return i
+    }
+  }
+  return -1
+}
 
 /**
  * Internal utility
@@ -52,6 +101,31 @@ export function isVaporSlot (slot: ((...args: any[]) => any) | undefined | null)
   return !!rawVaporSlotKey && !!slot && !!(slot as any)[rawVaporSlotKey]
 }
 
+/**
+ * Wrap a vapor component, whose setup and render return DOM nodes, in a vdom component that renders
+ * vnodes. A template ref on the wrapper resolves to what the vapor component exposes.
+ */
+export function wrapVaporComponent (component: ComponentOptions): ComponentOptions {
+  return {
+    name: component.name || component.__name,
+    inheritAttrs: false,
+    setup (_props, { attrs, slots, expose }) {
+      const instance = getCurrentInstance()!
+      const exposed = (target: object) => instance.subTree?.component?.exposed ?? target
+      expose(new Proxy({}, {
+        get: (target, key) => Reflect.get(exposed(target), key),
+        has: (target, key) => Reflect.has(exposed(target), key),
+        set: (target, key, value) => Reflect.set(exposed(target), key, value),
+      }))
+      // replace a placeholder before the parent is mounted, so it can use the template ref in `onMounted`
+      onMounted(() => {
+        if (!instance.subTree.component) { instance.update() }
+      })
+      return () => h(component, attrs, slots)
+    },
+  }
+}
+
 const VALID_TAG_RE = /^[a-z][a-z0-9-]*$/i
 /** Return `tag` if it is a safe HTML tag name, otherwise `fallback`. */
 export function sanitizeTag (tag: string | undefined, fallback: string): string {
@@ -79,91 +153,49 @@ export function resetIdScope (vm: ComponentInternalInstance, prefix: string): vo
 }
 
 /**
- * helper for NuxtIsland to generate a correct array for scoped data
- */
-export function vforToArray (source: any): any[] {
-  if (isArray(source)) {
-    return source
-  } else if (isString(source)) {
-    return source.split('')
-  } else if (typeof source === 'number') {
-    if (import.meta.dev && !Number.isInteger(source)) {
-      renderDiagnostics.NUXT_E4013({ source })
-    }
-    if (import.meta.dev && source > MAX_VFOR_LENGTH) {
-      renderDiagnostics.NUXT_E4017({ source, max: MAX_VFOR_LENGTH })
-    }
-    const length = source > MAX_VFOR_LENGTH ? MAX_VFOR_LENGTH : source
-    const array: number[] = []
-    for (let i = 0; i < length; i++) {
-      // Vue's `v-for` over a number is 1-based
-      array[i] = i + 1
-    }
-    return array
-  } else if (isObject(source)) {
-    return source[Symbol.iterator as any] ? Array.from(source as Iterable<any>) : Object.keys(source).map(key => source[key])
-  }
-  return []
-}
-
-/**
  * Retrieve the HTML content from an element
  * Handles `<!--[-->` Fragment elements
  * @param element the element to retrieve the HTML
- * @param withoutSlots purge all slots from the HTML string retrieved
  * @returns {string[]|undefined} An array of string which represent the content of each element. Use `.join('')` to retrieve a component vnode.el HTML
  */
-export function getFragmentHTML (element: RendererNode | null, withoutSlots = false): string[] | undefined {
+export function getFragmentHTML (element: RendererNode | null): string[] | undefined {
   if (element) {
     if (element.nodeName === '#comment' && element.nodeValue === '[') {
-      return getFragmentChildren(element, [], withoutSlots)
+      return getFragmentChildren(element)
     }
-    return [getElementHTML(element, withoutSlots)]
+    return [element.outerHTML]
   }
 }
 
-function getFragmentChildren (element: RendererNode | null, blocks: string[] = [], withoutSlots = false) {
+function getFragmentChildren (element: RendererNode | null, blocks: string[] = []) {
   let current = element
   while (current?.nodeName && !isEndFragment(current)) {
     if (!isStartFragment(current)) {
-      blocks.push(getElementHTML(current, withoutSlots))
+      blocks.push(current.outerHTML)
     }
     current = current.nextSibling
   }
   return blocks
 }
 
-const ISLAND_TELEPORT_TARGET_SELECTOR = '[data-island-slot],[data-island-component]'
-
-function getElementHTML (element: RendererNode, withoutSlots: boolean) {
-  if (!withoutSlots || !element.querySelector?.(ISLAND_TELEPORT_TARGET_SELECTOR)) {
-    return element.outerHTML
-  }
-  const template = element.ownerDocument.createElement('template')
-  template.innerHTML = element.outerHTML
-  template.content.querySelectorAll(ISLAND_TELEPORT_TARGET_SELECTOR).forEach((n: Element) => { n.innerHTML = '' })
-  return template.innerHTML
-}
-
 /**
  * Return a static vnode from an element
- * Default to a div if the element is not found and if a fallback is not provided
+ * Default to a div if the element is not found
  * @param el renderer node retrieved from the component internal instance
- * @param staticNodeFallback fallback string to use if the element is not found. Must be a valid HTML string
  */
-export function elToStaticVNode (el: RendererNode | null, staticNodeFallback?: string): VNode {
-  const fragment: string[] | undefined = el ? getFragmentHTML(el) : staticNodeFallback ? [staticNodeFallback] : undefined
+export function elToStaticVNode (el: RendererNode | null): VNode {
+  const fragment = getFragmentHTML(el)
   if (fragment) {
     return createStaticVNode(fragment.join(''), fragment.length)
   }
   return h('div')
 }
 
-export function isStartFragment (element: RendererNode): boolean {
+function isStartFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === '['
 }
 
-export function isEndFragment (element: RendererNode): boolean {
+function isEndFragment (element: RendererNode): boolean {
   return element.nodeName === '#comment' && element.nodeValue === ']'
 }
 

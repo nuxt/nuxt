@@ -1,11 +1,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as mlly from 'mlly'
 import { fileURLToPath } from 'node:url'
-import { resolve } from 'pathe'
+import { join, resolve } from 'pathe'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { interopDefault } from '../src/internal/interop.ts'
 import { lookupNodeModuleSubpath, parseNodeModulePath } from '../src/internal/node-module.ts'
 import { resolveModuleExportNames } from '../src/internal/exports.ts'
+import { hasOwnSubpathImport } from '../src/internal/subpath-imports.ts'
+import { withTempDir } from './utils.ts'
 
 const fixtureDir = fileURLToPath(new URL('./exports-fixture', import.meta.url))
 const repoRoot = resolve(fileURLToPath(new URL('../../..', import.meta.url)))
@@ -35,6 +38,26 @@ describe('lookupNodeModuleSubpath', () => {
 
   it.each(cases)('should match mlly for %s', async (path) => {
     await expect(lookupNodeModuleSubpath(path)).resolves.toStrictEqual(await mlly.lookupNodeModuleSubpath(path))
+  })
+
+  it('stops at nested node_modules when the inner package has no package.json', async () => {
+    await withTempDir({
+      'node_modules/outer/package.json': { name: 'outer', exports: { './public': './dist/index.mjs' } },
+      'node_modules/outer/node_modules/inner/dist/index.mjs': '',
+    }, async (dir) => {
+      await expect(lookupNodeModuleSubpath(join(dir, 'node_modules/outer/node_modules/inner/dist/index.mjs'))).resolves.toBe('./dist/index.mjs')
+    })
+  })
+})
+
+describe('hasOwnSubpathImport', () => {
+  it('stops at nested node_modules when the inner package has no package.json', async () => {
+    await withTempDir({
+      'node_modules/outer/package.json': { name: 'outer', imports: { '#components': './components.mjs' } },
+      'node_modules/outer/node_modules/inner/index.mjs': '',
+    }, async (dir) => {
+      await expect(hasOwnSubpathImport(join(dir, 'node_modules/outer/node_modules/inner/index.mjs'), '#components', join(dir, 'app'))).resolves.toBe(false)
+    })
   })
 })
 
@@ -113,7 +136,7 @@ describe('resolveModuleExportNames', () => {
     })
 
     it('should throw a diagnostic when no parser is available', async () => {
-      await expect(importWithout(parsers)).rejects.toThrow(/needs a parser/)
+      await withDiagnosticsAsync(() => expect(importWithout(parsers)).rejects.toThrow(/needs a parser/), 'NUXT_B8022')
     })
   })
 })

@@ -5,7 +5,8 @@ import type { App, EffectScope, Ref, VNode, onErrorCaptured } from 'vue'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { createHooks } from 'hookable'
 
-import { getContext } from './internal/context'
+import { getContext, hasAsyncContextInstance } from './internal/context'
+import { unsetForeignInstance } from './internal/vue-instance'
 import type { NuxtAppContext } from './internal/context'
 import type { DevServerLog, NuxtPayload, NuxtSSRContext, NuxtServerRuntimeHooks, PluginMeta } from './types'
 import type { RouteMiddleware } from './composables/router'
@@ -21,7 +22,7 @@ import type { ClientHeadState } from '../head/runtime/client-head-state'
 import type { AppConfig, AppConfigInput, NuxtHookCallback, NuxtHookRegistry, RuntimeConfig } from 'nuxt/schema'
 
 import { appDiagnostics } from './diagnostics/core'
-import { appId, asyncCallHook, chunkErrorEvent, componentIslands, hasIslandOptOutPlugins, hasParallelPlugins, hasPluginDependencies, hasPluginHooks, multiApp, tracingChannelNuxt, vapor } from '#build/nuxt.config.mjs'
+import { appId, chunkErrorEvent, componentIslands, hasIslandOptOutPlugins, hasParallelPlugins, hasPluginDependencies, hasPluginHooks, multiApp, tracingChannelNuxt, vapor } from '#build/nuxt.config.mjs'
 
 export type { DevServerLog, NuxtPayload, NuxtSSRContext, PluginMeta } from './types'
 
@@ -71,7 +72,7 @@ interface _NuxtApp {
   [key: string]: unknown
 
   /** @internal */
-  '_cookies'?: Record<string, unknown>
+  '_cookies'?: Record<string, string | undefined>
   /** @internal */
   '_cookieJar'?: Record<string, string | undefined>
   /** @internal */
@@ -158,6 +159,11 @@ interface _NuxtApp {
    * @internal
    */
   '~restoreDeferredRoute'?: () => void
+  /**
+   * The latest pending `clearError({ redirect })` call and the error it will clear, which `showError` may replace.
+   * @internal
+   */
+  '~clearingError'?: { error: NuxtPayload['error'] }
 
   /** @internal */
   '_islandPromises'?: Record<string, Promise<any>>
@@ -274,6 +280,9 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
       data: {},
     },
     runWithContext <T>(fn: () => T) {
+      if (import.meta.server) {
+        unsetForeignInstance(nuxtApp)
+      }
       if (nuxtApp._scope.active && !getCurrentScope()) {
         return nuxtApp._scope.run(() => callWithNuxt(nuxtApp, fn))
       }
@@ -300,8 +309,10 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
     },
     _asyncDataPromises: Object.create(null),
     _asyncData: shallowReactive(Object.create(null)),
-    _state: shallowReactive({}),
-    _payloadRevivers: {},
+    _state: Object.create(null),
+    _payloadRevivers: {
+      RegExp: ([source, flags]: [string, string]) => new RegExp(source, flags),
+    },
     ...options,
   } as any as NuxtApp
 
@@ -360,9 +371,6 @@ export function createNuxtApp (options: CreateOptions): NuxtApp {
     // Patch callHook to preserve NuxtApp context on server
     // TODO: Refactor after https://github.com/unjs/hookable/issues/74
     nuxtApp.hooks.callHook = (name: any, ...args: any[]) => nuxtApp.hooks.callHookWith(contextCaller, name, args)
-  } else if (asyncCallHook) {
-    const _callHook = nuxtApp.hooks.callHook
-    nuxtApp.hooks.callHook = (name: any, ...args: any[]) => Promise.resolve().then(() => _callHook(name, ...args))
   }
 
   nuxtApp.callHook = nuxtApp.hooks.callHook
@@ -556,6 +564,7 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
   const fn: () => ReturnType<T> = () => args ? setup(...args) : setup()
   const nuxtAppCtx = getNuxtAppCtx(nuxt._id)
   if (import.meta.server) {
+    unsetForeignInstance(nuxt as NuxtApp)
     return nuxt.vueApp.runWithContext(() => nuxtAppCtx.callAsync(nuxt as NuxtApp, fn))
   } else {
     // In client side we could assume nuxt app is singleton
@@ -573,6 +582,17 @@ export function callWithNuxt<T extends (...args: any[]) => any> (nuxt: NuxtApp |
 export function tryUseNuxtApp (): NuxtApp | null
 /* @__NO_SIDE_EFFECTS__ */
 export function tryUseNuxtApp (id?: string): NuxtApp | null {
+  if (import.meta.server && __NUXT_ASYNC_CONTEXT__) {
+    const key = id || appId || 'nuxt-app'
+    if (hasAsyncContextInstance(key)) {
+      const nuxtApp = getNuxtAppCtx(key).tryUse()
+      if (nuxtApp) {
+        unsetForeignInstance(nuxtApp)
+        return nuxtApp
+      }
+    }
+  }
+
   let nuxtAppInstance
   if (hasInjectionContext()) {
     nuxtAppInstance = getCurrentInstance()?.appContext.app.$nuxt

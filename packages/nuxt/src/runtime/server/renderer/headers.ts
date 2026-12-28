@@ -1,4 +1,17 @@
 /**
+ * `policy` with the directives of `previous` that do not restrict what a page loads, such as
+ * `frame-ancestors`, as further policies: browsers enforce every policy in a list.
+ *
+ * @internal
+ */
+export function keepDocumentDirectives (policy: string, previous: string | null | undefined): string {
+  const own = policy.split(/[;,]\s*/)
+  const kept = (previous ?? '').split(',').map(value => value.split(';').map(directive => directive.trim())
+    .filter(directive => directive && !/^[a-z-]+-src(?:-elem|-attr)?(?:\s|$)/i.test(directive) && !own.includes(directive)).join('; '))
+  return [policy, ...kept.filter(Boolean)].join(', ')
+}
+
+/**
  * Layer `overlay` onto `base`, appending `set-cookie` values `base` lacks.
  *
  * @internal

@@ -52,8 +52,13 @@ const revivers = {
   Reactive: (data: unknown) => data,
 }
 
+/** The payload a browser reads out of a document. */
+export function inlinePayload (html: string, customRevivers?: Record<string, (data: any) => unknown>): Record<string, any> | undefined {
+  const contents = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
+  return contents ? parse(contents, { ...revivers, ...customRevivers }) : undefined
+}
+
 /** The error a browser reads out of the payload of a document. */
 export function payloadError (html: string): Record<string, unknown> | undefined {
-  const contents = html.match(/<script[^>]*id="__NUXT_DATA__"[^>]*>([\s\S]*?)<\/script>/)?.[1]
-  return contents ? (parse(contents, revivers) as { error?: Record<string, unknown> }).error : undefined
+  return inlinePayload(html)?.error
 }

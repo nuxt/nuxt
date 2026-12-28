@@ -203,6 +203,18 @@ describe('error handler cache-control', () => {
     expect(await page('no-cache')).toBe('no-store')
   })
 
+  it('sends the CSP of the rendered page, which allows its scripts, and keeps `frame-ancestors`', async () => {
+    localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'content-security-policy': 'script-src \'nonce-PAGE\'' } }))
+    const req = new IncomingMessage(new Socket())
+    Object.assign(req, { method: 'GET', url: '/page', headers: { host: 'localhost', accept: 'text/html' } })
+    const res = new ServerResponse(req)
+    res.setHeader('content-security-policy', 'script-src \'nonce-FAILED\'; frame-ancestors https://app.example')
+    await errorHandler(new Error('boom') as any, createEvent(req, res), {
+      defaultHandler: () => Promise.resolve({ status: 500, statusText: 'Server Error', body: { url: 'http://localhost/page' }, headers: {} }),
+    } as any)
+    expect(res.getHeader('content-security-policy')).toBe('script-src \'nonce-PAGE\', frame-ancestors https://app.example')
+  })
+
   it('replaces a cacheable route rule sent with surrounding whitespace', async () => {
     flags.inlineErrors = true
     rule.headers = { 'cache-control': ' public, max-age=3600 ' }

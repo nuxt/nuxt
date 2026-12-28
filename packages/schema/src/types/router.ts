@@ -1,8 +1,11 @@
 import type { RouterHistory, RouterOptions as _RouterOptions } from 'vue-router'
 
-export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes'>> & {
+export type RouterOptions = Partial<Omit<_RouterOptions, 'history' | 'routes' | 'end'>> & {
   history?: (baseURL?: string) => RouterHistory | null | undefined
+  /** @deprecated Add or change routes with the `pages:extend` hook instead, so that they are known when the app is built. */
   routes?: (_routes: _RouterOptions['routes']) => _RouterOptions['routes'] | Promise<_RouterOptions['routes']>
+  /** @deprecated Use a catch-all page, such as `pages/docs/[...slug].vue`, to match the paths below a route. */
+  end?: boolean
   hashMode?: boolean
   scrollBehaviorType?: 'smooth' | 'auto'
 }

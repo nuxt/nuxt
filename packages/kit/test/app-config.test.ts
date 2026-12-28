@@ -3,6 +3,7 @@ import type { Nuxt } from '@nuxt/schema'
 import type { AppConfigSchemaEntry } from '@nuxt/schema/internal'
 import { z } from 'zod'
 
+import { withDiagnostics } from '../../../test/capture-console.ts'
 import { updateAppConfig } from '../src/app-config.ts'
 import { runWithNuxtContext } from '../src/context.ts'
 import { configDiagnostics } from '../src/diagnostics/config.ts'
@@ -104,10 +105,10 @@ describe('updateAppConfig', () => {
     const appConfig = { items: ['user'], theme: { colors: ['red'] } }
     const nuxt = { options: { appConfig, _appConfigSchemas: [] } } as unknown as Nuxt
 
-    runWithNuxtContext(nuxt, () => {
+    withDiagnostics(() => runWithNuxtContext(nuxt, () => {
       updateAppConfig({ items: z.array(z.string()).default(['admin']) })
       updateAppConfig({ items: z.array(z.string()).default(['other']), theme: { colors: z.array(z.string()).default(['blue']) } })
-    })
+    }), 'NUXT_B5034')
 
     expect(appConfig).toEqual({ items: ['user'], theme: { colors: ['red'] } })
   })

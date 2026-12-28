@@ -17,8 +17,13 @@ export interface NuxtDebugModuleMutationRecord {
 }
 
 export interface NuxtDebugOptions {
-  /** Debug for Nuxt templates */
-  templates?: boolean
+  /**
+   * Debug for Nuxt templates.
+   *
+   * - `true` logs when each template is compiled and how long it took
+   * - `'write'` writes every template to the build directory, including the ones that otherwise exist only in memory
+   */
+  templates?: boolean | 'write'
   /** Debug for modules setup timings */
   modules?: boolean
   /** Debug for file watchers */

@@ -44,8 +44,22 @@ export function useState<T> (key: string, init?: () => T | Ref<T>): Ref<T>
 ```
 
 - `key`: A unique key ensuring that data fetching is properly de-duplicated across requests. If you do not provide a key, then a key that is unique to the file and line number of the instance of [`useState`](/docs/api/composables/use-state) will be generated for you.
-- `init`: A function that provides initial value for the state when not initiated. This function can also return a `Ref`.
+- `init`: A function that provides initial value for the state when not initiated. This function can also return a `Ref`. Return a new object on each call, as the value is not cloned.
 - `T`: (typescript only) Specify the type of state
+
+::warning
+`useState` uses the value returned by `init` directly without cloning it (including when [`clearNuxtState`](/docs/api/utils/clear-nuxt-state) resets the state). When storing an object or array, return a new instance on each call, including any nested objects, instead of a shared constant: on the server, mutating a shared object carries one request's changes into the next.
+
+```ts
+const defaults = { theme: 'light' }
+
+// Shared across requests on the server
+useState('settings', () => defaults)
+
+// A new object on each call
+useState('preferences', () => ({ theme: 'light' }))
+```
+::
 
 ## Troubleshooting
 

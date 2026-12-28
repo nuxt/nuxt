@@ -1,10 +1,12 @@
-import { readFile } from 'node:fs/promises'
-import { pathToFileURL } from 'node:url'
-import { dirname, extname, join } from 'pathe'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { extname } from 'pathe'
 import { createFilter } from 'vite'
 import type { DevEnvironment, FetchResult, Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
-import { parseNodeModulePath } from '@nuxt/kit/internal'
+import { parseNodeModulePath, tryGetPackageScope } from '@nuxt/kit/internal'
+
+import { runsServerInNode } from '../utils/dev-runner.ts'
+import { isNativeRuntimeFile } from '../utils/native-runtime.ts'
 
 const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
 const QUERY_RE = /[?#].*$/
@@ -12,7 +14,7 @@ const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const EXTERNAL_EXTENSIONS = new Set(['', '.js', '.mjs', '.cjs'])
 
 type FetchModule = DevEnvironment['fetchModule']
-type PackageTypes = Map<string, Promise<boolean>>
+type PackageScopeCache = Map<string, unknown>
 type ResolveOptions = Pick<DevEnvironment['config']['resolve'], 'external' | 'noExternal'>
 
 const wrappedEnvironments = new WeakSet<DevEnvironment>()
@@ -22,25 +24,40 @@ const wrappedEnvironments = new WeakSet<DevEnvironment>()
  * external, which Vite otherwise resolves from the importer with Node resolution.
  */
 export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
+  const serverInNode = runsServerInNode(nuxt)
   return {
     name: 'nuxt:ssr-external-resolve',
     apply: () => nuxt.options.dev,
     configureServer: {
       order: 'pre',
       handler (server) {
-        const packageTypes: PackageTypes = new Map()
+        const packageCache: PackageScopeCache = new Map()
         for (const environment of Object.values(server.environments)) {
           if (environment.config.consumer !== 'server' || wrappedEnvironments.has(environment)) {
             continue
           }
           wrappedEnvironments.add(environment)
+          const loadsNatively = serverInNode && environment.config.resolve.noExternal !== true
           const fetchModule = environment.fetchModule
           environment.fetchModule = function (id, importer, options) {
-            return fetchModuleWithResolve(environment, fetchModule.bind(this), id, importer, options, packageTypes)
+            const native = loadsNatively && importer ? toNativeRuntime(id) : undefined
+            if (native) { return Promise.resolve(native) }
+            return fetchModuleWithResolve(environment, fetchModule.bind(this), id, importer, options, packageCache)
           }
         }
       },
     },
+  }
+}
+
+const FS_PREFIX_RE = /^\/@fs(?:\/(?=[a-z]:\/)|(?=\/))/i
+
+/** Load a built Nuxt or Nitro runtime file with Node, when it needs nothing from Vite. */
+export function toNativeRuntime (id: string): FetchResult | undefined {
+  if (QUERY_RE.test(id)) { return }
+  const file = id.startsWith('file://') ? fileURLToPath(id) : id.replace(FS_PREFIX_RE, '')
+  if (isNativeRuntimeFile(file)) {
+    return { externalize: pathToFileURL(file).href, type: 'module' }
   }
 }
 
@@ -50,7 +67,7 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
  * in a package that is not `noExternal`, is loaded as an external file, and any other result is
  * inlined.
  */
-export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageTypes: PackageTypes = new Map()): Promise<FetchResult> {
+export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 'pluginContainer' | 'config'>, fetchModule: FetchModule, id: string, importer: string | undefined, options: Parameters<FetchModule>[2], packageCache: PackageScopeCache = new Map()): Promise<FetchResult> {
   if (!importer || !BARE_SPECIFIER_RE.test(id)) {
     return fetchModule(id, importer, options)
   }
@@ -66,29 +83,30 @@ export async function fetchModuleWithResolve (environment: Pick<DevEnvironment, 
   }
   return {
     externalize: pathToFileURL(file).href,
-    type: await isESM(file, packageTypes) ? 'module' : 'commonjs',
+    type: isESM(file, packageCache) ? 'module' : 'commonjs',
   }
 }
 
-function isNoExternal ({ external, noExternal }: ResolveOptions, packageName: string) {
+const noExternalResults = new WeakMap<ResolveOptions, Map<string, boolean>>()
+
+function isNoExternal (options: ResolveOptions, packageName: string): boolean {
+  const { external, noExternal } = options
   if (external !== true && external.includes(packageName)) { return false }
   if (typeof noExternal === 'boolean') { return noExternal }
-  return !createFilter(undefined, noExternal, { resolve: false })(packageName)
+  let results = noExternalResults.get(options)
+  if (!results) {
+    noExternalResults.set(options, results = new Map())
+  }
+  let result = results.get(packageName)
+  if (result === undefined) {
+    result = !createFilter(undefined, noExternal, { resolve: false })(packageName)
+    results.set(packageName, result)
+  }
+  return result
 }
 
-function isESM (file: string, packageTypes: PackageTypes): Promise<boolean> | boolean {
+function isESM (file: string, cache: PackageScopeCache): boolean {
   if (file.endsWith('.mjs')) { return true }
   if (file.endsWith('.cjs')) { return false }
-  return isModulePackage(dirname(file), packageTypes)
-}
-
-function isModulePackage (dir: string, packageTypes: PackageTypes): Promise<boolean> {
-  let type = packageTypes.get(dir)
-  if (!type) {
-    type = readFile(join(dir, 'package.json'), 'utf8')
-      .then(json => JSON.parse(json).type === 'module')
-      .catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' && dirname(dir) !== dir && isModulePackage(dirname(dir), packageTypes))
-    packageTypes.set(dir, type)
-  }
-  return type
+  return tryGetPackageScope(file, { cache })?.type === 'module'
 }

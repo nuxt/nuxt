@@ -1,6 +1,6 @@
 {
   "name": "@nuxt/kit",
-  "version": "5.0.0-alpha.0",
+  "version": "5.0.0-alpha.1",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/nuxt/nuxt.git",
@@ -118,7 +118,7 @@
     "types": "./dist/index.d.mts"
   },
   "inlinedDependencies": {
-    "c12": "4.0.0-rc.4",
+    "c12": "4.0.0-rc.5",
     "pkg-types": "2.4.0"
   }
 }

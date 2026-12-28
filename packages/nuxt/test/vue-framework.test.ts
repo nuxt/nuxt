@@ -11,6 +11,7 @@ import { vueFramework } from '../src/core/vue.ts'
 import pagesModule from '../src/pages/module.ts'
 import metaModule from '../src/head/module.ts'
 import componentsModule from '../src/components/module.ts'
+import islandsV2Module from '../src/islands-v2/module.ts'
 
 const tmpDir = await realpath(await mkdtemp(join(tmpdir(), 'nuxt-vue-framework-')))
 
@@ -59,12 +60,11 @@ function pluginSources (nuxt: Nuxt) {
 
 describe('vue framework', async () => {
   const supported = await createProject('3.6.0')
-  const unsupported = await createProject('3.5.0')
 
   it('adds the page, head and component modules and the compat aliases to the options', async () => {
     const options = { ...supported, alias: {}, _modules: ['existing'] } as unknown as NuxtOptions
     await vueFramework.extendOptions(options)
-    expect(options._modules).toStrictEqual(['existing', pagesModule, metaModule, componentsModule])
+    expect(options._modules).toStrictEqual(['existing', pagesModule, metaModule, componentsModule, islandsV2Module])
     expect(options.alias).toStrictEqual({
       'vue-demi': join(supported.appDir, 'compat/vue-demi'),
       '@vue/composition-api': join(supported.appDir, 'compat/capi'),
@@ -105,21 +105,42 @@ describe('vue framework', async () => {
     resolved.mockRestore()
   })
 
-  it('installs the vapor interop plugin when the app resolves a vue that supports vapor', async () => {
-    const nuxt = createNuxt(supported, { vue: { vapor: true } })
-    await afterModules(nuxt)
-    expect(pluginSources(nuxt)).toStrictEqual([join(supported.appDir, 'plugins/vapor-interop.client')])
-    expect(nuxt.options.vue.vapor).toBe(true)
+  it.each([
+    '3.6.0-rc.6',
+    '3.6.0',
+    '3.6.1-beta.1',
+    '3.7.0-alpha.1',
+    '3.7.0',
+  ])('installs the vapor interop plugin when the app resolves vue %s', async (version) => {
+    const report = vi.spyOn(configDiagnostics, 'NUXT_B5024').mockImplementation(() => ({}) as any)
+    try {
+      const project = await createProject(version)
+      const nuxt = createNuxt(project, { vue: { vapor: true } })
+      await afterModules(nuxt)
+      expect(pluginSources(nuxt)).toStrictEqual([join(project.appDir, 'plugins/vapor-interop.client')])
+      expect(nuxt.options.vue.vapor).toBe(true)
+      expect(report).not.toHaveBeenCalled()
+    } finally {
+      report.mockRestore()
+    }
   })
 
-  it('disables vapor when the app resolves a vue that does not support it', async () => {
+  it.each([
+    '3.5.20',
+    '3.6.0-beta.1',
+    '3.6.0-rc.5',
+  ])('disables vapor when the app resolves vue %s', async (version) => {
     const report = vi.spyOn(configDiagnostics, 'NUXT_B5024').mockImplementation(() => ({}) as any)
-    const nuxt = createNuxt(unsupported, { vue: { vapor: true } })
-    await afterModules(nuxt)
-    expect(pluginSources(nuxt)).toStrictEqual([])
-    expect(nuxt.options.vue.vapor).toBe(false)
-    expect(report).toHaveBeenCalledOnce()
-    report.mockRestore()
+    try {
+      const project = await createProject(version)
+      const nuxt = createNuxt(project, { vue: { vapor: true } })
+      await afterModules(nuxt)
+      expect(pluginSources(nuxt)).toStrictEqual([])
+      expect(nuxt.options.vue.vapor).toBe(false)
+      expect(report).toHaveBeenCalledOnce()
+    } finally {
+      report.mockRestore()
+    }
   })
 
   it('applies `vue.config` in an app plugin', async () => {

@@ -4,7 +4,7 @@ import type { NitroRouteConfig } from './nitro-types.ts'
 
 import { tryUseNuxt, useNuxt } from './context.ts'
 import { getNitroVersion } from './compatibility.ts'
-import { getServerBuilderMeta } from './internal/server-builder.ts'
+import { getNitroMajor, getServerBuilderMeta } from './internal/server-builder.ts'
 import { writeRouteRules } from './internal/route-rules-update.ts'
 import { toArray } from './utils.ts'
 import { kitDiagnostics } from './diagnostics/kit-api.ts'
@@ -346,9 +346,20 @@ export function addPrerenderRoutes (routes: string | string[]): void {
 export function useNitro (): NitroInstance {
   const nitro = tryUseNitro()
   if (!nitro) {
+    const nuxt = tryUseNuxt()
+    const meta = nuxt && getServerBuilderMeta(nuxt)
+    // a loaded builder with no Nitro engine never sets `_nitro`, so this is not a timing problem
+    if (meta && getNitroMajor(meta) === undefined) {
+      throw kitDiagnostics.NUXT_B8029({ builder: builderName(nuxt) }, { method: 'error' })
+    }
     throw kitDiagnostics.NUXT_B8003({}, { method: 'error' })
   }
   return nitro
+}
+
+function builderName (nuxt: Nuxt): string {
+  const builder = nuxt.options.server?.builder
+  return typeof builder === 'string' ? builder : 'a custom server builder'
 }
 
 /**

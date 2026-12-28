@@ -10,6 +10,8 @@ import { logger, resolvePath, tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { findWorkspaceDir } from 'pkg-types'
 import { _generateTypes } from '../../kit/src/template.ts'
 import { configDiagnostics } from '@nuxt/kit/internal'
+import { captureConsole } from '../../../test/capture-console.ts'
+import { linkWorkspacePackages } from '../../../test/link-workspace-packages.ts'
 import { loadNuxt } from '../src/index.ts'
 import type { NitroConfig, NuxtConfig, NuxtOptions } from '../schema.ts'
 import type { NuxtPerfProfiler } from '../src/core/perf.ts'
@@ -123,11 +125,14 @@ describe('loadNuxt', () => {
   it('profiles CLI startup and config loading when `debug.perf` is set by the environment', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
     ;(globalThis as any).__nuxt_cli__ = { startTime: Date.now() - 1000 }
     onTestFinished(() => { delete (globalThis as any).__nuxt_cli__ })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -138,14 +143,18 @@ describe('loadNuxt', () => {
     expect(startup!.duration).toBeGreaterThanOrEqual(950)
     expect(config).toMatchObject({ memoryUnmeasured: true })
     expect(config!.duration).toBeGreaterThanOrEqual(45)
+    logs.expectNoLogs()
   })
 
   it('profiles config loading without a CLI start time', async () => {
     const rootDir = mkdtempSync(join(tmpdir(), 'nuxt-perf-config-'))
     onTestFinished(() => rmSync(rootDir, { recursive: true, force: true }))
+    await linkWorkspacePackages(rootDir)
     writeFileSync(join(rootDir, 'nuxt.config.ts'), 'await new Promise(resolve => setTimeout(resolve, 50))\nexport default {}\n')
     vi.stubEnv('NUXT_DEBUG_PERF', 'quiet')
     onTestFinished(() => { vi.unstubAllEnvs() })
+    const logs = captureConsole()
+    onTestFinished(logs.restore)
 
     const nuxt = await loadNuxt({ cwd: rootDir, ready: false })
     onTestFinished(() => nuxt.close())
@@ -155,6 +164,7 @@ describe('loadNuxt', () => {
     expect(report.phases.find(p => p.name === 'startup')).toBeUndefined()
     expect(config!.duration).toBeGreaterThanOrEqual(45)
     expect(report.totalDuration).toBeGreaterThanOrEqual(config!.duration)
+    logs.expectNoLogs()
   })
 
   it('reports options that were removed', async () => {
@@ -162,12 +172,12 @@ describe('loadNuxt', () => {
     const reportExperimental = vi.spyOn(configDiagnostics, 'NUXT_B5030').mockImplementation(() => ({}) as any)
     await loadNuxt({
       cwd: repoRoot,
-      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, experimental: { viteEnvironmentApi: true, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, serverAppConfig: false, asyncContext: true } as NuxtConfig['experimental'] } as NuxtConfig,
+      overrides: { generate: { routes: ['/'] }, app: { rootId: 'app', teleportId: false }, unhead: { legacy: true } as NuxtConfig['unhead'], experimental: { viteEnvironmentApi: true, clientNodePlaceholder: false, asyncCallHook: true, alwaysRunFetchOnKeyChange: true, pendingWhenIdle: true, clientFallback: true, headNext: false, inlineErrorRendering: false, renderJsonPayloads: false, normalizeComponentNames: false, parseErrorData: false, serverAppConfig: false, typedPages: true } as NuxtConfig['experimental'] } as NuxtConfig,
     })
     expect(report).toHaveBeenCalledOnce()
-    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`' })
+    expect(report).toHaveBeenCalledWith({ options: '`generate`, `app.rootId`, `app.teleportId`, `unhead.legacy`' })
     expect(reportExperimental).toHaveBeenCalledOnce()
-    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
+    expect(reportExperimental).toHaveBeenCalledWith({ options: '`experimental.alwaysRunFetchOnKeyChange`, `experimental.asyncCallHook`, `experimental.clientFallback`, `experimental.clientNodePlaceholder`, `experimental.headNext`, `experimental.inlineErrorRendering`, `experimental.normalizeComponentNames`, `experimental.parseErrorData`, `experimental.pendingWhenIdle`, `experimental.renderJsonPayloads`, `experimental.serverAppConfig`, `experimental.viteEnvironmentApi`' })
     report.mockRestore()
     reportExperimental.mockRestore()
   })
@@ -230,6 +240,7 @@ describe('loadNuxt', () => {
         "nuxt:pages",
         "nuxt:meta",
         "nuxt:components",
+        "nuxt:islands-v2",
         "nuxt:compiler",
         "nuxt:imports",
         "nuxt:nuxt-config-schema",
@@ -365,15 +376,15 @@ describe('loadNuxt', () => {
     await nuxt.close()
   })
 
-  it('allows modules to enable `experimental.asyncContext`', async () => {
+  it.each([true, false])('allows modules to set `features.asyncContext` to %s', async (asyncContext) => {
     const nuxt = await loadNuxt({
       cwd: repoRoot,
       ready: true,
       overrides: {
-        experimental: { asyncContext: false },
+        features: { asyncContext: !asyncContext },
         modules: [
           (_options, nuxt) => {
-            nuxt.options.experimental.asyncContext = true
+            nuxt.options.features.asyncContext = asyncContext
           },
         ],
       },
@@ -383,8 +394,12 @@ describe('loadNuxt', () => {
     await nuxt.callHook('vite:extend', { config } as any)
     const pluginNames = config.plugins.flat().map(p => p?.name)
 
-    expect(pluginNames).toContain('nuxt:vue-async-context')
-    expect((nuxt as any)._nitro?.options.experimental?.asyncContext).toBe(true)
+    if (asyncContext) {
+      expect(pluginNames).toContain('nuxt:vue-async-context')
+    } else {
+      expect(pluginNames).not.toContain('nuxt:vue-async-context')
+    }
+    expect((nuxt as any)._nitro?.options.experimental?.asyncContext).toBe(asyncContext)
 
     await nuxt.close()
   })

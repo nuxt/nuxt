@@ -1,5 +1,4 @@
 import { join } from 'pathe'
-import { resolveModulePath } from 'exsolve'
 import { addBuildPlugin } from '@nuxt/kit'
 import type { Unimport } from 'unimport'
 import type { Nuxt } from 'nuxt/schema'
@@ -47,31 +46,35 @@ export function addCoreBuildPlugins (nuxt: Nuxt) {
   nuxt.hook('imports:context', (ctx) => { importsContext = ctx })
 
   nuxt.hook('modules:done', () => {
-    if (nuxt.options.experimental.asyncContext) {
+    if (nuxt.options.features.asyncContext) {
       addBuildPlugin(AsyncContextInjectionPlugin(), { client: false })
     }
 
     // server-only: the `executeAsync` wrappers restore context across `await`, which a
     // browser's set-once Nuxt app does not need
     addBuildPlugin(UnctxTransformPlugin({
-      sourcemap: !!nuxt.options.sourcemap.server || !!nuxt.options.sourcemap.client,
+      sourcemap: !!nuxt.options.sourcemap.server,
       transformerOptions: {
         ...nuxt.options.optimization.asyncTransforms,
-        helperModule: resolveModulePath('unctx', { from: import.meta.url, try: true }) ?? 'unctx',
+        helperModule: '#app/internal/execute-async',
       },
     }), { client: false })
 
     const getAutoImports = () => importsContext?.getImportMap()
     const { server, client } = nuxt.options.optimization.treeShake.composables
-    if (Object.keys(server).length) {
-      addBuildPlugin(TreeShakeComposablesPlugin({ composables: server, getAutoImports }), { client: false })
-    }
-    if (Object.keys(client).length) {
-      addBuildPlugin(TreeShakeComposablesPlugin({
-        composables: client,
-        getAutoImports,
-        stubs: { onServerPrefetch: '#app/composables/server-prefetch' },
-      }), { server: false })
+    if (Object.keys(server).length || Object.keys(client).length) {
+      nuxt.hook('build:before', () => {
+        if (Object.keys(server).length) {
+          addBuildPlugin(TreeShakeComposablesPlugin({ composables: server, getAutoImports }), { client: false })
+        }
+        if (Object.keys(client).length) {
+          addBuildPlugin(TreeShakeComposablesPlugin({
+            composables: client,
+            getAutoImports,
+            stubs: { onServerPrefetch: '#app/composables/server-prefetch' },
+          }), { server: false })
+        }
+      })
     }
 
     if (!nuxt.options.test) {

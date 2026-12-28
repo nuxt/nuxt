@@ -11,7 +11,7 @@ import { url } from '@nuxt/test-utils/e2e'
 
 import { builder, isNitropack, projectSuffix, runsOncePerBuilderInMatrix } from './matrix'
 import { copyFixture } from './fixture-copy'
-import { buildInProcess, parseData, parsePayload, setupFixture } from './utils'
+import { buildInProcess, parseData, parsePayloadFile, setupFixture } from './utils'
 import { specPathReadings, specRequestRouteRules, specRouteRules } from './route-rules-spec'
 import { routeRules } from './fixtures/route-rules/route-rules'
 
@@ -174,7 +174,7 @@ function readRendering (response: Response): Rendering | undefined {
     if (SERVER_ROUTES.has(body.route)) {
       return { rendered: { name: body.route, params: { id: body.id } }, path: `/${body.route}/${body.id}`, payload: false, render: body.count }
     }
-    const { data } = parsePayload(response.body)
+    const { data } = parsePayloadFile(response.body)
     return { rendered: data.rendered, path: renderedPath(data.rendered), payload: true, render: data.render }
   }
   const data = parseData(response.body).script?.data

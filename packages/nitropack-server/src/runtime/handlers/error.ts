@@ -9,6 +9,7 @@ import type { SerializedErrorCause } from '#app/types'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
+import { keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
 import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
@@ -172,7 +173,7 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
       appendResponseHeader(event, header, value)
       continue
     }
-    setResponseHeader(event, header, value)
+    setResponseHeader(event, header, header.startsWith('content-security-policy') ? keepDocumentDirectives(value, getResponseHeader(event, header)?.toString()) : value)
   }
   setResponseStatus(event, res.status && res.status !== 200 ? res.status : defaultRes.status, res.statusText || defaultRes.statusText)
 

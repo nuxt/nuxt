@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { copyFile, mkdir } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, join } from 'pathe'
 import type { Plugin } from 'vite'
 import Beasties from 'beasties'
@@ -203,8 +203,13 @@ export const RenderPlugin = () => {
       // we manually copy files across rather than using symbolic links for better windows support
       for (const [target, source] of Object.entries(generatedTemplateCopies)) {
         const destination = r(join('../..', target))
+        const contents = await readFile(join(outputDir, source))
+        const existing = await readFile(destination).catch(() => undefined)
+        if (existing?.equals(contents)) {
+          continue
+        }
         await mkdir(dirname(destination), { recursive: true })
-        await copyFile(join(outputDir, source), destination)
+        await writeFile(destination, contents)
       }
     },
   }

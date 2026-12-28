@@ -26,11 +26,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Use one of `silent`, `info`, or `verbose`.',
       docs: false,
     },
-    NUXT_B5013: {
-      why: '`unhead.legacy` is ignored when `future.compatibilityVersion` >= 5.',
-      fix: 'Remove deprecated head patterns (`hid`, `vmid`, `children`, `body: true`, `renderPriority`) and resolve promise values before passing them to `useHead`.',
-      docs: false,
-    },
     NUXT_B5014: {
       why: 'Directly configuring the `vite.publicDir` option is not supported.',
       fix: 'Set `dir.public` instead. You can read more in `https://nuxt.com/docs/5.x/api/nuxt-config#public`.',
@@ -39,11 +34,6 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5015: {
       why: (p: { preset: string }) => `Unknown PostCSS order preset: \`${p.preset}\`.`,
       fix: 'Use a known preset name, or pass a function to `postcss.order`.',
-      docs: false,
-    },
-    NUXT_B5016: {
-      why: '`experimental.parseErrorData` is ignored. `error.data` is no longer stringified on its way to the error page, so there is nothing to opt out of.',
-      fix: 'Remove the option, and drop any `JSON.parse(error.data)` from your error page.',
       docs: false,
     },
     NUXT_B5020: {
@@ -79,6 +69,31 @@ export const optionsDiagnostics = /* #__PURE__ */ defineDiagnostics({
     NUXT_B5050: {
       why: (p: { option: string }) => `\`${p.option}: false\` is deprecated. Unless \`typescript.tsConfig\` sets \`moduleResolution\` itself, it makes Nuxt generate \`moduleResolution: "Node"\`, which TypeScript 6 deprecates and TypeScript 7 removes.`,
       fix: (p: { option: string }) => `Remove \`${p.option}\` from your \`nuxt.config\` to use \`Bundler\` resolution, which Nuxt 6 will always use. If \`typescript.tsConfig\` sets \`moduleResolution\` to \`"node"\` or \`"node10"\`, remove that too. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#futuretypescriptbundlerresolution-is-deprecated\`.`,
+      docs: false,
+    },
+    NUXT_B5051: {
+      why: '`experimental.asyncContext` is deprecated, as native async context is now stable under `features.asyncContext`.',
+      fix: 'Move the option to `features.asyncContext` in your `nuxt.config`. See `https://nuxt.com/docs/5.x/getting-started/upgrade#experimentalasynccontext-moved-to-featuresasynccontext`.',
+      docs: false,
+    },
+    NUXT_B5052: {
+      why: (p: { value: string }) => `\`experimental.componentIslands\` was set to \`${p.value}\`, but legacy (v1) component islands were removed in Nuxt 5.`,
+      fix: 'Set `experimental.componentIslands` to `\'auto\'` (the default), `true` or `{ remoteIsland: true }` instead, and migrate your server components and islands as described in `https://nuxt.com/docs/5.x/getting-started/upgrade#component-islands-v2`.',
+      docs: false,
+    },
+    NUXT_B5054: {
+      why: (p: { option: string, replacement: string }) => `\`${p.option}\` is deprecated.`,
+      fix: (p: { option: string, replacement: string }) => `Use \`${p.replacement}\` instead. See \`https://nuxt.com/docs/5.x/getting-started/upgrade#renamed-keyed-function-options\`.`,
+      docs: false,
+    },
+    NUXT_B5055: {
+      why: '`nitro.experimental.envExpansion` is not supported for Nuxt `runtimeConfig`: `{{VAR}}` placeholders in `runtimeConfig` values are not expanded at runtime.',
+      fix: 'Remove `nitro.experimental.envExpansion` from your `nuxt.config` and override runtime config values with `NUXT_` environment variables instead. See `https://nuxt.com/docs/5.x/getting-started/upgrade#runtime-config-environment-variables`.',
+      docs: false,
+    },
+    NUXT_B5056: {
+      why: (p: { prefix: string }) => `\`runtimeConfig.nitro.envPrefix\` was set to \`${p.prefix}\`, but only \`NUXT_\` environment variables override \`runtimeConfig\` values.`,
+      fix: 'Remove `runtimeConfig.nitro.envPrefix` from your `nuxt.config` and rename the environment variables to use the `NUXT_` prefix. See `https://nuxt.com/docs/5.x/getting-started/upgrade#runtime-config-environment-variables`.',
       docs: false,
     },
   },

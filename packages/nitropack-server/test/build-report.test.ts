@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import process from 'node:process'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { join, resolve } from 'pathe'
 import { loadNuxt } from '@nuxt/kit'
@@ -69,7 +70,15 @@ describe('nitropack build report', () => {
         await writeFile(join(serverDir, 'index.mjs'), 'export {}')
       })
 
+      const consoleLog = console.log
+      const stdoutWrite = process.stdout.write
+      const stderrWrite = process.stderr.write
+
       await nuxt.callHook('build:done')
+
+      expect(console.log).toBe(consoleLog)
+      expect(process.stdout.write).toBe(stdoutWrite)
+      expect(process.stderr.write).toBe(stderrWrite)
 
       const environment = { name: 'nitro', consumer: 'server', builder: 'rollup' }
       expect(calls).toEqual(isStatic

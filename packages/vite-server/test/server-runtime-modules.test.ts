@@ -7,7 +7,7 @@ import type { ViteDevServer } from 'vite'
 import { ServerRuntimeModulesPlugin } from '../src/ssr.ts'
 
 function setup ({ dev = true } = {}) {
-  const contents: Record<string, string> = { '#template': 'export const a = 1', 'nuxt/internal/renderer-config': 'export const b = 1' }
+  const contents: Record<string, string> = { '#template': 'export const a = 1', 'nuxt/internal/renderer-config': 'export const b = 1', 'nuxt/internal/renderer-plugins': 'export const c = 1' }
   const hooks = createHooks<NuxtHooks>()
   const nuxt = {
     options: { dev, _serverTemplates: { '#template': () => contents['#template']! } },
@@ -67,12 +67,23 @@ describe('ServerRuntimeModulesPlugin', () => {
 
   it('should not reload a server template that has not been loaded, or any other module', async () => {
     const { contents, load, regenerate, environments } = setup()
-    await load('nuxt/internal/renderer-config')
+    await load('nuxt/internal/renderer-plugins')
 
     contents['#template'] = 'export const a = 2'
-    contents['nuxt/internal/renderer-config'] = 'export const b = 2'
+    contents['nuxt/internal/renderer-plugins'] = 'export const c = 2'
     await regenerate()
     expect(environments.ssr.reloadModule).not.toHaveBeenCalled()
+  })
+
+  it('should reload the renderer config once its contents have changed', async () => {
+    const { contents, load, resolveId, regenerate, environments } = setup()
+    await load('nuxt/internal/renderer-config')
+    await regenerate()
+    expect(environments.ssr.reloadModule).not.toHaveBeenCalled()
+
+    contents['nuxt/internal/renderer-config'] = 'export const b = 2'
+    await regenerate()
+    expect(environments.ssr.reloadModule).toHaveBeenCalledExactlyOnceWith({ id: resolveId('nuxt/internal/renderer-config') })
   })
 
   it('should not reload modules outside development', async () => {

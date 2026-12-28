@@ -161,3 +161,5 @@ function renderSPATemplate () {
 export const getSSRStyles: () => Promise<Record<string, () => Promise<string[]>>> = lazyCachedFunction((): Promise<Record<string, () => Promise<string[]>>> => import('nuxt/internal/styles').then(r => r.default || r))
 
 export const getInlinedCSS: () => Promise<Record<string, string[][]>> = lazyCachedFunction((): Promise<Record<string, string[][]>> => import('nuxt/internal/styles').then(r => r.inlinedCSS || {}))
+
+export const getSSRStyleDeps: () => Promise<Record<string, string[]>> = lazyCachedFunction((): Promise<Record<string, string[]>> => import('nuxt/internal/styles').then(r => r.styleDeps || {}))

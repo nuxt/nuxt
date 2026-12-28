@@ -48,6 +48,54 @@ const { data } = await usePolledAsyncData(
 Addons run in the order of the `addons` array, with middleware from the first addon as the outermost wrapper. Listing the same addon object more than once runs it only once.
 ::
 
+## Extending the Return Value
+
+If `setup` returns a function, that function is called with the async data instance. Any object it returns is merged into the composable's return value.
+
+The keys `then`, `catch` and `finally` are not merged. A function under one of these keys wraps the corresponding promise method. A non-function value, such as a string under `then`, is ignored and is not exposed on the composable. See [Wrapping `then`, `catch` and `finally`](/docs/api/utils/define-use-fetch-addon#wrapping-then-catch-and-finally).
+
+For example, an addon that refreshes the data whenever the window regains focus, gated behind a custom `refreshOnFocus` option, and exposes the focus state to the caller:
+
+```ts [app/composables/useCustomAsyncData.ts]
+import { useWindowFocus } from '@vueuse/core'
+
+const refreshOnFocus = defineUseAsyncDataAddon({
+  // augment the call-site options for the custom useAsyncData instance 👇
+  setup: (options: UseAsyncDataAddonOptions<{ refreshOnFocus?: boolean }>) => {
+    // 👈 run code *before* creating the `useAsyncData` instance
+    return (asyncData) => {
+      // 👈 run code *after* creating the `useAsyncData` instance
+      const focused = import.meta.client ? useWindowFocus() : shallowRef(false)
+
+      if (import.meta.client && options.refreshOnFocus) {
+        watch(focused, (isFocused) => {
+          if (isFocused) { asyncData.refresh() }
+        })
+      }
+
+      return { focused } // 👈 extend the returned object with a new property
+    }
+  },
+})
+
+export const useCustomAsyncData = createUseAsyncData({ addons: [refreshOnFocus] })
+```
+
+```vue [app/pages/index.vue]
+<script setup lang="ts">
+// `refreshOnFocus` is typed on the created composable
+const { data, focused } = await useCustomAsyncData(
+  'mountains',
+  () => $fetch('https://api.nuxtjs.dev/mountains'),
+  { refreshOnFocus: true },
+)
+</script>
+```
+
+::note
+If `setup` returns early (returns `undefined`), any extension properties are omitted at runtime even though TypeScript infers them from the returned object. Always return the extension object if callers expect those properties to exist on every call, including during SSR.
+::
+
 ## Type
 
 ```ts [Signature]

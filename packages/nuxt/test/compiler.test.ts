@@ -1,4 +1,10 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'pathe'
+import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
+import { defineNuxtModule } from '@nuxt/kit'
+import { withDiagnostics } from '../../../test/capture-console.ts'
+import { loadNuxt } from '../src/index.ts'
 import { defineKeyedFunctionFactory } from '../src/compiler/runtime'
 import { findSFCScriptBlocks, parseStaticExportIdentifiers, parseStaticFunctionCall } from '../src/core/utils/parse-utils.ts'
 import type { FunctionCallMetadata } from '../src/core/utils/parse-utils.ts'
@@ -23,7 +29,9 @@ describe('defineKeyedFunctionFactory', () => {
       factory: fn,
     })
 
-    expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: https://nuxt.com/docs/5.x/errors/e1007]`)
+    withDiagnostics(() => {
+      expect(() => factory('a', 1)).toThrowErrorMatchingInlineSnapshot(`[NUXT_E1007: https://nuxt.com/docs/5.x/errors/e1007]`)
+    }, 'NUXT_E1007')
   })
 
   it('should expose the factory function on a non-enumerable `__nuxt_factory` property', () => {
@@ -328,5 +336,131 @@ describe('parseStaticExportIdentifiers', () => {
     `],
   ])('should ignore %s', (_, code) => {
     expect(getAllParsedExports(code)).toEqual([])
+  })
+})
+
+describe('nuxt:compiler keyed function options compatibility', () => {
+  it('applies config entries and module setup mutations from both old and new spellings', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'nuxt-keyed-options-')))
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+    mkdirSync(join(dir, 'app/composables'), { recursive: true })
+    mkdirSync(join(dir, 'app/factories'), { recursive: true })
+    writeFileSync(join(dir, 'nuxt.config.ts'), 'export default {}')
+    for (const file of ['composables/cfg-legacy.ts', 'composables/cfg-new.ts', 'composables/mod-legacy.ts', 'composables/mod-legacy-reassign.ts', 'composables/mod-new.ts']) {
+      writeFileSync(join(dir, 'app', file), 'export {}')
+    }
+    writeFileSync(join(dir, 'app/composables/factories.ts'), [
+      `import { createLegacyFactory } from '~/factories/legacy'`,
+      `import { createNewFactory } from '~/factories/new'`,
+      `import { createModuleLegacyFactory } from '~/factories/mod-legacy'`,
+      `import { createModuleNewFactory } from '~/factories/mod-new'`,
+      `export const useFromLegacyFactory = createLegacyFactory()`,
+      `export const useFromNewFactory = createNewFactory()`,
+      `export const useFromModuleLegacyFactory = createModuleLegacyFactory()`,
+      `export const useFromModuleNewFactory = createModuleNewFactory()`,
+    ].join('\n'))
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    onTestFinished(() => warn.mockRestore())
+
+    const legacyModule = defineNuxtModule({
+      setup (_options, nuxt) {
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        nuxt.options.optimization.keyedComposables.push({
+          name: 'useModuleLegacyPush',
+          source: '~/composables/mod-legacy',
+          argumentLength: 2,
+        })
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        nuxt.options.optimization.keyedComposables = [
+          // eslint-disable-next-line @typescript-eslint/no-deprecated
+          ...nuxt.options.optimization.keyedComposables.filter(f => f.name !== 'callOnce'),
+          { name: 'useModuleLegacyReassign', source: '~/composables/mod-legacy-reassign', argumentLength: 2 },
+        ]
+        // eslint-disable-next-line @typescript-eslint/no-deprecated
+        nuxt.options.optimization.keyedComposableFactories.push({
+          name: 'createModuleLegacyFactory',
+          source: '~/factories/mod-legacy',
+          argumentLength: 2,
+        })
+      },
+    })
+
+    const newModule = defineNuxtModule({
+      setup (_options, nuxt) {
+        nuxt.options.optimization.keyedFunctions.push({
+          name: 'useModuleNewPush',
+          source: '~/composables/mod-new',
+          argumentLength: 2,
+        })
+        nuxt.options.optimization.keyedFunctionFactories = [
+          ...nuxt.options.optimization.keyedFunctionFactories,
+          { name: 'createModuleNewFactory', source: '~/factories/mod-new', argumentLength: 2 },
+        ]
+      },
+    })
+
+    const nuxt = await loadNuxt({
+      cwd: dir,
+      ready: true,
+      overrides: {
+        dev: true,
+        experimental: { componentIslands: false },
+        modules: [legacyModule, newModule],
+        optimization: {
+          keyedComposables: [{ name: 'useConfigLegacy', source: '~/composables/cfg-legacy', argumentLength: 2 }],
+          keyedFunctions: [{ name: 'useConfigNew', source: '~/composables/cfg-new', argumentLength: 2 }],
+          keyedComposableFactories: [{ name: 'createLegacyFactory', source: '~/factories/legacy', argumentLength: 2 }],
+          keyedFunctionFactories: [{ name: 'createNewFactory', source: '~/factories/new', argumentLength: 2 }],
+        },
+      },
+    })
+    onTestFinished(() => nuxt.close())
+
+    await nuxt.runWithContext(() => nuxt.callHook('build:before'))
+
+    const viteConfig: { plugins: any[] } = { plugins: [] }
+    await nuxt.runWithContext(() => nuxt.callHook('vite:extend', { nuxt, config: viteConfig as any }))
+
+    const keyedFunctionsPlugin = viteConfig.plugins.flat().find((p: any) => p?.name === 'nuxt:compiler:keyed-functions')
+    expect(keyedFunctionsPlugin).toBeDefined()
+
+    const transform = keyedFunctionsPlugin.transform.handler as (code: string, id: string) => Promise<{ code: string } | undefined>
+    const callerId = join(dir, 'app/pages/index.ts')
+
+    for (const [fn, source] of [
+      ['useConfigLegacy', '~/composables/cfg-legacy'],
+      ['useConfigNew', '~/composables/cfg-new'],
+      ['useModuleLegacyPush', '~/composables/mod-legacy'],
+      ['useModuleLegacyReassign', '~/composables/mod-legacy-reassign'],
+      ['useModuleNewPush', '~/composables/mod-new'],
+      ['useFromLegacyFactory', '~/composables/factories.ts'],
+      ['useFromNewFactory', '~/composables/factories.ts'],
+      ['useFromModuleLegacyFactory', '~/composables/factories.ts'],
+      ['useFromModuleNewFactory', '~/composables/factories.ts'],
+    ]) {
+      const result = await transform(`import { ${fn} } from '${source}'\n${fn}('a')`, callerId)
+      expect(result?.code, `expected key injection for ${fn}`).toContain('/* nuxt-injected */')
+    }
+
+    const removedDefault = await transform(`import { callOnce } from '#app/composables/once'\ncallOnce(() => {})`, callerId)
+    expect(removedDefault).toBeUndefined()
+
+    const factoriesPlugin = viteConfig.plugins.flat().find((p: any) => p?.name === 'nuxt:compiler:keyed-function-factories')
+    expect(factoriesPlugin).toBeDefined()
+    const transformFactory = factoriesPlugin.transform.handler as (code: string, id: string) => Promise<{ code: string } | undefined>
+    for (const [factory, source] of [
+      ['createLegacyFactory', '~/factories/legacy'],
+      ['createNewFactory', '~/factories/new'],
+      ['createModuleLegacyFactory', '~/factories/mod-legacy'],
+      ['createModuleNewFactory', '~/factories/mod-new'],
+    ]) {
+      const result = await transformFactory(`import { ${factory} } from '${source}'\nexport const useX = ${factory}()`, join(dir, 'app/composables/factories.ts'))
+      expect(result?.code, `expected factory transform for ${factory}`).toContain(`${factory}.__nuxt_factory()`)
+    }
+
+    const warnings = warn.mock.calls.map(c => String(c[0])).join('\n')
+    expect(warnings).toContain('NUXT_B5054')
+    expect(warnings).not.toContain('NUXT_B1009')
   })
 })

@@ -1,0 +1,49 @@
+import { Fragment, createElementVNode, createStaticVNode } from 'vue'
+import type { VNode } from 'vue'
+import { escapeHtml } from '@vue/shared'
+
+const FRAGMENT_START = '['
+const FRAGMENT_START_FALLBACK = '[!'
+const FRAGMENT_END = ']'
+
+export interface StaticIsland {
+  vnode: VNode
+  html: string
+}
+
+/**
+ * Hydrate an island whose HTML carries no marker comments as a single static node.
+ * Returns `undefined` when the root cannot be adopted this way and needs the DOM walk.
+ */
+export function staticIslandOf (start: Node): StaticIsland | undefined {
+  if (start.nodeType === Node.ELEMENT_NODE) {
+    return { vnode: createStaticVNode('', 1), html: (start as Element).outerHTML }
+  }
+  if (start.nodeType === Node.TEXT_NODE) {
+    return { vnode: createStaticVNode('', 1), html: escapeHtml((start as Text).data) }
+  }
+  if (start.nodeType !== Node.COMMENT_NODE) { return }
+
+  const data = (start as Comment).data
+  if (data !== FRAGMENT_START && data !== FRAGMENT_START_FALLBACK) { return }
+
+  let count = 0
+  let html = ''
+  for (let node = start.nextSibling; node; node = node.nextSibling) {
+    if (node.nodeType === Node.COMMENT_NODE) {
+      // A comment among the root nodes cannot be serialised for a static run.
+      // Wrap in a Fragment so Vue pairs both `<!--[-->` and `<!--]-->` on hydration and unmount.
+      return (node as Comment).data === FRAGMENT_END && count > 0 && html
+        ? { vnode: createElementVNode(Fragment, null, [createStaticVNode('', count)]), html }
+        : undefined
+    }
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      html += (node as Element).outerHTML
+    } else if (node.nodeType === Node.TEXT_NODE) {
+      html += escapeHtml((node as Text).data)
+    } else {
+      return
+    }
+    count++
+  }
+}

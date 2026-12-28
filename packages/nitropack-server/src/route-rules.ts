@@ -1,4 +1,7 @@
 import { defu } from 'defu'
+import { compareRoutes } from 'rou3'
+import { rankRouteRulePatterns } from '@nuxt/kit/internal'
+import { normalizeRouteRuleKey } from './route-rules-utils.ts'
 
 // bare placeholders only: renaming `:id(\d+)` or `:slug?` would change what they match
 const DYNAMIC_SEGMENT_RE = /^(?::[$\w]+|\*)$/
@@ -12,18 +15,40 @@ function conflictsWithin (segments: string[], name: string, index: number): bool
   )
 }
 
+function isSamePattern (a: string, b: string, fold: boolean): boolean {
+  try {
+    return compareRoutes(normalizeRouteRuleKey(a, fold), normalizeRouteRuleKey(b, fold)) === 'equal'
+  } catch {
+    return false
+  }
+}
+
+/** Whether only their order decides which of two keys that match different paths takes precedence. */
+function isSameRank (a: string, b: string, fold: boolean): boolean {
+  const patterns = [normalizeRouteRuleKey(a, fold), normalizeRouteRuleKey(b, fold)]
+  const ranks = rankRouteRulePatterns(patterns, compareRoutes, 'segment')
+  return ranks.get(patterns[0]!) === ranks.get(patterns[1]!)
+}
+
 /**
  * Rename dynamic segments in route rule keys, in place, so sibling segments share a single name.
  * `radix3` keys dynamic segments without their placeholder name, so `/:slug/about` and
  * `/:locale/:slug/about` collide and one silently loses its rules. Rule objects are not mutated:
- * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy. Returns the key
- * each original key was renamed to.
+ * a rule whose `redirect` or `proxy` target is rewritten is replaced with a copy.
+ *
+ * Rules renamed to the same key are merged, with those of a later key taking precedence. If a key
+ * of another spelling matches the same paths once normalised (case-folded when `fold` is set), the
+ * last of these keys holds the rules of all of them, unless a key between them that matches other
+ * paths has the same rank. The `unmatchedKeys`, which the server does not match, are left out of
+ * that.
+ *
+ * Returns the key that holds the rules of each original key.
  *
  * @internal
  */
-export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>): Map<string, string> {
+export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record<string, any>>, fold: boolean, unmatchedKeys?: Set<string>): Map<string, string> {
   const unifiedNames = new Map<string, string>()
-  const unified: Array<[string, Record<string, any>]> = []
+  const unified: Array<[key: string, rules: Record<string, any>, route: string]> = []
   const keys = new Map<string, string>()
   let renamed = false
 
@@ -60,7 +85,7 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
     }
     const key = segments.join('/')
     renamed ||= key !== route
-    unified.push([key, rules])
+    unified.push([key, rules, route])
     keys.set(route, key)
   }
 
@@ -69,8 +94,25 @@ export function unifyDynamicRouteRuleSegments (routeRules: Record<string, Record
   for (const route of Object.keys(routeRules)) {
     delete routeRules[route]
   }
-  for (const [route, rules] of unified) {
-    routeRules[route] = route in routeRules ? defu(rules, routeRules[route]) : rules
+  const mergeEntries = (entries: typeof unified) => defu({}, ...entries.map(([, rules]) => rules).reverse())
+  const sharedKeys = new Set<string>()
+  for (const [key, rules] of unified) {
+    if (key in routeRules) { sharedKeys.add(key) }
+    routeRules[key] = rules
+  }
+  for (const sharedKey of sharedKeys) {
+    routeRules[sharedKey] = mergeEntries(unified.filter(([key]) => key === sharedKey))
+  }
+
+  const matched = unified.filter(([, , route]) => !unmatchedKeys?.has(route))
+  for (const sharedKey of sharedKeys) {
+    const group = matched.filter(([key]) => key === sharedKey || isSamePattern(key, sharedKey, fold))
+    if (group.every(([key]) => key === sharedKey)) { continue }
+    const between = matched.slice(matched.indexOf(group[0]!), matched.indexOf(group.at(-1)!))
+    if (between.some(entry => !group.includes(entry) && isSameRank(entry[0], sharedKey, fold))) { continue }
+    const lastKey = group.at(-1)![0]
+    routeRules[lastKey] = mergeEntries(group)
+    for (const [, , route] of group) { keys.set(route, lastKey) }
   }
   return keys
 }

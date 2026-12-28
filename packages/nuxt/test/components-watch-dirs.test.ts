@@ -1,18 +1,27 @@
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join, normalize } from 'pathe'
 import { findWorkspaceDir } from 'pkg-types'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { addComponentsDir } from '@nuxt/kit'
 import { build, loadNuxt } from 'nuxt'
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
 
 describe('components dir watching', { concurrent: false }, async () => {
   const tmpDir = join(await findWorkspaceDir(), '.test/components-watch-dirs')
+  let logs: ConsoleCapture
 
   beforeEach(async () => {
     await rm(tmpDir, { recursive: true, force: true })
     await mkdir(join(tmpDir, 'project/node_modules'), { recursive: true })
     await mkdir(join(tmpDir, 'project/app'), { recursive: true })
     await writeFile(join(tmpDir, 'project/nuxt.config.ts'), 'export default {}\n')
+    logs = captureConsole()
+  })
+
+  afterEach(() => {
+    logs.restore()
+    logs.expectNoLogs()
   })
 
   afterAll(async () => {
@@ -30,6 +39,7 @@ describe('components dir watching', { concurrent: false }, async () => {
       ready: true,
       overrides: {
         dev: true,
+        experimental: { watcher: 'chokidar' },
         modules: [
           () => {
             addComponentsDir({
@@ -39,10 +49,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })
@@ -67,6 +74,7 @@ describe('components dir watching', { concurrent: false }, async () => {
       ready: true,
       overrides: {
         dev: true,
+        experimental: { watcher: 'chokidar' },
         modules: [
           () => {
             addComponentsDir({
@@ -76,10 +84,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })
@@ -106,6 +111,7 @@ describe('components dir watching', { concurrent: false }, async () => {
       ready: true,
       overrides: {
         dev: true,
+        experimental: { watcher: 'chokidar' },
         modules: [
           () => {
             addComponentsDir({
@@ -115,10 +121,7 @@ describe('components dir watching', { concurrent: false }, async () => {
           },
         ],
         builder: {
-          bundle: () => {
-            nuxt.hooks.removeAllHooks()
-            return Promise.resolve()
-          },
+          bundle: () => Promise.resolve(),
         },
       },
     })

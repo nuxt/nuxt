@@ -4,6 +4,7 @@ import { compileRouteRules } from 'h3/rules/compiler'
 import type { Nitro, NitroConfig } from 'nitro/types'
 import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesRoutingPlugin } from '../src/route-rules.ts'
 import type { RouteRulesRoutingOptions } from '../src/route-rules.ts'
+import { captureConsole, withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { loadRouting } from './routing-module.ts'
 
 vi.mock('@nuxt/kit/internal', async importOriginal => ({
@@ -229,8 +230,10 @@ describe('routeRulesRoutingPlugin', () => {
   })
 
   it('rejects constraints that depend on letter case', async () => {
-    await expect(loadMatcher({ '/x/:id((?:FOO|bar))': { headers: { 'x-id': '1' } } })).rejects.toThrow('The route rule `/x/:id((?:FOO|bar))` has a regex constraint that depends on letter case (`F`)')
-    await expect(loadMatcher({ '/x/:id([a-zς]+)': { headers: { 'x-id': '1' } } })).rejects.toThrow('The route rule `/x/:id([a-zς]+)` has a regex constraint that depends on letter case (`[a-zς]`)')
+    await withDiagnosticsAsync(async () => {
+      await expect(loadMatcher({ '/x/:id((?:FOO|bar))': { headers: { 'x-id': '1' } } })).rejects.toThrow('The route rule `/x/:id((?:FOO|bar))` has a regex constraint that depends on letter case (`F`)')
+      await expect(loadMatcher({ '/x/:id([a-zς]+)': { headers: { 'x-id': '1' } } })).rejects.toThrow('The route rule `/x/:id([a-zς]+)` has a regex constraint that depends on letter case (`[a-zς]`)')
+    }, ['NUXT_B4022', 'NUXT_B4022'])
   })
 
   it('matches rules under a base URL regardless of casing', async () => {
@@ -274,15 +277,21 @@ describe('routeRulesRoutingPlugin', () => {
 
 describe('payload route rules routing', () => {
   async function loadPayloadMatcher (routeRules: NonNullable<NitroConfig['routeRules']>, options: Partial<RouteRulesRoutingOptions> & { baseURL?: string, payloadPages?: string[] } = {}) {
-    const { findRouteRules, setPayloadPageResolver } = await loadRouting(routeRules, options.baseURL, options)
-    const payloadPages = new Set(options.payloadPages)
-    const suffix = `/${options.payloadFilename ?? '_payload.json'}`
-    setPayloadPageResolver((_method, path) => {
-      const page = path.slice(0, -suffix.length) || '/'
-      return path.endsWith(suffix) && payloadPages.has(page) ? page : undefined
-    })
-    const match = createMatcherFromFind(findRouteRules)
-    return (path: string) => match('GET', path).routeRules as Record<string, any>
+    const logs = captureConsole()
+    try {
+      const { findRouteRules, setPayloadPageResolver } = await loadRouting(routeRules, options.baseURL, options)
+      const payloadPages = new Set(options.payloadPages)
+      const suffix = `/${options.payloadFilename ?? '_payload.json'}`
+      setPayloadPageResolver((_method, path) => {
+        const page = path.slice(0, -suffix.length) || '/'
+        return path.endsWith(suffix) && payloadPages.has(page) ? page : undefined
+      })
+      const match = createMatcherFromFind(findRouteRules)
+      logs.expectOnly([/^\[h3\] rules:/m])
+      return (path: string) => match('GET', path).routeRules as Record<string, any>
+    } finally {
+      logs.restore()
+    }
   }
 
   const routeRules = {

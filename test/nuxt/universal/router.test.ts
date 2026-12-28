@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import type { Component } from 'vue'
 import { defineComponent, h } from 'vue'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from '#app/composables/router'
 
 describe('universal router', () => {
   it.each([
@@ -89,6 +90,44 @@ describe('universal router', () => {
     }
 
     expect(router.currentRoute.value.path).toBe('/employment')
+  })
+
+  it('registers and disposes onBeforeRouteLeave and onBeforeRouteUpdate without pages', async () => {
+    const pages = await import('#build/pages')
+    expect(pages).toHaveProperty('onBeforeRouteLeave', undefined)
+    expect(pages).toHaveProperty('onBeforeRouteUpdate', undefined)
+
+    const router = useRouter()
+    const calls: string[] = []
+    let blockLeave = false
+
+    const wrapper = await mountSuspended(defineComponent({
+      setup () {
+        onBeforeRouteLeave(() => {
+          calls.push('leave')
+          return !blockLeave
+        })
+        onBeforeRouteUpdate(() => { calls.push('update') })
+        return () => h('div')
+      },
+    }))
+    onTestFinished(() => wrapper.unmount())
+
+    blockLeave = true
+    await router.push('/blocked')
+    expect(calls).toEqual(['leave'])
+    expect(router.currentRoute.value.path).not.toBe('/blocked')
+
+    calls.length = 0
+    blockLeave = false
+    await router.push('/allowed')
+    expect(calls).toEqual(['leave', 'update'])
+    expect(router.currentRoute.value.path).toBe('/allowed')
+
+    wrapper.unmount()
+    calls.length = 0
+    await router.push('/after-unmount')
+    expect(calls).toEqual([])
   })
 })
 

@@ -86,10 +86,15 @@ export function encodeSSRError (error: SSRErrorInput): string {
 export function decodeSSRError (encoded: string | undefined): SSRError | undefined {
   if (!encoded) { return undefined }
   try {
-    return withLegacyStatus({ ...JSON.parse(encoded), [NUXT_ERROR_SIGNATURE]: true }) as SSRError
+    return withLegacyStatus({ ...JSON.parse(encoded, dropProtoKey), [NUXT_ERROR_SIGNATURE]: true }) as SSRError
   } catch {
     return undefined
   }
+}
+
+/** Serialising the payload throws on `__proto__` keys. */
+function dropProtoKey (key: string, value: unknown): unknown {
+  return key === '__proto__' ? undefined : value
 }
 
 /** An error normalised into what the response and the error page need from it. */
@@ -124,7 +129,7 @@ function jsonSafeData (data: unknown): unknown {
     return undefined
   }
   try {
-    return JSON.parse(JSON.stringify(data))
+    return JSON.parse(JSON.stringify(data), dropProtoKey)
   } catch {
     return undefined
   }
@@ -134,19 +139,30 @@ function jsonSafeData (data: unknown): unknown {
 const INVALID_REASON_PHRASE_RE = /[^\t\x20-\x7E\x80-\xFF]/g
 
 /**
+ * The 4xx or 5xx status a caught error names, if any.
+ *
+ * @internal
+ */
+export function errorStatus (error: unknown): number | undefined {
+  const { status, statusCode } = (error || {}) as { status?: number, statusCode?: number }
+  const named = status ?? statusCode
+  return typeof named === 'number' && named >= 400 && named <= 599 ? named : undefined
+}
+
+/**
  * Read the status, reason phrase and headers to answer a caught error with. An error naming no
  * status is the server's own, whose message is only exposed in development.
  *
  * @internal
  */
 export function describeError (error: unknown): DescribedError {
-  const { status, statusCode, statusText, message, headers, data } = (error || {}) as { status?: number, statusCode?: number, statusText?: string, message?: string, headers?: unknown, data?: unknown }
-  const named = status ?? statusCode
-  const isHTTPError = typeof named === 'number' && named >= 400 && named <= 599
+  const { statusText, message, headers, data } = (error || {}) as { statusText?: string, message?: string, headers?: unknown, data?: unknown }
+  const named = errorStatus(error)
+  const isHTTPError = named !== undefined
   const exposed = import.meta.dev || (isHTTPError && isRaisedByApp(error))
   const reason = (isHTTPError && statusText) || (exposed && message) || (isHTTPError && named !== 500 ? 'Request failed' : 'Internal Server Error')
   return {
-    status: isHTTPError ? named : 500,
+    status: named ?? 500,
     statusText: reason.replace(INVALID_REASON_PHRASE_RE, '') || 'Error',
     message: (exposed && message) || reason,
     data: exposed ? jsonSafeData(data) : undefined,
@@ -198,21 +214,6 @@ export function appendVary (headers: Headers, value: string): void {
 
 function parseVary (value: string | null): string[] {
   return value ? value.split(',').map(token => token.trim().toLowerCase()).filter(Boolean) : []
-}
-
-/**
- * Restore the stringified `error.data` that `experimental.parseErrorData: false`
- * used to produce, back when the error reached the error page as query
- * parameters. Nothing stringifies it now, so it is reproduced here for apps
- * that still expect a string.
- *
- * Callers must guard this with the `PARSE_ERROR_DATA` constant directly, so the
- * default build folds the branch away and drops this entirely.
- *
- * @internal
- */
-export function stringifyErrorData (data: unknown): unknown {
-  return data === undefined || typeof data === 'string' ? data : JSON.stringify(data)
 }
 
 /**

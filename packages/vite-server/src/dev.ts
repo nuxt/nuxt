@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { inspect } from 'node:util'
-import { IS_CSS_RE, bundlerDiagnostics, collectDevCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, bundlerDiagnostics, collectDevCss, getStaticCsp } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { NodeRequest, sendNodeResponse } from 'srvx/node'
 import { staticMiddleware as createStaticMiddleware } from 'srvx/static'
@@ -12,7 +12,10 @@ import { DEV_CLIENT_CSS_EVENT, DEV_CLIENT_CSS_SEED } from './runtime/dev-css.ts'
 import type { DevClientCssGetter } from './runtime/dev-css.ts'
 import type { DevErrorContext } from './runtime/dev-error.ts'
 import { withoutBaseURL } from './runtime/base.ts'
+import { createRequestEvent } from './runtime/event.ts'
+import { callServerHandler } from './runtime/handlers.ts'
 import { resolveDocument } from './document.ts'
+import { createDevServerHandlerMatcher, servedDevServerHandlers } from './handlers.ts'
 import { publicDirs } from './output.ts'
 
 /**
@@ -58,8 +61,10 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
   const shell = async (url: string, request: Request) => {
     const html = await resolveDocument(nuxt, document)
     const transformed = viteServer ? await viteServer.transformIndexHtml(url, html) : html
-    return new Response(await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce), {
-      headers: { 'content-type': 'text/html;charset=utf-8' },
+    const body = await withDevBadge(nuxt, transformed, errorChannel, request, viteServer?.config.html?.cspNonce)
+    const csp = getStaticCsp(body, nuxt)
+    return new Response(body, {
+      headers: { 'content-type': 'text/html;charset=utf-8', ...csp && { [csp.headerName]: csp.hash } },
     })
   }
 
@@ -132,6 +137,12 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
         }
         // with no server entry, nothing else serves the channel
         const serveChannel = serverEntry ? undefined : serveErrorChannel(nuxt, server, errorChannel)
+        const findDevHandler = createDevServerHandlerMatcher(servedDevServerHandlers(nuxt))
+        const serveDevHandler = (request: Request) => {
+          if (!findDevHandler) { return }
+          const event = createRequestEvent(request)
+          return callServerHandler(findDevHandler, event, event.url.pathname, {})
+        }
         // ahead of other plugins' post middlewares, which may respond to every request
         return () => {
           server.middlewares.use(async function nuxtDevMiddleware (req: Connect.IncomingMessage, res, next) {
@@ -142,7 +153,9 @@ export function setupDevServer (nuxt: Nuxt, document: string, serverEntry?: stri
                 return
               }
               const request = new NodeRequest({ req, res })
-              const response = await serveStatic(request) ?? (isDocumentRequest(req) ? await shell(url, request) : undefined)
+              const response = await serveDevHandler(request)
+                ?? await serveStatic(request)
+                ?? (isDocumentRequest(req) ? await shell(url, request) : undefined)
               if (response) {
                 return await sendNodeResponse(res, response)
               }

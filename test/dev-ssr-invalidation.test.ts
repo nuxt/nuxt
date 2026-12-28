@@ -6,6 +6,7 @@ import { $fetch } from '@nuxt/test-utils/e2e'
 import { isDev, isWebpack, projectSuffix, runsOncePerEnvInMatrix } from './matrix'
 import { copyFixture, editFixture } from './fixture-copy'
 import { setupFixture } from './utils'
+import { withAllowedLogsAsync } from './capture-console.ts'
 
 const runs = isDev && !isWebpack && runsOncePerEnvInMatrix
 
@@ -66,10 +67,10 @@ describe.skipIf(!runs)('dev ssr invalidation', () => {
     await expect.poll(() => render('/late').catch(() => ''), { timeout: 15_000 }).toContain('late page')
   })
 
-  it('renders a component created after the server started', async () => {
+  it('renders a component created after the server started', () => withAllowedLogsAsync(async () => {
     fixture.write('app/components/LateBadge.vue', '<template><span>late badge</span></template>\n')
     fixture.replace('app/pages/normal.vue', '<SharedChild />', '<SharedChild />\n    <LateBadge />')
 
     await expect.poll(() => render('/normal'), { timeout: 15_000 }).toContain('late badge')
-  })
+  }, [/^\[NUXT_B4012\]/]))
 })

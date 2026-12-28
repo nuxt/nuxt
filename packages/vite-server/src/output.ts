@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
-import { cp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'pathe'
 import { getLayerDirectories } from '@nuxt/kit'
+import { insertStaticCsp } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import { withTrailingSlash } from 'ufo'
 
@@ -13,6 +14,14 @@ export async function writeStaticOutput (nuxt: Nuxt, publicDir: string, options:
 
   if (!existsSync(document)) {
     throw new Error(`[nuxt:vite-server] Expected \`${document}\` to exist. Did the client build run?`)
+  }
+
+  if (nuxt.options.csp && !options.ssr) {
+    for (const file of await readdir(publicDir, { recursive: true })) {
+      if (!file.endsWith('.html')) { continue }
+      const path = join(publicDir, file)
+      await writeFile(path, insertStaticCsp(await readFile(path, 'utf-8'), nuxt), 'utf-8')
+    }
   }
 
   const html = await readFile(document, 'utf-8')

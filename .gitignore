@@ -17,6 +17,8 @@ docs/LICENSE
 .temp
 .tmp
 .cache
+.turbo
+.ci-browser
 
 # Lychee cache
 .lycheecache
@@ -96,3 +98,4 @@ temp
 
 packages/ui-templates/node-compile-cache/
 flakiness-report/
+.vite-hooks/

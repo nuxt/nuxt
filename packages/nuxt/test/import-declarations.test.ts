@@ -5,13 +5,24 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import ts from 'typescript'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { buildNuxt } from '@nuxt/kit'
+import { captureConsole } from '../../../test/capture-console.ts'
+import type { ConsoleCapture } from '../../../test/capture-console.ts'
 import { loadNuxt } from '../src/index.ts'
 
 const fixtureDir = withoutTrailingSlash(fileURLToPath(new URL('./imports-preset-fixture', import.meta.url)))
 
 describe('generated auto import declarations', () => {
+  let logs: ConsoleCapture
+  beforeEach(() => {
+    logs = captureConsole()
+  })
+  afterEach(() => {
+    logs.restore()
+    logs.expectNoLogs()
+  })
+
   it('names the declaration of an extensionless alias that only holds `.mjs` and `.d.mts`', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'nuxt-import-declarations-'))
     onTestFinished(() => rm(dir, { recursive: true, force: true }))

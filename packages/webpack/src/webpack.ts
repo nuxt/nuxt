@@ -232,7 +232,7 @@ export async function compile (compiler: Compiler): Promise<unknown> {
     throw bundlerDiagnostics.NUXT_B7014({ name: compiler.options.name!, cause: compilationErrors }, { method: 'error' })
   }
 
-  await report.done(compiler.outputPath, stats.compilation.getAssets().map(asset => asset.name))
+  await report.done(compiler.options.output.path!, stats.compilation.getAssets().map(asset => asset.name))
 }
 
 type GenericHandler = (event: H3V1Event | H3V2Event) => unknown | Promise<unknown>

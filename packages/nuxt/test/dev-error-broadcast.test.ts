@@ -142,6 +142,36 @@ describe('dev error channel problem sets', () => {
     ]))
     listener.close()
   })
+
+  it('closes both the underlying channel and its broadcast channel', async () => {
+    setErrorChannelForwarding(() => false)
+    const channel = await useErrorChannel()
+    const sender = new BroadcastChannel('nuxt:dev:error')
+    const peer = new BroadcastChannel('nuxt:dev:error')
+    try {
+      const response = await channel.fetchHandler(new Request('http://localhost/__nuxt_dev__/error/events'), { trusted: true })
+      const reader = response!.body!.getReader()
+      await reader.read()
+      expect(channel.clients).toBe(1)
+
+      const received = new Promise<void>((resolve) => {
+        peer.onmessage = () => resolve()
+      })
+
+      channel.close()
+      expect(channel.clients).toBe(0)
+      await expect(reader.read()).resolves.toMatchObject({ done: true })
+
+      sender.postMessage({ type: 'nuxt:dev:error:report', report })
+      await received
+      await new Promise(resolve => setTimeout(resolve, 50))
+
+      expect(channel.current).toBeUndefined()
+    } finally {
+      sender.close()
+      peer.close()
+    }
+  })
 })
 
 describe('problem set publisher', () => {

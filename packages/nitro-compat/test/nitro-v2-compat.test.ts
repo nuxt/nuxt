@@ -24,6 +24,24 @@ describe('nitro v2 `useNitroApp`', () => {
     expect(useNitroApp()).toBe(received)
     expect(useNitroApp().hooks).toBe((received as typeof nitroApp).hooks)
     expect(useNitroApp().hooks!.callHook('close')).toBeInstanceOf(Promise)
+    expect('callHookWith' in useNitroApp().hooks!).toBe(true)
+    expect('callHookParallel' in useNitroApp().hooks!).toBe(true)
+    expect('hookOnce' in useNitroApp().hooks!).toBe(true)
+  })
+
+  it('exposes Hookable v5 methods on `useNitroApp().hooks`', async () => {
+    nitroApp.hooks = new HookableCore()
+    const hooks = useNitroApp().hooks as any
+    const seen: number[] = []
+    hooks.hookOnce('custom', (value: number) => {
+      seen.push(value)
+      return value * 2
+    })
+
+    const viaWith = hooks.callHookWith((fns: Array<(n: number) => number>, args: [number]) => fns.map(fn => fn(...args)), 'custom', 3)
+    expect(viaWith).toEqual([6])
+    expect(seen).toEqual([3])
+    await expect(hooks.callHookParallel('custom', 4)).resolves.toEqual([])
   })
 
   it.each([false, true])('returns the `nitroApp` a named nitro v2 plugin receives (prerendering: %s)', (prerender) => {

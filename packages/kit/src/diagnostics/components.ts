@@ -78,11 +78,36 @@ export const componentDiagnostics = /* #__PURE__ */ defineDiagnostics({
     },
     NUXT_B3014: {
       why: (p: { component: string, directive: string, file: string }) => `\`${p.directive}\` is used on the server component \`<${p.component}>\` in \`${p.file}\`, but server components render without client-side JavaScript, so they never emit events or update a \`v-model\`.`,
-      fix: (p: { component: string }) => `Move the interactive part into a client component (such as a \`${p.component}.client.vue\` pair, or a child with the \`nuxt-client\` attribute), or remove the binding.`,
+      fix: (p: { component: string }) => `Move the interactive part into a client component (such as a \`${p.component}.client.vue\` pair, or a child with the \`v-load-client\` directive), or remove the binding.`,
     },
     NUXT_B3015: {
       why: (p: { component: string, prop: string, value: string, file: string }) => `The \`${p.prop}\` prop passed to the server component \`<${p.component}>\` in \`${p.file}\` is ${p.value}, which cannot be serialized to send to the server.`,
       fix: 'Pass only JSON-serializable values (strings, numbers, booleans, `null`, arrays and plain objects) as props to server components, or render this component on the client.',
+    },
+    NUXT_B3016: {
+      why: (p: { file: string }) => `\`${p.file}\` uses \`v-load-client\` on \`<component :is>\`, which cannot be scanned, so its targets have no client chunk and render without island markers.`,
+      fix: 'Put `v-load-client` on the tag of a component imported in the file\'s `<script>` or auto-imported.',
+      docs: false,
+    },
+    NUXT_B3017: {
+      why: (p: { file: string, tag: string }) => `\`${p.file}\` uses \`v-load-client\` on \`<${p.tag}>\`, which resolves through neither the file's \`<script>\` imports nor the auto-imported components, so it has no client chunk.`,
+      fix: (p: { tag: string }) => `Import \`${p.tag}\` in the file's \`<script>\`, or make it an auto-imported component.`,
+      docs: false,
+    },
+    NUXT_B3018: {
+      why: (p: { file: string, tag: string }) => `\`${p.file}\` uses \`v-load-client\` on \`<${p.tag}>\`, a server-only component, which cannot load on the client, so it has no client chunk and renders without island markers.`,
+      fix: 'Use a client or universal component as the `v-load-client` target, such as the `.client.vue` half of a server component pair.',
+      docs: false,
+    },
+    NUXT_B3019: {
+      why: (p: { file: string }) => `\`${p.file}\` uses the \`nuxt-client\` attribute, which is deprecated with islands v2. It still works like \`v-load-client\`, and unlike legacy islands it applies without \`selectiveClient\`.`,
+      fix: 'Replace `nuxt-client` with `v-load-client`, and `nuxt-client="condition"` or `:nuxt-client="condition"` with `v-load-client="!!(condition)"`, as only `false` keeps the component static.',
+      docs: false,
+    },
+    NUXT_B3020: {
+      why: (p: { component: string, prop: string, file: string }) => `The \`${p.prop}\` prop passed to the server component \`<${p.component}>\` in \`${p.file}\` is not declared by the component and will be dropped with islands v2.`,
+      fix: (p: { component: string, prop: string }) => `Declare \`${p.prop}\` with \`defineProps\` in \`${p.component}\`, or wrap \`<${p.component}>\` in a container element for HTML attributes like \`class\` or \`style\`.`,
+      docs: false,
     },
   },
 })

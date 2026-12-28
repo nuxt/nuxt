@@ -38,9 +38,45 @@ function getClientContext<T> (key: string): NuxtAppContext<T> {
   })()
 }
 
+interface AsyncLocalStorageLike {
+  getStore: () => unknown
+}
+
+type AsyncLocalStorageConstructor = new () => AsyncLocalStorageLike
+
+type UnctxOptions = NonNullable<Parameters<typeof getUnctxContext>[1]>
+
+const asyncStorages: Record<string, AsyncLocalStorageLike> = (globalThis as { __nuxt_app_async_storages__?: Record<string, AsyncLocalStorageLike> }).__nuxt_app_async_storages__ ||= {}
+const asyncContextOptions: Record<string, UnctxOptions> = {}
+
+function getAsyncContextOptions (key: string): UnctxOptions {
+  const AsyncLocalStorage = (globalThis as { AsyncLocalStorage?: AsyncLocalStorageConstructor }).AsyncLocalStorage
+    ?? (globalThis as { process?: { getBuiltinModule?: (id: string) => { AsyncLocalStorage?: AsyncLocalStorageConstructor } | undefined } }).process?.getBuiltinModule?.('node:async_hooks')?.AsyncLocalStorage
+  if (!AsyncLocalStorage) {
+    return { asyncContext: true }
+  }
+  return {
+    asyncContext: true,
+    AsyncLocalStorage: class extends AsyncLocalStorage {
+      constructor () {
+        super()
+        asyncStorages[key] = this
+      }
+    } as unknown as UnctxOptions['AsyncLocalStorage'],
+  }
+}
+
 export function getContext<T> (key: string, opts: { asyncContext?: boolean }): NuxtAppContext<T> {
   if (import.meta.client) {
     return getClientContext<T>(key)
   }
-  return getUnctxContext<T>(key, opts)
+  return getUnctxContext<T>(key, opts.asyncContext ? (asyncContextOptions[key] ||= getAsyncContextOptions(key)) : opts)
+}
+
+/**
+ * Whether the context for `key` has an instance bound to the current async context, as opposed to
+ * one left over from the last synchronous call.
+ */
+export function hasAsyncContextInstance (key: string): boolean {
+  return asyncStorages[key]?.getStore() !== undefined
 }

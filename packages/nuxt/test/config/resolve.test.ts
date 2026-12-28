@@ -62,7 +62,6 @@ describe('future.compatibilityVersion', () => {
     const { result } = withWarnings(() => resolveConfig({ future: { compatibilityVersion: 4 } }))
     expect(result.router.options.sensitive).toBe(true)
     expect(result.experimental.typedPages).toBe(true)
-    expect(result.experimental.asyncCallHook).toBe(false)
     expect(result.vue.optionsApi).toBe(false)
   })
 })
@@ -110,13 +109,33 @@ describe('experimental', () => {
   })
 
   it.each([
-    [undefined, false],
-    [false, true],
-  ])('forces `parseErrorData` on when set to %j, warning: %j', (parseErrorData, warns) => {
-    const { result, warnings } = withWarnings(() => resolveConfig({ experimental: { parseErrorData } }))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
-    expect(result.experimental.parseErrorData).toBe(true)
-    expect(warnings.includes('NUXT_B5016')).toBe(warns)
+    [{}, false, false],
+    [{ experimental: { asyncContext: true } }, true, true],
+    [{ experimental: { asyncContext: false } }, false, true],
+    [{ features: { asyncContext: true } }, true, false],
+    [{ features: { asyncContext: false }, experimental: { asyncContext: true } }, false, true],
+  ])('resolves `features.asyncContext` from %j to %j, warning: %j', (config, asyncContext, warns) => {
+    const { result, warnings } = withWarnings(() => resolveConfig(config as NuxtConfig))
+    expect(result.features.asyncContext).toBe(asyncContext)
+    expect('asyncContext' in result.experimental).toBe(false)
+    expect(warnings.includes('NUXT_B5051')).toBe(warns)
+  })
+
+  it('validates `experimental.asyncContext` only when `features.asyncContext` is not a boolean', () => {
+    const overridden = withWarnings(() => resolveConfig({
+      features: { asyncContext: true },
+      experimental: { asyncContext: 'yes' as never },
+    }))
+    expect(overridden.result.features.asyncContext).toBe(true)
+    expect(overridden.warnings).toContain('NUXT_B5051')
+    expect(overridden.warnings).not.toContain('NUXT_B5041')
+
+    const fallback = withWarnings(() => resolveConfig({
+      experimental: { asyncContext: 'yes' as never },
+    }))
+    expect(fallback.result.features.asyncContext).toBe(false)
+    expect(fallback.warnings).toContain('NUXT_B5051')
+    expect(fallback.warnings).toContain('NUXT_B5041')
   })
 
   it.each([
@@ -246,6 +265,34 @@ describe('nitro', () => {
       nitro: { runtimeConfig: { token: null, public: null } } as unknown as NuxtConfig['nitro'],
     })
     expect(options.runtimeConfig).toMatchObject({ token: null, public: { key: 'b' } })
+  })
+
+  it.each([
+    ['top-level', { experimental: { envExpansion: true } }],
+    ['disabled', { experimental: { envExpansion: false } }],
+    ['environment override', { $production: { experimental: { envExpansion: true } } }],
+  ])('warns with `NUXT_B5055` when `nitro.experimental.envExpansion` is set (%s)', (_label, nitro) => {
+    const { warnings } = withWarnings(() => resolveConfig({ nitro } as unknown as NuxtConfig))
+    expect(warnings).toContain('NUXT_B5055')
+  })
+
+  it('does not warn with `NUXT_B5055` when `nitro.experimental.envExpansion` is unset', () => {
+    const { warnings } = withWarnings(() => resolveConfig({ nitro: { experimental: {} } } as unknown as NuxtConfig))
+    expect(warnings).not.toContain('NUXT_B5055')
+  })
+
+  it.each([
+    ['runtimeConfig', { runtimeConfig: { nitro: { envPrefix: 'APP_' } } }],
+    ['nitro.runtimeConfig', { nitro: { runtimeConfig: { nitro: { envPrefix: 'APP_' } } } }],
+  ])('warns with `NUXT_B5056` when `%s` sets a custom `nitro.envPrefix`', (_label, config) => {
+    const { warnings } = withWarnings(() => resolveConfig(config as unknown as NuxtConfig))
+    expect(warnings).toContain('NUXT_B5056')
+    expect(warnings).toContain('APP_')
+  })
+
+  it('does not warn with `NUXT_B5056` when `nitro.envPrefix` is `NUXT_`', () => {
+    const { warnings } = withWarnings(() => resolveConfig({ runtimeConfig: { nitro: { envPrefix: 'NUXT_' } } } as unknown as NuxtConfig))
+    expect(warnings).not.toContain('NUXT_B5056')
   })
 
   it('combines `prerender.routes` and `nitro.prerender.routes`, deduplicated', () => {
@@ -635,6 +682,101 @@ describe('postcss.order', () => {
     } finally {
       error.mockRestore()
     }
+  })
+})
+
+describe('optimization keyed function options', () => {
+  it('merges entries from the new and deprecated spellings and warns on deprecated config keys', () => {
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      optimization: {
+        keyedFunctions: [{ name: 'useCustom', source: '~/composables/custom', argumentLength: 2 }],
+        keyedComposables: [{ name: 'useLegacy', source: '~/composables/legacy', argumentLength: 2 }],
+        keyedFunctionFactories: [{ name: 'createUseCustom', source: '~/composables/custom', argumentLength: 2 }],
+        keyedComposableFactories: [{ name: 'createUseLegacy', source: '~/composables/legacy', argumentLength: 2 }],
+      },
+    }))
+
+    expect(result.optimization.keyedFunctions.map(f => f.name)).toContain('useFetch')
+    expect(result.optimization.keyedFunctions.map(f => f.name)).toContain('useCustom')
+    expect(result.optimization.keyedFunctions.map(f => f.name)).toContain('useLegacy')
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.optimization.keyedComposables).toBe(result.optimization.keyedFunctions)
+
+    expect(result.optimization.keyedFunctionFactories.map(f => f.name)).toContain('createUseFetch')
+    expect(result.optimization.keyedFunctionFactories.map(f => f.name)).toContain('createUseCustom')
+    expect(result.optimization.keyedFunctionFactories.map(f => f.name)).toContain('createUseLegacy')
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.optimization.keyedComposableFactories).toBe(result.optimization.keyedFunctionFactories)
+
+    expect(warnings).toContain('NUXT_B5054')
+    expect(warnings).toContain('`optimization.keyedComposables` is deprecated.')
+    expect(warnings).toContain('`optimization.keyedComposableFactories` is deprecated.')
+  })
+
+  it('resolves new-only configuration without deprecation warnings', () => {
+    const custom = { name: 'useCustom', source: '~/composables/custom', argumentLength: 2 }
+    const factory = { name: 'createUseCustom', source: '~/composables/custom', argumentLength: 2 }
+    const { result, warnings } = withWarnings(() => resolveConfig({
+      optimization: {
+        keyedFunctions: [custom],
+        keyedFunctionFactories: [factory],
+      },
+    }))
+
+    expect(result.optimization.keyedFunctions).toEqual(expect.arrayContaining([
+      { name: 'useFetch', source: '#app/composables/fetch', argumentLength: 3 },
+      custom,
+    ]))
+    expect(result.optimization.keyedFunctionFactories).toEqual(expect.arrayContaining([
+      { name: 'createUseFetch', source: '#app/composables/fetch', argumentLength: 3 },
+      factory,
+    ]))
+    expect(warnings).not.toContain('NUXT_B5054')
+  })
+
+  it('keeps module mutations and reassignments in sync across old and new spellings', () => {
+    const result = resolveConfig({})
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    result.optimization.keyedComposables.push({ name: 'useFromLegacyPush', source: '~/composables/a', argumentLength: 2 })
+    result.optimization.keyedFunctions.push({ name: 'useFromNewPush', source: '~/composables/b', argumentLength: 2 })
+    expect(result.optimization.keyedFunctions.map(f => f.name)).toEqual(expect.arrayContaining(['useFromLegacyPush', 'useFromNewPush']))
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.optimization.keyedComposables.map(f => f.name)).toEqual(expect.arrayContaining(['useFromLegacyPush', 'useFromNewPush']))
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    result.optimization.keyedComposables = result.optimization.keyedComposables.filter(f => f.name !== 'useFetch')
+    expect(result.optimization.keyedFunctions.map(f => f.name)).not.toContain('useFetch')
+
+    result.optimization.keyedFunctions = [...result.optimization.keyedFunctions, { name: 'useReassigned', source: '~/composables/c', argumentLength: 2 }]
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.optimization.keyedComposables.map(f => f.name)).toContain('useReassigned')
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    result.optimization.keyedComposableFactories.push({ name: 'createFromLegacy', source: '~/composables/a', argumentLength: 2 })
+    result.optimization.keyedFunctionFactories.push({ name: 'createFromNew', source: '~/composables/b', argumentLength: 2 })
+    expect(result.optimization.keyedFunctionFactories.map(f => f.name)).toEqual(expect.arrayContaining(['createFromLegacy', 'createFromNew']))
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    expect(result.optimization.keyedComposableFactories.map(f => f.name)).toEqual(expect.arrayContaining(['createFromLegacy', 'createFromNew']))
+
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
+    result.optimization.keyedComposableFactories = result.optimization.keyedComposableFactories.filter(f => f.name !== 'createUseFetch')
+    expect(result.optimization.keyedFunctionFactories.map(f => f.name)).not.toContain('createUseFetch')
+  })
+})
+
+describe('features.inlineStyles', () => {
+  const predicate = (id?: string) => !!id && id.endsWith('.vue')
+
+  it.each<[string, NuxtConfig, boolean | typeof predicate]>([
+    ['defaults to false when ssr is false', { ssr: false }, false],
+    ['stays false when ssr is false and inlineStyles is false', { ssr: false, features: { inlineStyles: false } }, false],
+    ['keeps true when ssr is false and inlineStyles is true', { ssr: false, features: { inlineStyles: true } }, true],
+    ['keeps a predicate when ssr is false', { ssr: false, features: { inlineStyles: predicate } }, predicate],
+    ['stays false in dev even when inlineStyles is true', { dev: true, ssr: false, features: { inlineStyles: true } }, false],
+    ['stays false when ssr is true and inlineStyles is false', { ssr: true, features: { inlineStyles: false } }, false],
+  ])('%s', (_, config, expected) => {
+    expect(resolveConfig(config).features.inlineStyles).toBe(expected)
   })
 })
 

@@ -2,10 +2,12 @@ import { extname, normalize } from 'pathe'
 import { tryUseNuxt, useNuxt } from '@nuxt/kit'
 import { pageDiagnostics } from '@nuxt/kit/internal'
 import { klona } from 'klona'
-import { parseAndWalk } from 'oxc-walker'
+import { joinURL } from 'ufo'
+import { walk } from 'oxc-walker'
 import type { ESTree } from 'rolldown/utils'
 
 import { getLoader, parseModuleId } from '../core/utils/index.ts'
+import { parseModule } from '../core/utils/parse.ts'
 import { findOptionsApiSetupBody, findSFCScriptBlocks, getStaticPropertyKey, unwrapStaticExpression } from '../core/utils/parse-utils.ts'
 import { linkToAlias, logger, offsetToPosition } from '../utils.ts'
 import type { Nuxt, NuxtPage } from 'nuxt/schema'
@@ -74,6 +76,18 @@ export function dynamicPageMetaCache (nuxt: Nuxt | null | undefined = tryUseNuxt
  */
 export function getDynamicPageMeta (page: NuxtPage, cache = dynamicPageMetaCache()): ReadonlySet<string> {
   return (page.file ? cache.get(normalize(page.file)) : undefined) ?? EMPTY_DYNAMIC_META
+}
+
+/** The routes of the pages in `pages` whose `path` or `alias` is only known at runtime, as named by their files. */
+export function collectRuntimeRoutes (pages: NuxtPage[], cache = dynamicPageMetaCache(), prefix = '/'): string[] {
+  return pages.flatMap((page) => {
+    const route = page.path.startsWith('/') ? page.path : joinURL(prefix, page.path)
+    const dynamicMeta = getDynamicPageMeta(page, cache)
+    return [
+      ...dynamicMeta.has('path') || dynamicMeta.has('alias') ? [route] : [],
+      ...collectRuntimeRoutes(page.children || [], cache, route),
+    ]
+  })
 }
 
 function isPlainProperty (property: ESTree.ObjectPropertyKind): property is ESTree.ObjectProperty {
@@ -234,10 +248,13 @@ export function locatePageMetaKey (contents: string, absolutePath: string, key: 
   for (const script of scriptBlocks) {
     if (!script.code.includes('definePageMeta')) { continue }
     let call: ESTree.CallExpression | undefined
-    parseAndWalk(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), (node) => {
-      if (!call && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'definePageMeta') {
-        call = node
-      }
+    const { program } = parseModule(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), { lang: script.loader })
+    walk(program, {
+      enter (node) {
+        if (!call && node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'definePageMeta') {
+          call = node
+        }
+      },
     })
     const argument = unwrapStaticExpression(call?.arguments[0])
     if (argument?.type !== 'ObjectExpression') { continue }
@@ -289,10 +306,13 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
 
     const macroCalls: Array<{ fnName: string, node: ESTree.CallExpression }> = []
 
-    const { program } = parseAndWalk(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), (node) => {
-      if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && PAGE_META_MACRO_NAMES.has(node.callee.name)) {
-        macroCalls.push({ fnName: node.callee.name, node })
-      }
+    const { program } = parseModule(script.code, absolutePath.replace(/\.\w+$/, '.' + script.loader), { lang: script.loader })
+    walk(program, {
+      enter (node) {
+        if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && PAGE_META_MACRO_NAMES.has(node.callee.name)) {
+          macroCalls.push({ fnName: node.callee.name, node })
+        }
+      },
     })
 
     const topLevelCalls = new Set<ESTree.Node>()
@@ -342,10 +362,14 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
       }
 
       const classified = new Map<string, Extract<PageMetaProperty, { kind: 'extract' | 'dynamic' | 'reshape' }>>()
+      const routePathOffsets = new Map<string, number>()
       let hasRuntimeProperty = false
 
       for (const property of argument.properties) {
         const classification = classifyPageMetaProperty(property, extractionKeys, options)
+        if (classification.key === 'path' || classification.key === 'alias') {
+          routePathOffsets.set(classification.key, property.start)
+        }
         if (classification.kind === 'extract' || classification.kind === 'dynamic' || (classification.kind === 'reshape' && classification.value)) {
           // A duplicate key keeps its last occurrence, mirroring object-literal evaluation.
           classified.set(classification.key, classification)
@@ -375,6 +399,12 @@ export function getRouteMeta (contents: string, absolutePath: string, extraExtra
           }
         }
         hasRuntimeProperty = true
+      }
+
+      for (const [key, offset] of routePathOffsets) {
+        if (classified.get(key)?.kind !== 'extract') {
+          pageDiagnostics.NUXT_B4038({ key, file: fileAt(script.offset + offset) })
+        }
       }
 
       // Iterating the key set rather than the properties keeps the emitted order of `meta` keys

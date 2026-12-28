@@ -19,6 +19,7 @@ const plugin: Plugin & ObjectPlugin = defineNuxtPlugin({
     }
     if (routes && !routes.length) { return }
 
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     routes ||= Array.from(processRoutes(await routerOptions.routes?.(_routes) ?? _routes))
     const batch = routes.splice(0, 10)
     prerenderRoutes(batch)

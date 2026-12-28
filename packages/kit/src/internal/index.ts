@@ -32,10 +32,13 @@ export { lookupNodeModuleSubpath, parseNodeModulePath } from './node-module.ts'
 export type { ParsedNodeModulePath } from './node-module.ts'
 
 export { resolvePackageDeclaration } from './package-declaration.ts'
+export { tryGetPackageScope } from './package-json.ts'
 
 export { hasOwnSubpathImport } from './subpath-imports.ts'
 
 export { isInsideNodeModules, isWithinDir } from './paths.ts'
+export { APP_ONLY_COMPILER_OPTIONS, mergeTsConfig } from './tsconfig.ts'
+export { addBuildInputs, getBuildCacheDir, getDependencyHash, hashBuildValue, isBuildCacheEnabled } from './build-cache.ts'
 export { resolveTypeImportSpecifier } from './type-specifier.ts'
 
 export { resolveAppEntry } from './app-entry.ts'
@@ -49,7 +52,7 @@ export type { VueFeatureFlag } from './vue-feature-flags.ts'
 export { MAY_CONTAIN_DECORATOR_RE, hasDecoratorSyntax } from './decorators.ts'
 
 export { decodeRoutePath, encodeRoutePath, foldRouteCase, foldRouteRulePath, matchAllRouteRules, mergeAllRouteRules, routePathReadings } from './route-path.ts'
-export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSupportedRouteRuleKey, createNormalizedRouteRulesRouter, createRouteRulesRouter, dynamicGeneratedPayloadKeys, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isDynamicRouteRuleKey, isGeneratedPayloadRouteRule, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, rankRouteRulePatterns, resolveRouteRulesRoutes, resolveWildcardRedirect, toPayloadPageRouteRuleKey, toPayloadRouteRuleEntries, toPayloadRouteRuleKeys } from './route-rules.ts'
+export { assertCaseIndependentRouteRuleKey, assertEncodingIndependentRouteRuleKey, assertSupportedRouteRuleKey, createNormalizedRouteRulesRouter, createRankedRouteRulesSerializer, createRouteRulesRouter, dynamicGeneratedPayloadKeys, encodeRoutePattern, findCaseDependentConstraint, findCaseDependentRouteRuleKeyPart, findEncodingDependentConstraint, foldRouteRulePattern, genNormalizePathCode, isDynamicRouteRuleKey, isGeneratedPayloadRouteRule, isWildcardRedirect, mergeMethodRouteRulesRoutes, normalizeAppMiddlewareRules, normalizeRouteRuleKey, normalizeRouteRuleLookupPath, normalizeRouteRulePath, normalizeRouteRules, parseRouteRulesRoute, rankRouteRulePatterns, resolveRouteRulesRoutes, resolveWildcardRedirect, toPayloadPageRouteRuleKey, toPayloadRouteRuleEntries, toPayloadRouteRuleKeys } from './route-rules.ts'
 export type { RankedRouteRules, RouteRulesRoute, RouteRulesRouter } from './route-rules.ts'
 export { getRouteRulesMatching } from './route-rules-matching.ts'
 export type { RouteRulesMatching } from './route-rules-matching.ts'
@@ -58,14 +61,12 @@ export type { RouteRuleWriter } from './route-rules-update.ts'
 
 export { routeToHrefMatches } from './url-pattern.ts'
 
-export { ignoreAmbientTypeReExportImports } from './type-reexports.ts'
-
 export { resolveModuleExportNames } from './exports.ts'
 export type { ResolveModuleExportNamesOptions } from './exports.ts'
 
 export { kServerApi, kUnusedVariants } from '../nitro.ts'
 
-export { installModules } from '../module/install.ts'
+export { installModules, resolveModuleEntryPath } from '../module/install.ts'
 
 export { DEFAULT_JS_FILE_EXTENSIONS, DEFAULT_JSX_FILE_EXTENSIONS } from '../constants.ts'
 
@@ -84,6 +85,8 @@ export type { DevCssModuleGraph, DevCssModuleNode } from './dev-css.ts'
 export { reportNitroPrerender, startBuildEnvironment } from './build-report.ts'
 export type { BuildEnvironmentReport } from './build-report.ts'
 
+export { compileCsp, getStaticCsp, insertStaticCsp } from './csp.ts'
+export { getServerAppHead } from './head.ts'
 export { addClientBuildState, buildClientAndServer, restoreClientBuildState, saveClientBuildState, waitForClientBuild } from './client-build-state.ts'
 export type { ClientBuildState } from './client-build-state.ts'
 
@@ -91,5 +94,5 @@ export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 
-export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, resolveBuildId, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
+export { findRuntimeConfigSchema, getBuildTimeRuntimeConfigPaths, getBuildTimeRuntimeConfigValues, getRuntimeConfigSchema, keepRuntimeConfigNulls, resolveBuildId, resolveBuildTimestamp, resolveRuntimeConfig, runtimeConfigSchemaToType } from './runtime-config.ts'
 export type { NuxtServerRuntime, NuxtServerRuntimeModule, RendererConfigName, ServerRuntimeOptions } from './renderer.ts'

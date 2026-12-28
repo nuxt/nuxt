@@ -159,7 +159,7 @@ describe('jiti fallback', { concurrent: false, timeout: 60_000 }, () => {
     expect(result).toMatchObject({ ok: true, module: 'function' })
     expect(result.logs).toContain('NUXT_B8023')
     expect(result.logs).toContain(hint)
-    expect(result.logs).toMatch(/add -D jiti|install -D jiti|i -D jiti/)
+    expect(result.logs).toMatch(/(?:add|install|i) -D "jiti@/)
   })
 
   it('should load a module using `__dirname` through jiti, warning once per process', async () => {
@@ -435,14 +435,14 @@ export async function load (url, context, next) {
     const result = await loadConfig('22.12.0')
     expect(result).toMatchObject({ ok: false, code: 'NUXT_B5017' })
     expect(result.message).toContain('Unknown file extension ".ts"')
-    expect(result.fix).toMatch(/^Upgrade Node\.js to a supported version \(`[^`]+`\)\. Alternatively, run `.*jiti` and Nuxt will load it through jiti instead\.$/)
+    expect(result.fix).toMatch(/^Upgrade Node\.js to a supported version \(`[^`]+`\)\. Alternatively, run `.*"jiti@[^`]+` and Nuxt will load it through jiti instead\.$/)
     expect(result.fix).toContain(`(\`${nuxt.engines.node}\`)`)
   })
 
   it('should suggest turning type stripping back on for a supported Node.js', async () => {
     const result = await loadConfig('24.15.0')
     expect(result).toMatchObject({ ok: false, code: 'NUXT_B5017' })
-    expect(result.fix).toMatch(/^Type stripping is turned off in this Node\.js process\. .* Alternatively, run `.*jiti` and Nuxt will load it through jiti instead\.$/)
+    expect(result.fix).toMatch(/^Type stripping is turned off in this Node\.js process\. .* Alternatively, run `.*"jiti@[^`]+` and Nuxt will load it through jiti instead\.$/)
   })
 
   it('should not suggest upgrading Node.js for a file type it cannot load either', async () => {

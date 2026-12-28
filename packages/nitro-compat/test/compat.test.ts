@@ -152,6 +152,7 @@ describe('setupNitroCompat', () => {
   })
 
   it('gives a v2 middleware handler without a route a v3 route', async () => {
+    const report = silence('NUXT_B9002')
     const nitroConfig: NitroConfig = {
       handlers: [declared({ handler: '/modules/middleware.ts' }, 'nitro2')],
     }
@@ -159,6 +160,7 @@ describe('setupNitroCompat', () => {
     await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
 
     expect(nitroConfig.handlers![0]).toMatchObject({ route: '/**', middleware: true })
+    expect(report).toHaveBeenCalledWith({ count: 1, handlers: '`/modules/middleware.ts`' })
   })
 
   it('registers route-less portable and nitro v3 handlers as global middleware without reporting them', async () => {
@@ -304,6 +306,34 @@ describe('setupNitroCompat', () => {
     expect(result.code).toMatch(/from '[^']*runtime[\\/]h3-v1/)
     expect(result.code).toMatch(/import\("[^"]*runtime[\\/]nitro-v2/)
     await expect(plugin.transform.handler.call(null, `import { getQuery } from 'h3'`, '/other/handler.ts')).resolves.toBeUndefined()
+  })
+
+  it('renders and injects deferred presets on first use', async () => {
+    const nitroConfig: NitroConfig = {
+      imports: {},
+      handlers: [declared({ route: '/v2', handler: '/modules/handler.ts' }, 'nitro2')],
+    }
+    let loads = 0
+    let release!: () => void
+    const ready = new Promise<void>((resolve) => { release = resolve })
+
+    await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, async () => {
+      loads++
+      await ready
+      return [{ from: 'nitro/storage', imports: ['useStorage'] }]
+    })
+    expect(loads).toBe(0)
+
+    const plugin = compatPlugin(nitroConfig)
+    const transformed = plugin.transform.handler.call(null, 'export const storage = useStorage()', '/modules/handler.ts')
+    const render = nitroConfig.virtual!['#nuxt-compat/imports']
+    expect(typeof render).toBe('function')
+    const barrel = (render as () => Promise<string>)()
+    release()
+
+    expect(await barrel).toContain(`export { useStorage } from "nitro/storage"`)
+    expect(await barrel).toContain(`export * from '#imports'`)
+    expect((await transformed).code).toMatch(/import \{\s*useStorage\s*\} from ['"]nitro\/storage['"]/)
   })
 
   it('keeps module-local imports of a tagged entry in scope', async () => {
@@ -571,6 +601,7 @@ describe('setupNitroCompat', () => {
   })
 
   it('scopes a handler registered through a server-only alias', async () => {
+    const report = silence('NUXT_B9003')
     const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-alias-'))
     writeFileSync(join(dir, 'handler.ts'), `import { getQuery } from 'h3'\nexport default (event: any) => getQuery(event)`)
 
@@ -584,6 +615,7 @@ describe('setupNitroCompat', () => {
     const context = { resolve: () => Promise.resolve(null) }
     await expect(plugin.resolveId.handler.call(context, 'h3', join(dir, 'handler.ts'))).resolves.toMatch(/runtime[\\/]h3-v1/)
     expect(nitroConfig.plugins!.map(String)).toEqual([expect.stringMatching(/runtime[\\/]event-plugin/), expect.stringMatching(/runtime[\\/]hooks-plugin/)])
+    expect(report).toHaveBeenCalledWith({ count: 1, modules: expect.stringContaining(dir) })
   })
 
   it('scopes and scans a virtual handler and a server template', async () => {
@@ -1190,6 +1222,26 @@ export default legacy`)
     expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`alias-module` (imports `h3`)') })
   })
 
+  it.each([false, true])('follows an alias and a relative import that name a directory to its index (symlinked: %s)', async (symlinked) => {
+    const report = silence('NUXT_B9003')
+    const dir = createModuleDir('nitro-compat-alias-index-', symlinked)
+    const rootDir = join(dir, 'project')
+    mkdirSync(join(dir, 'dist/runtime/server/services/session'), { recursive: true })
+    mkdirSync(join(rootDir, 'server/api'), { recursive: true })
+    writeFileSync(join(dir, 'dist/runtime/server/services/index.js'), `export { useSession } from './session'`)
+    writeFileSync(join(dir, 'dist/runtime/server/services/session/index.js'), `import { useRuntimeConfig } from '#imports'
+import { getCookie } from 'h3'
+export const useSession = event => getCookie(event, useRuntimeConfig(event).cookie)`)
+    writeFileSync(join(rootDir, 'server/api/me.ts'), `import { useSession } from '#module/server'
+export default useSession`)
+
+    const nitroConfig: NitroConfig = { handlers: [], alias: { '#module/server': join(dir, 'dist/runtime/server/services') } }
+    const nuxt = createNuxt({ extensions: ['.js', '.mjs', '.ts'], rootDir, srcDir: rootDir, serverDir: join(rootDir, 'server'), buildDir: join(rootDir, '.nuxt'), _layers: [{ config: { rootDir, srcDir: rootDir }, cwd: rootDir }] })
+    await setupNitroCompat(nuxt, nitroConfig, legacyOff, [], { installedModules: [{ dir, name: 'alias-module' }] })
+
+    expect(report.mock.calls[0]![0]).toMatchObject({ count: 1, modules: expect.stringContaining('`alias-module` (imports `#imports`, `h3`)') })
+  })
+
   it('scopes a file alias linked from a migrated module by the module holding its real path', async () => {
     const report = silence('NUXT_B9003')
     silence('NUXT_B9005')
@@ -1580,6 +1632,39 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
     expect(report).toHaveBeenCalledTimes(1)
   })
 
+  it('clears restrictive filters on Nitro cloned plugin when compat activates late', async () => {
+    silence('NUXT_B9003')
+    const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-cloned-filter-'))
+    const late = join(dir, 'handler.ts')
+    writeFileSync(late, `import { getQuery } from 'h3'\nexport default (event: any) => getQuery(event)`)
+
+    const nitroConfig: NitroConfig = { handlers: [] }
+    const { registerLateScope } = await setupNitroCompat(createNuxt(), nitroConfig, legacyOff, [])
+
+    const original = compatPlugin(nitroConfig) as any
+    expect(original.transform.filter).toBeDefined()
+
+    const cloned = {
+      ...original,
+      resolveId: { ...original.resolveId },
+      transform: { ...original.transform },
+    }
+    const hooks = createHooks()
+    registerLateScope({
+      options: {
+        handlers: [{ route: '/late', handler: late }],
+        plugins: [],
+        rollupConfig: { plugins: [cloned] },
+      },
+      hooks,
+    } as any)
+
+    expect(original.resolveId.filter).toBeUndefined()
+    expect(original.transform.filter).toBeUndefined()
+    expect(cloned.resolveId.filter).toBeUndefined()
+    expect(cloned.transform.filter).toBeUndefined()
+  })
+
   it('gives a routeless v2 middleware handler pushed in late a v3 route', async () => {
     silence('NUXT_B9003')
     const report = silence('NUXT_B9002')
@@ -1749,6 +1834,8 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
   })
 
   it('wraps a v2 module virtual by its id rather than a file its id would alias to', async () => {
+    const reportScope = silence('NUXT_B9003')
+    const reportMiddleware = silence('NUXT_B9004')
     const dir = mkdtempSync(join(tmpdir(), 'nitro-compat-virtual-handler-alias-'))
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
     writeFileSync(join(dir, 'nitro.ts'), '')
@@ -1766,6 +1853,8 @@ export default defineCachedHandler(() => createError({ statusCode: 404 }))`)
       const wrapper = (nitroConfig.virtual![entry.handler as string] as () => string)()
       expect(wrapper).toContain('import _handler from "#meta/nitro"')
     }
+    expect(reportScope).toHaveBeenCalledWith({ count: 1, modules: expect.stringContaining('`#meta/nitro`') })
+    expect(reportMiddleware).toHaveBeenCalledTimes(2)
   })
 })
 

@@ -3,11 +3,12 @@ import { joinURL } from 'ufo'
 import { renderSSRHead } from 'unhead/server'
 import type { Link } from 'unhead/types'
 
-import { SSR_ERROR_PARAM, decodeSSRError, stringifyErrorData } from './error'
+import { SSR_ERROR_PARAM, decodeSSRError } from './error'
 import type { SSRError } from './error'
 
 import type { NuxtRenderDocumentContext, NuxtRenderHTMLContext, NuxtSSRContext, SerializedErrorCause } from '#app/types'
 import { traceAsync } from '../../../app/internal/tracing'
+import { callAppErrorHook } from '../../../app/internal/error-hook'
 
 import { renderPayloadResponse } from './payload'
 import { createSSRContext, rethrowWithResponseHeaders, returnRenderResponse, setSSRError } from './app'
@@ -15,7 +16,7 @@ import { refreshDevClientCss } from './dev-css'
 import { renderSplitInlineStyles } from './inline-styles'
 import { createInlinedCSSFilter } from './inlined-css'
 import { throwIfUnmatchedPagePath, toPageMatcherPath } from './early-404'
-import { replaceIslandTeleports } from './islands'
+import { addIslandClientRuntimeModuleIds } from './island-modules'
 import { warnNoScriptsClientReliance } from './no-scripts'
 import { PAYLOAD_FILENAME, routeToPayloadURL } from './url'
 import { PAYLOAD_REQUESTS, PAYLOAD_URL_RE, extractsPayload, resolvePayloadRequest } from './payload-request'
@@ -25,11 +26,13 @@ import { createRendererInstance } from './instance'
 import type { NuxtRendererInstance } from './instance'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 import { getPrerenderedErrorPage, isPrerenderedErrorPage, renderErrorResponse } from './error-page'
+import { isRenderLoop, isRenderingError, runInErrorRender, runInRender } from './render-context'
 import { normalizeChunks, renderAppTeleports, renderDevBadge, renderHTMLDocument, renderHTMLDocumentChunks, stampDevBadgeNonce } from './document'
 import { extractCspNonce } from './csp-nonce'
+import { allowInlineScripts, applyCsp, createCspRenderState, isStoredResponse } from './csp'
 import { inlinesStyles, isDevInlineStyle, pushEntryImportMap, pushEntryScripts, pushNoScriptsHints, pushPayloadPreload, pushPayloadScript, renderDeferredPrefetchHints } from './head'
 import { renderStreamedResponse } from './stream'
-import { NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, PARSE_ERROR_DATA, appComponentHead, componentIslands, componentIslandsActive, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
+import { NUXT_CSP, NUXT_DEFER_PREFETCH_HINTS, NUXT_EARLY_404, NUXT_EARLY_HINTS, NUXT_INLINE_ERROR_RENDERING, NUXT_INLINE_STYLES, NUXT_NO_SCRIPTS, NUXT_NO_SCRIPTS_PROD, NUXT_PAYLOAD_INLINE, NUXT_PRERENDER_NO_SSR_ROUTES, NUXT_SPA_PAGE_MATCHER, NUXT_SSR_STREAMING, NUXT_SSR_STREAMING_BOT_RE, appComponentHead, componentIslands, componentIslandsActive, islandInProcess, renderSSRHeadOptions, tracingChannelNuxt } from 'nuxt/internal/renderer-config'
 import entryIds from 'nuxt/internal/entry-ids'
 import { entryFileName } from 'nuxt/internal/entry-chunk'
 
@@ -66,7 +69,7 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
   const renderErrorPage = (error: unknown) => renderErrorResponse(runtime, event, error, ssrError => renderRoute(instance, event, ssrError))
 
   // only the error handler of the runtime may render the error route
-  if (isErrorRoute && !getRequestState(event)?.['~rendering-error']) {
+  if (isErrorRoute && (!getRequestState(event)?.['~rendering-error'] || isRenderingError())) {
     const error = runtime.createError({
       status: 404,
       statusText: 'Page Not Found: /__nuxt_error',
@@ -80,10 +83,19 @@ function fetch (instance: NuxtRendererInstance, event: RendererEvent): Promise<R
       ? getPrerenderedErrorPage(event)
       : undefined
 
+  const wrapRender = import.meta.prerender ? runtime.prerender?.wrapRender : undefined
+  const renderKey = `${event.req.method || 'GET'} ${event.url.origin}${event.url.pathname}${event.url.search}`
+  if (!wrapRender && !isErrorRoute && isRenderLoop(renderKey)) {
+    return Promise.resolve(runtime.createResponse(null, { status: 508, statusText: 'Loop Detected' }))
+  }
+
   const render = () => renderRoute(instance, event, ssrError)
 
-  const wrapRender = import.meta.prerender ? runtime.prerender?.wrapRender : undefined
-  const rendering = wrapRender ? wrapRender(event, render) : render()
+  const rendering = wrapRender
+    ? wrapRender(event, isErrorRoute ? () => runInErrorRender(render) : render)
+    : isErrorRoute
+      ? runInErrorRender(render)
+      : runInRender(renderKey, render)
 
   return inlineErrors
     ? rendering.catch(renderErrorPage)
@@ -104,9 +116,6 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const hookEvent = appEvent(event)
 
   if (ssrError) {
-    if (!PARSE_ERROR_DATA) {
-      (ssrError as { data?: unknown }).data = stringifyErrorData(ssrError.data)
-    }
     if (import.meta.dev && getRequestState(event)?.['~error-cause'] !== undefined) {
       (ssrError as { cause?: SerializedErrorCause }).cause = getRequestState(event)!['~error-cause'] as SerializedErrorCause
     }
@@ -118,8 +127,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   const NO_SCRIPTS = NUXT_NO_SCRIPTS || !!routeOptions.noScripts
   const DEFER_PREFETCH = NUXT_DEFER_PREFETCH_HINTS && !NO_SCRIPTS
 
-  // an error page rendered as an empty SPA shell shows the visitor nothing
-  if (!routeOptions.ssr && !ssrError) {
+  if (!routeOptions.ssr) {
     ssrContext.noSSR = true
   }
 
@@ -156,12 +164,18 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   const payloadURL = payloadExtraction ? buildPayloadURL(ssrContext, !import.meta.prerender && !!(routeOptions.isr || routeOptions.cache)) : undefined
 
+  if (!import.meta.prerender && !isRenderingPayload && componentIslands && islandInProcess && runtime.renderIslandInProcess) {
+    ssrContext['~renderIsland'] = input => runtime.renderIslandInProcess!(event, input)
+  }
+
   const renderer = await instance.getRenderer(ssrContext)
   const { rendererContext } = renderer
 
   if (import.meta.dev) {
     await refreshDevClientCss(event, rendererContext)
   }
+
+  const cspState = NUXT_CSP && !isRenderingPayload ? createCspRenderState(event, ssrContext, routeOptions) : undefined
 
   if (NUXT_EARLY_HINTS && !isRenderingPayload && !import.meta.prerender) {
     const { link } = renderResourceHeaders({}, rendererContext, { scripts: !NO_SCRIPTS, prefetch: !DEFER_PREFETCH })
@@ -184,9 +198,8 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     && !ssrError
     && !isRenderingPayload
     && !import.meta.prerender
-    // Island teleports relocate client-side; without scripts there is no
-    // relocation, so island apps must fall back to buffered rendering.
-    && !(NUXT_NO_SCRIPTS && componentIslandsActive)
+    // the hashes of inline scripts have to be in the response headers
+    && !(NUXT_CSP && cspState && !cspState.nonce)
     && !routeOptions.noScripts
     && !!routeOptions.streaming
     && !routeOptions.cache
@@ -203,7 +216,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
   if (renderRouteResult instanceof Promise) { await renderRouteResult }
 
   if (NUXT_SSR_STREAMING && canStream && renderRouteContext.prefersStream) {
-    const stream = { instance, event, ssrContext, renderer, noScripts: NO_SCRIPTS, ssrError, payloadExtraction, payloadInline, payloadURL }
+    const stream = { instance, event, ssrContext, renderer, noScripts: NO_SCRIPTS, ssrError, payloadExtraction, payloadInline, payloadURL, cspState }
     return tracingChannelNuxt
       ? traceAsync('nuxt.render', { event: hookEvent, ssrContext, streaming: true }, () => renderStreamedResponse(stream))
       : renderStreamedResponse(stream)
@@ -218,7 +231,7 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
     // Use explicitly thrown error in preference to subsequent rendering errors
     const _err = (!ssrError && ssrContext.payload?.error) || error
-    await ssrContext.nuxt?.hooks.callHook('app:error', _err)
+    await callAppErrorHook(ssrContext.nuxt, _err)
     throw _err
   })
 
@@ -273,6 +286,10 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
 
   if (import.meta.dev) {
     await refreshDevClientCss(event, rendererContext)
+  }
+
+  if (componentIslandsActive && ssrContext['~islandClientRuntime']) {
+    addIslandClientRuntimeModuleIds(ssrContext, rendererContext)
   }
 
   const { styles, scripts } = getRequestDependencies(ssrContext, rendererContext)
@@ -372,19 +389,27 @@ async function renderRoute (instance: NuxtRendererInstance, event: RendererEvent
     pushEntryScripts(ssrContext, scripts, rendererContext)
   }
 
+  // the page may have set a header that lets a CDN store the response
+  if (NUXT_CSP && cspState && isStoredResponse(event, routeOptions)) {
+    cspState.nonce = undefined
+  }
+
   // TODO: migrate to `ssrContext.head.render()` once `renderSSRHeadOptions` (e.g. `omitLineBreaks`) can be passed to `createServerHead` at construction time.
   // eslint-disable-next-line @typescript-eslint/no-deprecated
   const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderSSRHead(ssrContext.head, renderSSRHeadOptions)
 
-  const headNonce = import.meta.dev ? extractCspNonce(headTags) : undefined
+  const headNonce = import.meta.dev ? cspState?.nonce ?? extractCspNonce(headTags) : undefined
   const devBadge = import.meta.dev ? await renderDevBadge(runtime, event, NO_SCRIPTS, headNonce) : undefined
+  if (import.meta.dev && NUXT_CSP && cspState && devBadge) {
+    allowInlineScripts(cspState, devBadge)
+  }
   const htmlContext: NuxtRenderHTMLContext = {
     htmlAttrs: htmlAttrs ? [htmlAttrs] : [],
-    head: normalizeChunks([headTags, renderDeferredPrefetchHints(deferredHints), devBadge]),
+    head: normalizeChunks([NUXT_CSP && cspState ? await applyCsp(cspState, event, headTags) : headTags, renderDeferredPrefetchHints(deferredHints), devBadge]),
     bodyAttrs: bodyAttrs ? [bodyAttrs] : [],
     bodyPrepend: normalizeChunks([bodyTagsOpen, ssrContext.teleports?.body]),
     body: [
-      componentIslands ? replaceIslandTeleports(ssrContext, _rendered.html) : _rendered.html,
+      _rendered.html,
       renderAppTeleports(ssrContext),
     ],
     bodyAppend: [bodyTags],

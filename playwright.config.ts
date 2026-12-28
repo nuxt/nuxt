@@ -9,6 +9,8 @@ interface E2eMatrixEntry {
   builder: MatrixOptions['builder']
   isDev: boolean
   nitro?: 2
+  /** Run only these suites. */
+  only?: string[]
 }
 
 // dev-mode entries are interleaved to spread them across the CI shards
@@ -19,13 +21,15 @@ const e2eMatrix: E2eMatrixEntry[] = [
   { builder: 'rspack', isDev: false },
   { builder: 'vite', isDev: true },
   { builder: 'vite', isDev: false },
+  // the webpack dev client runs modules through `eval()`, which a strict CSP blocks
+  { builder: 'webpack', isDev: true, only: ['csp'] },
 ]
 
 const devOnlyTests = ['hmr', 'dev-error-*']
-const builtOnlyTests = ['spa-preloader-*', 'server-page-css', 'chunk-error', 'no-scripts*']
+const builtOnlyTests = ['clear-error', 'spa-preloader-*', 'server-page-css', 'chunk-error', 'no-scripts*']
 const viteOnlyTests = ['server-page-css', 'no-scripts*', 'dev-error-*']
 /** Suites of client runtime behaviour, which does not depend on the builder. */
-const runtimeTests = ['nested-suspense', 'navigation-repaint', 'nuxt-time', 'preview', 'server-path-fallback', 'spa-preloader-*', 'suspense', 'ui-templates', 'webmcp']
+const runtimeTests = ['clear-error', 'nested-suspense', 'navigation-repaint', 'nuxt-time', 'preview', 'server-path-fallback', 'spa-preloader-*', 'suspense', 'ui-templates', 'webmcp']
 /**
  * The chunk error runtime module is only applied with webpack, and vue-loader compiles vapor
  * SFCs as vdom components, which the webpack project already covers.
@@ -88,6 +92,7 @@ export default defineConfig<E2eConfigOptions>({
       const name = `e2e-${entry.nitro ? `nitro${entry.nitro}-` : ''}${entry.builder}-${entry.isDev ? 'dev' : 'built'}`
       return {
         name,
+        ...entry.only && { testMatch: entry.only.map(name => `**/${name}.test.ts`) },
         testIgnore: testIgnoreForProject(entry),
         fullyParallel: !entry.isDev && !isCI,
         use: {

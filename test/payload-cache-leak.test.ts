@@ -18,15 +18,17 @@ const payloadFile = '_payload.json'
 
 // Only exercise this once per environment (dev + built); the leak is builder-independent.
 await setupFixture('payload-cache-leak', runsOncePerEnvInMatrix, {
-  nuxtConfig: {
-    hooks: {
-      'modules:done' () {
-        if (!isDev) {
-          process.env.NODE_ENV = 'production'
-        }
+  ...isDev
+    ? {}
+    : {
+        nuxtConfig: {
+          hooks: {
+            'modules:done' () {
+              process.env.NODE_ENV = 'production'
+            },
+          },
+        },
       },
-    },
-  },
 })
 
 async function get (path: string, headers?: Record<string, string>) {

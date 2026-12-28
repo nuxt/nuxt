@@ -8,7 +8,7 @@ import { $fetch, createPage, fetch, startServer, url, useTestContext } from '@nu
 import { $fetchComponent } from '@nuxt/test-utils/experimental'
 
 import { asyncContext, builder, isBuilt, isDev, isNitropack, isTestingAppManifest, isWebpack, legacyComponentResolution, runsOnceInMatrix as once, runsOncePerBuildInMatrix as oncePerBuild, runsOncePerEnvInMatrix as oncePerEnv } from './matrix'
-import { expectNoClientErrors, gotoPath, parseData, parsePayload, renderPage, setupFixture } from './utils'
+import { expectNoClientErrors, gotoPath, parseData, parsePayloadFile, renderPage, setupFixture } from './utils'
 
 const legacyVariant = legacyComponentResolution
 /** The built vite projects with and without the app manifest, for client navigation and payloads. */
@@ -27,18 +27,20 @@ await setupFixture('basic', runsInProject, {
   env: {
     NUXT_APP_SECRET: appSecret,
   },
-  nuxtConfig: {
-    hooks: {
-      'modules:done' () {
-        // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
-        // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
-        // like vite-plugin-vue
-        if (!isDev) {
-          process.env.NODE_ENV = 'production'
-        }
+  ...isDev
+    ? {}
+    : {
+        nuxtConfig: {
+          hooks: {
+            'modules:done' () {
+              // TODO: investigate whether to upstream a fix to vite-plugin-vue or nuxt/test-utils
+              // Vite reads its `isProduction` value from NODE_ENV and passes this to some plugins
+              // like vite-plugin-vue
+              process.env.NODE_ENV = 'production'
+            },
+          },
+        },
       },
-    },
-  },
 })
 
 describe('application secret', () => {
@@ -65,6 +67,21 @@ describe('application secret', () => {
     } finally {
       await startServer()
     }
+  })
+  it.skipIf(!oncePerEnv || !isDev)('serves chrome devtools workspace settings to local requests and refuses cross-site requests', async () => {
+    const local = await fetch('/.well-known/appspecific/com.chrome.devtools.json')
+    expect(local.status).toBe(200)
+    expect(await local.json()).toEqual({
+      workspace: {
+        uuid: expect.stringMatching(/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/),
+        root: expect.any(String),
+      },
+    })
+
+    const crossSite = await fetch('/.well-known/appspecific/com.chrome.devtools.json', {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    })
+    expect(crossSite.status).toBe(403)
   })
 })
 
@@ -384,8 +401,8 @@ describe('pages', () => {
     } else {
       expect(html).not.toContain('Dev-only with attributes')
     }
-    // should render server-only components
-    expect(html.replaceAll(/ data-island-uid="[^"]*"/g, '')).toContain('<div class="server-only" style="background-color:gray;"> server-only component <div> server-only component child (non-server-only) </div></div>')
+    // should render server-only components, dropping undeclared root props
+    expect(html).toContain('<div> server-only component <div> server-only component child (non-server-only) </div></div>')
     // should register global components automatically
     expect(html).toContain('global component registered automatically')
     expect(html).toContain('global component via suffix')
@@ -452,7 +469,7 @@ describe('pages', () => {
   it.skipIf(!oncePerEnv)('validates routes', async () => {
     const { status, headers } = await fetch('/catchall/forbidden')
     expect(status).toEqual(404)
-    expect(headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/')
+    expect(headers.get('Set-Cookie')).toBe('set-in-plugin=true; Path=/')
 
     const { page } = await renderPage('/navigate-to-forbidden')
 
@@ -668,54 +685,6 @@ describe('pages', () => {
     expect(pageErrors.at(-1)?.toString() || consoleLogs.at(-1)!.text).toContain('.foo is not a function')
     await page.locator('#log-hello').click()
     expect(consoleLogs.at(-1)?.text).toBe('world')
-    await page.close()
-  })
-
-  it.skipIf(!componentProjects)('client-fallback', async () => {
-    const classes = [
-      'clientfallback-non-stateful-setup',
-      'clientfallback-non-stateful',
-      'clientfallback-stateful-setup',
-      'clientfallback-stateful',
-      'clientfallback-async-setup',
-    ]
-    const html = await $fetch<string>('/client-fallback')
-    // ensure failed components are not rendered server-side
-    expect(html).not.toContain('This breaks in server-side setup.')
-    classes.forEach(c => expect(html).not.toContain(c))
-    // ensure not failed component not be rendered
-    expect(html).not.toContain('Sugar Counter 12 x 0 = 0')
-    // ensure NuxtClientFallback is being rendered with its fallback tag and attributes
-    expect(html).toContain('<span class="break-in-ssr">this failed to render</span>')
-
-    const xssHtml = await $fetch<string>('/client-fallback', {
-      query: { unsafe: '<script>alert(1)</script>' },
-    })
-    expect(xssHtml).not.toContain('<section class="escaped-fallback"><script>alert(1)</script></section>')
-    expect(xssHtml).toContain('<section class="escaped-fallback">&lt;script&gt;alert(1)&lt;/script&gt;</section>')
-    // ensure Fallback slot is being rendered server side
-    expect(html).toContain('Hello world !')
-    // ensure fallback is rendered when an async component throws inside a wrapping component
-    // (regression test for nested promises in the SSR buffer not being awaited)
-    expect(html).toContain('Nested async fallback rendered')
-    expect(html).not.toContain('break-in-async-setup-wrapper')
-
-    // ensure not failed component are correctly rendered
-    expect(html).not.toContain('<p></p>')
-    expect(html).toContain('hi')
-
-    // async setup
-    expect(html).toContain('Work with async setup')
-
-    const { page, pageErrors } = await renderPage('/client-fallback')
-    // ensure components reactivity once mounted
-    await page.locator('#increment-count').click()
-    expect(await page.locator('#sugar-counter').innerHTML()).toContain('Sugar Counter 12 x 1 = 12')
-    // keep-fallback strategy
-    expect(await page.locator('#keep-fallback').all()).toHaveLength(1)
-    // #20833
-    expect(await page.locator('body').innerHTML()).not.toContain('Hello world !')
-    expect(pageErrors).toEqual([])
     await page.close()
   })
 
@@ -971,7 +940,7 @@ describe.skipIf(!once)('nuxt composables', () => {
       },
     })
     const cookies = res.headers.get('set-cookie')
-    expect(cookies).toMatchInlineSnapshot('"set-in-plugin=%22true%22; Path=/, accessed-with-default-value=default; Path=/, set=set; Path=/, browser-set=set; Path=/, browser-set-to-null=; Max-Age=0; Path=/, browser-set-to-null-with-default=; Max-Age=0; Path=/, browser-object-default=%7B%22foo%22%3A%22bar%22%7D; Path=/, theCookie=show; Path=/"')
+    expect(cookies).toMatchInlineSnapshot('"set-in-plugin=true; Path=/, accessed-with-default-value=default; Path=/, set=set; Path=/, browser-set=set; Path=/, browser-set-to-null=; Max-Age=0; Path=/, browser-set-to-null-with-default=; Max-Age=0; Path=/, browser-object-default=%7B%22foo%22%3A%22bar%22%7D; Path=/, theCookie=show; Path=/"')
   })
   it('reads cookies written earlier in the same request on the server', async () => {
     const res = await fetch('/cookies-read-after-write')
@@ -987,6 +956,44 @@ describe.skipIf(!once)('nuxt composables', () => {
     const setCookies = res.headers.getSetCookie()
     expect(setCookies.filter(c => c.startsWith('set-via-h3-then-deleted='))).toEqual([
       expect.stringContaining('set-via-h3-then-deleted=; Max-Age=0'),
+    ])
+  })
+
+  it('reads and writes cookies with `$cookie` on the server', async () => {
+    const res = await fetch('/cookie-util', {
+      headers: { cookie: 'util-incoming=from-browser; util-incoming-json=%7B%22a%22%3A1%7D' },
+    })
+    const html = await res.text()
+    const results = JSON.parse(html.match(/<pre id="results">(.*?)<\/pre>/s)![1]!.replace(/&quot;/g, '"'))
+
+    expect(results).toEqual({
+      incoming: 'from-browser',
+      incomingJson: '{"a":1}',
+      incomingParsedJson: { a: 1 },
+      hasIncoming: true,
+      hasMissing: false,
+      missingDefault: 'fallback',
+      readAfterSet: 'a b',
+      useCookieAfterSet: 'a b',
+      hasAfterRemove: false,
+      useCookieAfterRemove: 'empty',
+      prefixedRaw: 'x-hi',
+      prefixedRead: 'hi',
+      prefixedRef: 'hi',
+      hasAfterExpired: false,
+      getAfterExpired: 'empty',
+      allKeys: ['util-incoming-json', 'util-prefixed', 'util-prefixed-ref', 'util-set', 'util-set-after-ref', 'util-set-twice'],
+    })
+
+    const setCookies = res.headers.getSetCookie().filter(c => c.startsWith('util-')).sort()
+    expect(setCookies).toEqual([
+      'util-expired=gone; Max-Age=0; Path=/',
+      'util-incoming=; Max-Age=0; Path=/',
+      'util-prefixed-ref=x-from-ref; Path=/scoped',
+      'util-prefixed=x-hi; Path=/scoped',
+      'util-set-after-ref=from-util; Path=/',
+      'util-set-twice=second; Path=/',
+      'util-set=a%20b; Max-Age=60; Path=/',
     ])
   })
 
@@ -1085,20 +1092,28 @@ describe.skipIf(!oncePerBuild)('onPrehydrate', () => {
 describe.skipIf(!once)('rich payloads', () => {
   it('correctly serializes and revivifies complex types', async () => {
     const html = await $fetch<string>('/json-payload')
+    const { page, pageErrors, consoleLogs } = await renderPage('/json-payload')
+    const text = await page.innerText('body')
+    await page.close()
     for (const test of [
       'Date: true',
       'BigInt: true',
+      'RegExp: true',
       'Error: true',
       'Shallow reactive: true',
       'Shallow ref: true',
       'Undefined ref: true',
-      'BigInt ref:',
+      'BigInt ref: true',
       'Reactive: true',
       'Ref: true',
       'Recursive objects: true',
+      'Cyclic objects: true',
     ]) {
       expect(html).toContain(test)
+      expect(text).toContain(test)
     }
+    expect(pageErrors).toEqual([])
+    expect(consoleLogs.filter(log => log.type === 'error')).toEqual([])
   })
 })
 
@@ -1392,6 +1407,57 @@ describe('preserves current instance', () => {
       expect(html).toContain('This should be true: true')
     }
   })
+
+  describe.skipIf(!oncePerContext)('with concurrent requests resuming from a shared promise', () => {
+    let round = 0
+
+    async function race (mode: 'direct' | 'rejected' | 'nested', componentHops: number, pluginHops: number) {
+      const id = `${mode}-${componentHops}-${pluginHops}-${round++}`
+      const component = $fetch<string>(`/instance/shared-component?id=${id}&hops=${componentHops}`, { headers: { 'x-user': `component-${id}` } })
+      const plugin = $fetch<string>(`/instance/shared-plugin?id=${id}&hops=${pluginHops}&mode=${mode}`, { headers: { 'x-user': `plugin-${id}` } })
+      const [componentHtml, pluginHtml] = await Promise.all([component, plugin])
+      return { id, componentHtml, pluginHtml, data: parseData(pluginHtml).script.data }
+    }
+
+    const offsets = 12
+    const cases = [
+      ...Array.from({ length: offsets }, (_, hops) => [hops, 0] as const),
+      ...Array.from({ length: offsets - 1 }, (_, hops) => [0, hops + 1] as const),
+    ]
+
+    it.each(cases)('should keep each request\'s context in plugins (component offset %i, plugin offset %i)', async (componentHops, pluginHops) => {
+      const { id, componentHtml, pluginHtml, data } = await race('direct', componentHops, pluginHops)
+
+      expect(componentHtml).toContain(`<p id="user">component-${id}</p>`)
+      expect(pluginHtml).not.toContain(`component-${id}`)
+      expect(data).toMatchObject({
+        direct: { user: `plugin-${id}`, route: '/instance/shared-plugin' },
+        sync: { user: `plugin-${id}`, scope: true },
+      })
+    })
+
+    it.each(cases)('should keep each request\'s context in plugins after a rejected await (component offset %i, plugin offset %i)', async (componentHops, pluginHops) => {
+      const { id, componentHtml, pluginHtml, data } = await race('rejected', componentHops, pluginHops)
+
+      expect(componentHtml).toContain(`<p id="user">component-${id}</p>`)
+      expect(pluginHtml).not.toContain(`component-${id}`)
+      expect(data).toMatchObject({
+        rejected: { user: `plugin-${id}`, route: '/instance/shared-plugin' },
+        sync: { user: `plugin-${id}`, scope: true },
+      })
+    })
+
+    it.skipIf(!asyncContext).each(cases)('should keep each request\'s context after an untransformed await (component offset %i, plugin offset %i)', async (componentHops, pluginHops) => {
+      const { id, componentHtml, pluginHtml, data } = await race('nested', componentHops, pluginHops)
+
+      expect(componentHtml).toContain(`<p id="user">component-${id}</p>`)
+      expect(pluginHtml).not.toContain(`component-${id}`)
+      expect(data).toMatchObject({
+        nested: { user: `plugin-${id}`, route: '/instance/shared-plugin' },
+        sync: { user: `plugin-${id}`, scope: true },
+      })
+    })
+  })
 })
 
 describe.skipIf(!oncePerEnv)('errors', () => {
@@ -1470,6 +1536,24 @@ describe.skipIf(!oncePerEnv)('errors', () => {
     expect(html).toContain('This page does not exist')
   })
 
+  it('should render the error page of a plugin error when an `app:error` hook rejects on the server', async () => {
+    const res = await fetch('/?hook-rejection=server', { headers: { accept: 'text/html' } })
+    expect(res.status).toBe(418)
+    const html = await res.text()
+    expect(html).toContain('This is the error page')
+    expect(html).toContain('plugin failed')
+  })
+
+  it('should render the error page of a plugin error when an `app:error` hook rejects on the client', async () => {
+    const { page, consoleLogs } = await renderPage('/?hook-rejection=client')
+
+    await page.getByText('This is the error page').waitFor()
+    expect(await page.textContent('h1')).toBe('plugin failed')
+    expect(consoleLogs.some(log => log.type === 'error' && log.text.includes('Error in `app:error` hook'))).toBe(true)
+
+    await page.close()
+  })
+
   it('should send the error page typed and structured values in the payload', async () => {
     const errorPayload = async (path: string) => {
       const html = await fetch(path, { headers: { accept: 'text/html' } }).then(r => r.text())
@@ -1504,7 +1588,7 @@ describe.skipIf(!oncePerEnv)('errors', () => {
 
   it('should render a HTML error page', async () => {
     const res = await fetch('/error')
-    expect(res.headers.get('Set-Cookie')).toBe('set-in-plugin=%22true%22; Path=/, some-error=was%20set; Path=/')
+    expect(res.headers.get('Set-Cookie')).toBe('set-in-plugin=true; Path=/, some-error=was%20set; Path=/')
     expect(await res.text()).toContain('This is a custom error')
   })
 
@@ -1668,6 +1752,9 @@ describe.skipIf(!once)('error boundaries', () => {
       expect(html).not.toContain('thrown on server')
     }
 
+    expect(html).toContain('retry-sibling boundary caught an error')
+    expect(html).not.toContain('ssr-boundary-retry-counter')
+
     expect(html).toContain('Sugar Counter 12 x 2 = 24')
     expect(html).not.toContain('this should never render')
 
@@ -1679,6 +1766,11 @@ describe.skipIf(!once)('error boundaries', () => {
     await page.locator('.ssr-boundary-retry-default').waitFor()
     expect(await page.locator('.ssr-boundary-retry-error').count()).toBe(0)
     await page.getByText('retry-fails boundary caught: thrown on client').waitFor()
+
+    expect(await page.locator('.ssr-boundary-retry-sibling-error').count()).toBe(0)
+    expect(await page.locator('#ssr-boundary-retry-counter').innerText()).toContain('Sugar Counter 12 x 1 = 12')
+    await page.locator('#increment-multiplier').click()
+    await page.locator('#ssr-boundary-retry-counter', { hasText: 'Sugar Counter 12 x 2 = 24' }).waitFor()
 
     await page.locator('#clear-sync-error').click()
     await page.locator('.ssr-boundary-sync-default').waitFor()
@@ -1703,6 +1795,17 @@ describe('composables', () => {
 
     const { page } = await renderPage(path)
     expect(await page.getByText('once:').textContent()).toContain('once: 2')
+    await page.close()
+  })
+
+  it.skipIf(!once)('`callOnce` navigation mode in middleware should not rerun on hydration', async () => {
+    expect(await $fetch<string>('/once-nav-middleware')).toContain('once-middleware: 1')
+
+    const { page } = await renderPage('/once-nav-middleware')
+    expect(await page.getByText('once-middleware:').textContent()).toBe('once-middleware: 1')
+
+    await page.getByText('next').click()
+    await page.getByText('once-middleware: 2').waitFor()
     await page.close()
   })
 
@@ -2475,7 +2578,7 @@ describe.runIf(isDev && oncePerBuild && !isWebpack)('vite plugins', () => {
 describe.skipIf(isWindows)('payload rendering', () => {
   it.skipIf(!oncePerEnv)('renders a payload', async () => {
     const payload = await $fetch<string>('/random/a/_payload.json', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(typeof data.prerenderedAt).toEqual('number')
 
     expect(data.data).toMatchObject({
@@ -2518,14 +2621,14 @@ describe.skipIf(isWindows)('payload rendering', () => {
 
   it.skipIf(!once)('should not include server-component HTML in payload', async () => {
     const payload = await $fetch<string>('/prefetch/server-components/_payload.json', { responseType: 'text' })
-    const entries = Object.entries(parsePayload(payload))
+    const entries = Object.entries(parsePayloadFile(payload))
     const [key, serializedComponent] = entries.find(([key]) => key.startsWith('AsyncServerComponent')) || []
     expect(serializedComponent).toEqual(key)
   })
 
   it.skipIf(!once).each(['isr', 'swr'])('should render payload for %s routes', async (route) => {
     const payload = await $fetch<string>(`/${route}/_payload.json`, { responseType: 'text' })
-    expect(Array.isArray(parsePayload(payload).data[`${route}-data`])).toBe(true)
+    expect(Array.isArray(parsePayloadFile(payload).data[`${route}-data`])).toBe(true)
   })
 
   it.skipIf(!oncePerManifest)('preserves query parameters in extracted payloads for cached routes', async () => {
@@ -2549,7 +2652,7 @@ describe.skipIf(isWindows)('payload rendering', () => {
     await page.close()
 
     const payload = await $fetch<string>('/payload-query/_payload.json?page=2', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(data.data['payload-query-2']).toEqual({ page: 2 })
     expect(data.data['payload-query-1']).toBeUndefined()
   })
@@ -2568,19 +2671,30 @@ describe.skipIf(isWindows)('payload rendering', () => {
   // https://github.com/nuxt/nuxt/issues/34856
   it.skipIf(!once)('should render payload for SSR+SWR routes that opt out of a catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/route-rules/swr-in-spa/_payload.json', { responseType: 'text' })
-    const data = parsePayload(payload)
+    const data = parsePayloadFile(payload)
     expect(data.data).toBeDefined()
     expect(data.data['swr-in-spa-data']).toEqual({ ok: true })
   })
 
   it.skipIf(!once)('should render payload for SSR routes that opt out of a cached catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/catchall/cached-client-only/page/_payload.json', { responseType: 'text' })
-    expect(parsePayload(payload).data).toBeDefined()
+    expect(parsePayloadFile(payload).data).toBeDefined()
   })
 
   it.skipIf(!once)('should prerender payload for SSR routes that opt out of a catch-all `ssr: false` rule', async () => {
     const payload = await $fetch<string>('/catchall/client-only/prerendered/_payload.json', { responseType: 'text' })
-    expect(typeof parsePayload(payload).prerenderedAt).toEqual('number')
+    expect(typeof parsePayloadFile(payload).prerenderedAt).toEqual('number')
+  })
+
+  it.skipIf(!oncePerBuild)('should resolve the app manifest on the server with the prerendered routes', async () => {
+    const { script } = parseData(await $fetch<string>('/server-app-manifest'))
+    const manifest = script.data['server-app-manifest']
+    if (isDev) {
+      expect(manifest).toEqual({ id: 'dev', prerendered: [] })
+      return
+    }
+    expect(manifest.prerendered).toContain('/random/a')
+    expect(await $fetch(`/_nuxt/builds/meta/${manifest.id}.json`)).toMatchObject(manifest)
   })
 
   it.skipIf(!once)('should apply the redirect, proxy and headers rules of a page to its payload url', async () => {

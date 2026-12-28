@@ -36,7 +36,6 @@ export function defineAnnouncerComponent (name: string, className: string, atomi
       },
       politeness: {
         type: String as () => AnnouncerPoliteness,
-        default: 'polite',
       },
     },
     setup (props, { slots, expose }) {

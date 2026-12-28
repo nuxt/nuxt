@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createHooks } from 'hookable'
 import type { Nitro, PrerenderRoute } from 'nitropack/types'
 
+import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { failOnPrerenderErrors } from '../src/prerender.ts'
 
 afterEach(() => {
@@ -21,28 +22,26 @@ async function prerender (nitro: Nitro, failedRoutes: PrerenderRoute[]) {
 
 describe('failOnPrerenderErrors', () => {
   it('throws a diagnostic naming the failed routes after every other prerender:done listener', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const nitro = createNitro()
     failOnPrerenderErrors(nitro)
     const listener = vi.fn()
     nitro.hooks.hook('prerender:done', listener)
 
-    await expect(prerender(nitro, [failed('/broken', 500), failed('/missing', 404)])).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(prerender(nitro, [failed('/broken', 500), failed('/missing', 404)])).rejects.toMatchObject({
       code: 'NUXT_B1024',
       message: '2 routes failed to prerender: `/broken` (500), `/missing` (404).',
-    })
+    }), 'NUXT_B1024')
     expect(listener).toHaveBeenCalledOnce()
   })
 
   it('lists at most five routes and omits a missing status', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
     const nitro = createNitro()
     failOnPrerenderErrors(nitro)
     const routes = [{ route: '/unknown', error: new Error('boom') } as PrerenderRoute, ...['/2', '/3', '/4', '/5', '/6', '/7'].map(route => failed(route, 500))]
 
-    await expect(prerender(nitro, routes)).rejects.toMatchObject({
+    await withDiagnosticsAsync(() => expect(prerender(nitro, routes)).rejects.toMatchObject({
       message: '7 routes failed to prerender: `/unknown`, `/2` (500), `/3` (500), `/4` (500), `/5` (500) and 2 more.',
-    })
+    }), 'NUXT_B1024')
   })
 
   it('does not throw when failOnError is disabled', async () => {

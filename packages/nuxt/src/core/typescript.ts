@@ -180,10 +180,16 @@ export function setupTypes (nuxt: Nuxt) {
     )
 
     // resolutions for types that might be obscured with shamefully-hoist=false
-    paths ||= await resolveTypescriptPaths(nuxt)
     // The `node` environment resolves as `nodenext`, which will not follow a substitution that
     // names a directory, so its packages are resolved to the entry file itself.
-    nodePaths ||= await resolveTypescriptPaths(nuxt, { entry: true })
+    if (!paths || !nodePaths) {
+      const [resolvedPaths, resolvedNodePaths] = await Promise.all([
+        paths ?? resolveTypescriptPaths(nuxt),
+        nodePaths ?? resolveTypescriptPaths(nuxt, { entry: true }),
+      ])
+      paths = resolvedPaths
+      nodePaths = resolvedNodePaths
+    }
     opts.tsConfig.compilerOptions = defu(opts.tsConfig.compilerOptions, { paths: { ...paths } })
     opts.nodeTsConfig.compilerOptions = defu(opts.nodeTsConfig.compilerOptions, { paths: { ...nodePaths } })
     // required for the server builder's augmentations (referenced above)
@@ -249,10 +255,11 @@ async function resolveTypescriptPaths (nuxt: Nuxt, options?: ResolveTypePathsOpt
 
   // these types must come from the copies `nuxt` resolves, not from a copy hoisted to the project root
   const nuxtOwnedPackages = packagesToResolve.filter(pkg => pkg === 'nuxt' || pkg.startsWith('nuxt/') || pkg.startsWith('@nuxt/'))
-  const resolved = [
-    ...await resolveTypePaths(nuxtOwnedPackages, [pkgDir, ...nuxt.options.modulesDir], options),
-    ...await resolveTypePaths(packagesToResolve.filter(pkg => !nuxtOwnedPackages.includes(pkg)), nuxt.options.modulesDir, options),
-  ]
+  const [nuxtOwnedResolved, otherResolved] = await Promise.all([
+    resolveTypePaths(nuxtOwnedPackages, [pkgDir, ...nuxt.options.modulesDir], options),
+    resolveTypePaths(packagesToResolve.filter(pkg => !nuxtOwnedPackages.includes(pkg)), nuxt.options.modulesDir, options),
+  ])
+  const resolved = [...nuxtOwnedResolved, ...otherResolved]
 
   const paths: Record<string, [string]> = {}
   const nightlyResolved = new Set<string>()

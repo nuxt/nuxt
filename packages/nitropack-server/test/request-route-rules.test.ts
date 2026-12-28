@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { H3Event } from 'h3'
 import fc from 'fast-check'
+import { dynamicGeneratedPayloadKeys } from '@nuxt/kit/internal'
 
 import { unifyDynamicRouteRuleSegments } from '../src/route-rules.ts'
 import { createNormalizedRouteRulesRouter, normalizeRouteRulePath } from '../src/route-rules-utils.ts'
@@ -50,7 +51,7 @@ vi.mock('#internal/nuxt/route-rules.mjs', async () => {
 function load (options: Partial<Omit<typeof state, 'runtimeRouteRules'>>) {
   Object.assign(state, { fold: true, baseURL: '/', buildTimeValues: {}, routeRules: {}, generatedPayloadKeys: [], dynamicPayloadKeys: [], serverHandlerRoutes: [['/**', 'all', true]] }, options)
   state.runtimeRouteRules = { ...state.routeRules }
-  unifyDynamicRouteRuleSegments(state.runtimeRouteRules)
+  unifyDynamicRouteRuleSegments(state.runtimeRouteRules, state.fold, dynamicGeneratedPayloadKeys(state.generatedPayloadKeys, state.dynamicPayloadKeys))
   return import('../src/runtime/utils/route-rules.ts')
 }
 

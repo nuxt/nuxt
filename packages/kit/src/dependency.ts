@@ -1,11 +1,12 @@
 import process from 'node:process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'pathe'
 import { x } from 'tinyexec'
 import { detect, resolveCommand } from 'package-manager-detector'
 import type { ResolvedCommand } from 'package-manager-detector'
 import { resolveModulePath } from 'exsolve'
+import { isValidRange } from 'verkit'
 import { hasTTY, isCI, provider } from 'std-env'
 import { useTerminal } from './terminal.ts'
 import { tryUseNuxt } from './context.ts'
@@ -14,6 +15,21 @@ import { configDiagnostics } from './diagnostics/config.ts'
 import { describeMissingTypeStripping } from './internal/node-support.ts'
 
 const isStackblitz = provider === 'stackblitz'
+
+/** The packages that share the version of `nuxt`. */
+const NUXT_PACKAGES = [
+  'nuxt',
+  '@nuxt/kit',
+  '@nuxt/nitro-compat',
+  '@nuxt/nitro-server',
+  '@nuxt/nitropack-server',
+  '@nuxt/rsbuild-builder',
+  '@nuxt/rspack-builder',
+  '@nuxt/schema',
+  '@nuxt/vite-builder',
+  '@nuxt/vite-server',
+  '@nuxt/webpack-builder',
+]
 
 export interface EnsureDependencyInstalledOptions {
   rootDir?: string
@@ -89,7 +105,8 @@ export async function ensureDependencyInstalled (names: string | string[], optio
       return Array.isArray(names) ? missing : false
     }
 
-    const shouldInstall = await terminal.prompt(`Do you want to install ${formattedNames}?`, {
+    const formattedSpecs = withSupportedRanges(installable, rootDir).map(spec => `\`${spec}\``).join(', ')
+    const shouldInstall = await terminal.prompt(`Do you want to install ${formattedSpecs}?`, {
       type: 'confirm',
       initial: true,
     })
@@ -197,7 +214,9 @@ export function isPackageSpecifier (specifier: string): boolean {
  * Get the command a user should run to add dependencies to their project, using the
  * package manager detected from `cwd` (falling back to `npm`).
  *
- * Module specifiers with a subpath are installed as the package they belong to.
+ * Module specifiers with a subpath are installed as the package they belong to. A peer dependency
+ * of the project's Nuxt packages gets the range they declare, and a package released with Nuxt gets
+ * a range matching the installed `nuxt`.
  *
  * @param names - One or more package names to install
  * @param cwd - Directory to detect the package manager from
@@ -206,7 +225,43 @@ export function isPackageSpecifier (specifier: string): boolean {
  */
 export async function getAddDependencyCommand (names: string | string[], cwd: string, options: { dev?: boolean } = {}): Promise<string> {
   const { command, args } = await resolveAddCommand(names, cwd, options)
-  return [command, ...args].join(' ')
+  return [command, ...args.map(quoteArg)].join(' ')
+}
+
+/** Quote `arg` when a shell would interpret it. `^` is the escape character of `cmd.exe`. */
+function quoteArg (arg: string): string {
+  return /[\s^<>|*]/.test(arg) ? `"${arg}"` : arg
+}
+
+interface PackageManifest {
+  version: string
+  peerDependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+}
+
+function withSupportedRanges (names: string[], cwd: string): string[] {
+  const nuxtPath = resolveModulePath('nuxt/package.json', { from: cwd, try: true })
+  const manifests: PackageManifest[] = []
+  for (const name of NUXT_PACKAGES) {
+    const path = resolveModulePath(`${name}/package.json`, { from: [cwd, nuxtPath || import.meta.url], try: true })
+    if (path) {
+      manifests.push(JSON.parse(readFileSync(path, 'utf8')))
+    }
+  }
+  return names.map((name) => {
+    if (nuxtPath && NUXT_PACKAGES.includes(name)) {
+      return `${name}@^${manifests[0]!.version}`
+    }
+    for (const { peerDependencies, devDependencies } of manifests) {
+      const declared = peerDependencies?.[name]
+      // `nitro` is an unconstrained peer, and `nuxt` checks it against the version it builds with
+      const range = declared === '*' ? devDependencies?.[name] : declared
+      if (range && isValidRange(range)) {
+        return `${name}@${range}`
+      }
+    }
+    return name
+  })
 }
 
 async function resolveAddCommand (names: string | string[], cwd: string, options: { dev?: boolean }): Promise<ResolvedCommand> {
@@ -215,7 +270,7 @@ async function resolveAddCommand (names: string | string[], cwd: string, options
   const packages = [...new Set((Array.isArray(names) ? names : [names]).map(toPackageName))]
   const args = [
     ...options.dev ? ['-D'] : [],
-    ...packages,
+    ...withSupportedRanges(packages, cwd),
   ]
   return resolveCommand(agent, 'add', args, { ignoreWorkspaceRootCheck: true }) || { command: 'npm', args: ['i', ...args] }
 }

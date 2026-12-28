@@ -49,7 +49,9 @@ const text = (segment: Segment | undefined) => segment?.kind === 'static' ? segm
 
 /**
  * Order keys by the kind of their first segment of a different kind, then by the text of their
- * first different static segment. Keys a single path matches never differ in a static segment.
+ * first different static segment. Keys a single path matches never differ in a static segment. Of
+ * keys that compare equal, which differ only in param names, `*` against a param or letter case, a
+ * later one takes precedence over an earlier one, for each rule they both set.
  */
 function compareKeys (a: Segment[], b: Segment[]): number {
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -192,6 +194,15 @@ export const routeRulesExamples: Array<[RouteRules, string[]]> = [
   [{ '/': { ssr: true, isr: true }, '/:q': {} }, ['/_payload.json']],
   [{ '/**': { ssr: true }, '/:p': { isr: true }, '/:p/:q': { appLayout: '/:p/:q' } }, ['/a/_payload.json']],
   [{ '/:p': { ssr: true, isr: true }, '/:p/:q/:r': { appLayout: '/:p/:q/:r' } }, ['/a/_payload.json/_payload.json', '/a/b/_payload.json']],
+  [{ '/:p/:q': { ssr: false, isr: true }, '/:q/:p': { ssr: true }, '/:p/:r': { ssr: false, isr: true } }, ['/a/a']],
+]
+
+/** Rule sets and paths with separated segments to check before the generated ones. */
+export const separatedRouteRulesExamples: Array<[RouteRules, string[]]> = [
+  [{ '/a/**': { appLayout: '/a/**' }, '/:p/b': { appLayout: '/:p/b' } }, ['/a//b', '/a%2fb']],
+  [{ '/:p/a/**': { ssr: false, appLayout: 'a' }, '/:q/A/**': { ssr: true, appLayout: 'A' }, '/:r/a/**': { ssr: false, appLayout: 'a' } }, ['/a//a', '/a%2fa/a']],
+  [{ '/:p/a/**': { appLayout: 'a' }, '/:q/A/**': { ssr: true, appLayout: 'A' }, '/:r/a/**': { ssr: false } }, ['/a//a', '/a%2fa/a']],
+  [{ '/a/:q/**': { appLayout: '/a/:q/**' }, '/:r/A': { appLayout: '/:r/A' }, '/A/**': {}, '/:s/:q': {}, '/:r/:s': {}, '/:s': {} }, ['/a%2fa']],
 ]
 
 const HEADERS = fc.record({

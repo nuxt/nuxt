@@ -1,6 +1,7 @@
 /// <reference path="../fixtures/basic/.nuxt/nuxt.d.ts" />
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { stringify } from 'devalue'
 
 import { mount } from '@vue/test-utils'
 import type { ComponentSlots } from 'vue-component-type-helpers'
@@ -325,6 +326,87 @@ describe('NuxtErrorBoundary (server)', () => {
     const { html } = await renderBoundary(() => h(Crashes))
     expect(html).toBe('<!--[--><p class="caught">500 Internal Server Error undefined</p><!--]-->')
     expect(JSON.stringify(Object.values(nuxtApp.payload.state))).not.toContain('secret')
+  })
+
+  it.each([
+    ['data', { data: { run: () => 1 } }],
+    ['body', { body: { run: () => 1 } }],
+    ['a sparse array', { data: Object.assign([1], { 2: 3 }) }],
+  ])('leaves out %s that the payload cannot serialise', async (_, details) => {
+    const error = createError({ status: 418, message: 'unserialisable boom', fatal: true, ...details })
+    const Fails = defineComponent({ setup: () => { throw error } })
+    const onError = vi.fn()
+
+    const { html, escaped } = await renderBoundary(() => h(Fails), { onError })
+
+    expect(html).toBe('<!--[--><p class="caught">418 unserialisable boom undefined</p><!--]-->')
+    expect(escaped).toEqual([])
+    expect(onError).toHaveBeenCalledExactlyOnceWith(error)
+    const [stored] = Object.values(useNuxtApp().payload.state) as NuxtError[]
+    expect(stored!.toJSON()).toMatchObject({ status: 418, message: 'unserialisable boom' })
+    expect(stored!.fatal).toBe(true)
+    expect(() => stringify(stored!.toJSON())).not.toThrow()
+  })
+
+  it.each([
+    ['data', { data: { id: 1 }, body: { run: () => 1 } }, { data: { id: 1 } }],
+    ['body', { data: { run: () => 1 }, body: { hint: 'retry' } }, { hint: 'retry' }],
+  ])('keeps %s when only the other field cannot be serialised', async (_, details, expected) => {
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, ...details }) } })
+
+    await renderBoundary(() => h(Fails))
+
+    const [stored] = Object.values(useNuxtApp().payload.state) as NuxtError[]
+    expect(stored!.toJSON()).toMatchObject(expected)
+    expect(() => stringify(stored!.toJSON())).not.toThrow()
+  })
+
+  it.each([
+    ['`NaN` data', { data: Number.NaN }],
+    ['a class instance as body', { body: new (class { hint = 'retry' })() as unknown as Record<string, unknown> }],
+  ])('keeps an error with %s unchanged', async (_, details) => {
+    const error = createError({ status: 418, ...details })
+    const Fails = defineComponent({ setup: () => { throw error } })
+
+    await renderBoundary(() => h(Fails))
+
+    expect(Object.values(useNuxtApp().payload.state)[0]).toBe(error)
+  })
+
+  it('keeps the cause of an error with data that the payload cannot serialise', async () => {
+    const cause = new Error('root cause')
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, data: { run: () => 1 }, cause }) } })
+
+    await renderBoundary(() => h(Fails))
+
+    const [stored] = Object.values(useNuxtApp().payload.state) as NuxtError[]
+    expect(stored!.data).toBeUndefined()
+    expect(stored!.cause).toBe(cause)
+  })
+
+  it('renders the error slot when a getter in the body of an error throws', async () => {
+    const body = { get hint () { throw new Error('getter boom') } }
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, message: 'body boom', body }) } })
+
+    const { html, escaped } = await renderBoundary(() => h(Fails))
+
+    expect(html).toBe('<!--[--><p class="caught">418 body boom undefined</p><!--]-->')
+    expect(escaped).toEqual([])
+  })
+
+  it('keeps data that a payload reducer can serialise', async () => {
+    class Point { x = 1 }
+    const nuxtApp = useNuxtApp()
+    const ssrContext = nuxtApp.ssrContext
+    nuxtApp.ssrContext = { '~payloadReducers': { Point: (value: unknown) => value instanceof Point && value.x } } as unknown as typeof ssrContext
+    onTestFinished(() => { nuxtApp.ssrContext = ssrContext })
+    const data = { point: new Point(), at: new Date(0) }
+    const Fails = defineComponent({ setup: () => { throw createError({ status: 418, data }) } })
+
+    await renderBoundary(() => h(Fails))
+
+    const [stored] = Object.values(nuxtApp.payload.state) as NuxtError[]
+    expect(stored!.data).toBe(data)
   })
 
   it('shares the caught error with the client via payload state', async () => {

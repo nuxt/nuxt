@@ -50,13 +50,14 @@ it.each([
 })
 
 it.each([
-  ['nitro', '3.0.261103-rc', false],
-  ['nitro', '3.0.261220-rc', false],
-  ['nitro', '3.0.261029-rc', true],
+  ['nitro', '3.0.26122300', false],
+  ['nitro', '3.0.27010500', false],
+  ['nitro', '3.1.0', false],
+  ['nitro', '3.0.261221-rc', true],
   ['nitropack', '2.14.0', false],
   ['nitropack', '1.0.0', true],
 ] as const)('checks the Nitro runtime %s@%s against the range it builds with', async (name, version, warns) => {
-  const range = name === 'nitro' ? '^3.0.261103-rc' : '^2.14.0'
+  const range = name === 'nitro' ? '^3.0.26122300' : '^2.14.0'
   const manifest = name === 'nitro' ? { devDependencies: { nitro: range } } : { peerDependencies: { [name]: range } }
   const calls = await report(join('nitro-runtime', name, version), name, version, manifest)
 
@@ -68,7 +69,7 @@ it.each([
   ['nitropack', '^3.0.0'],
 ] as const)('reads the %s range the installed manifest declares', async (name, range) => {
   const manifest = name === 'nitro' ? { devDependencies: { nitro: range } } : { peerDependencies: { [name]: range } }
-  const calls = await report(join('installed-manifest', name), name, name === 'nitro' ? '3.0.261211-rc' : '2.14.0', manifest)
+  const calls = await report(join('installed-manifest', name), name, name === 'nitro' ? '3.0.26122300' : '2.14.0', manifest)
 
   expect(calls).toMatchObject([[{ name, range, installCommand: `npm i ${name}` }]])
 })

@@ -21,7 +21,7 @@ function createMockNuxt (): Nuxt {
         '#app': '/nuxt/app',
       },
       optimization: {
-        keyedComposables: [],
+        keyedFunctions: [],
       },
     },
   } satisfies DeepPartial<Nuxt>) as unknown as Nuxt
@@ -36,7 +36,7 @@ describe('keyed function factories scan plugin', () => {
     const plugin = KeyedFunctionFactoriesScanPlugin({ factories, alias: nuxt.options.alias })
     await plugin.scan.call(createScanPluginContext(code, id), { id, code, nuxt, autoImportsToSources })
     plugin.afterScan?.(nuxt)
-    return nuxt.options.optimization.keyedComposables
+    return nuxt.options.optimization.keyedFunctions
   }
 
   const scanNames = async (...args: Parameters<typeof scan>) => (await scan(...args)).map(k => k.name)
@@ -190,7 +190,7 @@ export const useFetch = factories.createUseFetch()`],
     expect(plugin.result.fileResults.size).toBe(2)
 
     plugin.afterScan?.(nuxt)
-    expect(nuxt.options.optimization.keyedComposables.map(k => k.name)).toEqual(['useApiFetch', 'useApiFetch2', 'useOtherFetch', 'useThirdFetch'])
+    expect(nuxt.options.optimization.keyedFunctions.map(k => k.name)).toEqual(['useApiFetch', 'useApiFetch2', 'useOtherFetch', 'useThirdFetch'])
   })
 })
 

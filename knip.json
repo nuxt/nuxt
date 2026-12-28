@@ -41,6 +41,7 @@
         "test/runtime/app/**/*.ts",
         "test/mocks/app-config.ts",
         "test/mocks/app-manifest.ts",
+        "test/mocks/fetch.ts",
         "test/mocks/paths.ts"
       ]
     },
@@ -178,7 +179,6 @@
       ],
       "ignoreDependencies": [
         "mocked-exports",
-        "ohash",
         "vue-devtools-stub",
         "@babel/plugin-proposal-decorators",
         "@babel/plugin-syntax-typescript"
@@ -261,11 +261,11 @@
     "packages/rsbuild": {
       "ignoreDependencies": [
         "@vue/compiler-sfc",
+        "devalue",
         "escape-string-regexp",
         "exsolve",
         "knitwork",
         "ohash",
-        "seroval",
         "vue",
         "vue-bundle-renderer"
       ]
@@ -279,6 +279,7 @@
         "css-minimizer-webpack-plugin",
         "cssnano",
         "defu",
+        "devalue",
         "esbuild-loader",
         "escape-string-regexp",
         "file-loader",
@@ -296,9 +297,7 @@
         "pug-plain-loader",
         "raw-loader",
         "rolldown-string",
-        "seroval",
         "time-fix-plugin",
-        "tinyglobby",
         "unenv",
         "unplugin",
         "url-loader",
