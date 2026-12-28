@@ -478,6 +478,19 @@ describe('NativeRuntimePlugin', () => {
     expect(manifest.modules['#build/c']).toMatchObject({ code: modules['#build/c'] })
   })
 
+  it('updates a module that has changed when another cannot be loaded', async () => {
+    const modules: Record<string, string> = { '#build/fetch': 'export const $fetch = 1', '#build/nuxt.config.mjs': 'export const appId = "a"' }
+    const send = vi.fn()
+    const environment = Object.assign(createEnvironment({ modules, runner: false }), { hot: { send, on: vi.fn() } }) as unknown as DevEnvironment
+    const { api } = configure({ ssr: environment }, true, false, { options: {} })
+    await api!.isEnabled(environment)
+
+    Object.defineProperty(modules, '#build/fetch', { get () { throw new Error('broken') } })
+    modules['#build/nuxt.config.mjs'] = 'export const appId = "b"'
+    await api!.refresh()
+    expect(Object.keys(send.mock.calls[0]?.[0].data ?? {})).toEqual(['#build/nuxt.config.mjs'])
+  })
+
   it('restarts the dev server when a module changes after runtime files could not be evaluated', async () => {
     const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'throw new Error("broken")' }
     const on = vi.fn()

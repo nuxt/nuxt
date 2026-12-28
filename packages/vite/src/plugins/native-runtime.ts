@@ -383,7 +383,12 @@ class NativeRuntime {
   async #refresh (): Promise<void> {
     const aliases = new Set(Object.keys(this.manifest.modules))
     await Promise.all([...this.#nodes.values()].map(async (node) => {
-      if (node.resolvedId) { this.#setCode(node, await this.#loadCode(node.resolvedId)) }
+      if (!node.resolvedId) { return }
+      try {
+        this.#setCode(node, await this.#loadCode(node.resolvedId))
+      } catch (error) {
+        logger.debug(`Could not load \`${node.resolvedId}\`.`, error)
+      }
     }))
     await this.#addPending()
     const previous = new Map([...this.#nodes].map(([id, { module }]) => [id, module.code]))
