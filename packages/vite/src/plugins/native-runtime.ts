@@ -21,9 +21,6 @@ import type { WarmupOptions } from '../utils/warmup.ts'
 /** Directories of the `nuxt` package whose files are used to respond to requests that do not create the app. */
 const SERVER_DIRS = ['runtime/server', 'server']
 
-const UPDATE_EVENT = 'nuxt:native-runtime:update'
-const FAILED_EVENT = 'nuxt:native-runtime:failed'
-
 const QUERY_RE = /\?.*$/
 const VERSION_QUERY_RE = /\?v=[\w.-]+$/
 const ALIAS_RE = /^(?:#|nuxt\/)/
@@ -62,6 +59,8 @@ interface ModuleNode {
   resolvedId?: string
   code?: string
   exports: string[]
+  /** Whether it exports everything from a module that is not read. */
+  hasUnknownExports: boolean
   /** The other modules `code` imports. */
   imports: RuntimeImport[]
   /** Whether everything else `code` imports can be loaded with Node. */
@@ -74,14 +73,13 @@ interface ModuleNode {
  *
  * The virtual modules they import are loaded with Node too, unless they can reach a file of the
  * project. Those are loaded with Vite, and runtime files import a binding that is set before each
- * app is created.
+ * app is created. The dev server restarts when a module that is loaded with Node changes.
  */
 export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
   if (!nuxt.options.dev || !nuxt.options.experimental.nativeDevRuntime || !nodeModule.registerHooks) { return }
 
   const loader = pathToFileURL(resolveModulePath(resolve(distDir, 'runtime/native-loader'), { extensions: ['.ts', '.mjs', '.js'] })).href
 
-  const importLoader = () => import(loader) as Promise<typeof import('../runtime/native-loader.ts')>
   let server: ViteDevServer | undefined
   let runtime: NativeRuntime | undefined
   let environments: DevEnvironment[] = []
@@ -90,7 +88,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
     isEnabled: async environment => !!runtime && environments.some(({ config }) => config === environment.config) && await runtime.isEnabled(),
     resolveURL: (environment, id) => runtime?.resolveURL(environment, id),
     transform: transformWithPlugins,
-    refresh: async () => { await runtime?.refresh() },
+    refresh: async () => !!await runtime?.refresh(),
     watch: (directories) => {
       const sources = directories.filter(directory => !isInsideNodeModules(directory))
       if (!server || !sources.length) { return }
@@ -117,24 +115,13 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
         && ('runner' in environment || runsServerInNode(nuxt)))
       if (!environments.includes(ssr)) { return }
 
-      let hasFailed = false
-      ssr.hot.on(FAILED_EVENT, () => { hasFailed = true })
-      const native = runtime = new NativeRuntime(nuxt, ssr, 'runner' in ssr
-        // the module runner of Vite does not receive messages when it runs in this process
-        ? {
-            update: async (id, modules) => (await importLoader()).update(id, modules),
-            hasFailed: async id => (await importLoader()).hasFailed(id),
-          }
-        : {
-            update: (_id, data) => ssr.hot.send({ type: 'custom', event: UPDATE_EVENT, data }),
-            hasFailed: () => hasFailed,
-          })
+      const native = runtime = new NativeRuntime(nuxt, ssr)
       runtimes.set(ssr, native)
       api.watch(native.directories)
-      nuxt.hook('app:templatesGenerated', () => native.refresh())
+      nuxt.hook('app:templatesGenerated', async () => { await native.refresh() })
       nuxt.hook('close', async () => {
         if ('runner' in ssr) {
-          const { uninstall } = await importLoader()
+          const { uninstall } = await import(loader) as typeof import('../runtime/native-loader.ts')
           uninstall(native.manifest.id)
         }
       })
@@ -179,20 +166,10 @@ function genInstall (loader: string, manifest: NativeManifest, isSSR: boolean, p
     `__nuxtRuntime.install((await __vite_ssr_dynamic_import__(${JSON.stringify(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)})).default)`,
   ]
   if (isSSR) {
-    statements.push(
-      `__nuxtRuntime.setLoader(${id}, id => __vite_ssr_dynamic_import__(id), () => __vite_ssr_import_meta__.hot?.send(${JSON.stringify(FAILED_EVENT)}))`,
-      `__vite_ssr_import_meta__.hot?.on(${JSON.stringify(UPDATE_EVENT)}, modules => __nuxtRuntime.update(${id}, modules))`,
-    )
+    statements.push(`__nuxtRuntime.setLoader(${id}, id => __vite_ssr_dynamic_import__(id))`)
     if (preload) { statements.push(`__nuxtRuntime.loadApp(${id}).catch(() => {})`) }
   }
   return statements.join(';') + ';'
-}
-
-/** The process that evaluates runtime files. */
-interface RuntimeHost {
-  update: (id: string, modules: NativeManifest['modules']) => void | Promise<void>
-  /** Whether runtime files could not be evaluated, in which case the server has to start again. */
-  hasFailed: (id: string) => boolean | Promise<boolean>
 }
 
 class NativeRuntime {
@@ -200,32 +177,26 @@ class NativeRuntime {
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
-  #host: RuntimeHost
   #restart: () => void
   #nuxtDir: string
   directories: string[]
   #serverDirectories: string[]
   #prepared: Promise<boolean> | undefined
-  #refreshing: Promise<void> | undefined
-  #nextRefresh: Promise<void> | undefined
+  #isRestarting = false
   #nodes = new Map<string, ModuleNode>()
   /** The names imported from each module. */
   #names = new Map<string, Set<string>>()
-  /** The names each module exported when Node could first load it, as the exports of a binding cannot change. */
-  #exports = new Map<string, Set<string>>()
+  /** The names imported from each module by static imports, which it has to export. */
+  #staticNames = new Map<string, Set<string>>()
   #pending = new Set<string>()
-  /** Modules with at least one static import. */
-  #staticModules = new Set<string>()
-  #files = new Map<string, { imports: RuntimeImport[], isComputed: boolean }>()
   /** Runtime files that are loaded with Vite. */
   #excluded = new Set<string>()
   #dependencies = new Set<string>()
   #parse!: typeof import('rolldown/utils').parseSync
 
-  constructor (nuxt: Nuxt, environment: DevEnvironment, host: RuntimeHost) {
+  constructor (nuxt: Nuxt, environment: DevEnvironment) {
     this.#environment = environment
     this.#fetchModule = environment.fetchModule.bind(environment)
-    this.#host = host
     // the app may still be generating, which a restart waits for
     this.#restart = () => { void nuxt.callHook('restart') }
     this.#nuxtDir = dirname(nuxt.options.appDir)
@@ -283,6 +254,7 @@ class NativeRuntime {
     this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }))
 
     const packages = new Set<string>()
+    const files = new Map<string, { imports: RuntimeImport[], isComputed: boolean }>()
     await Promise.all(this.directories.map(async (directory) => {
       const names = await readdir(directory, { recursive: true }).catch(() => [])
       await Promise.all(names.filter(name => RUNTIME_FILE_RE.test(name)).map(async (name) => {
@@ -293,7 +265,7 @@ class NativeRuntime {
         if (code !== source) { this.manifest.sources[pathToFileURL(path).href] = code }
 
         const imports = getRuntimeImports(code)
-        this.#files.set(path, { imports, isComputed: COMPUTED_IMPORT_RE.test(code) })
+        files.set(path, { imports, isComputed: COMPUTED_IMPORT_RE.test(code) })
         for (const { id, names, isDynamic } of imports) {
           if (ALIAS_RE.test(id)) {
             this.#request(id, names, isDynamic)
@@ -308,7 +280,7 @@ class NativeRuntime {
 
     await this.#addPending()
     this.#classify()
-    this.#exclude()
+    this.#exclude(files)
 
     const importer = fileURLToPath(this.manifest.base)
     const inlined = await Promise.all([...packages].map(async (id) => {
@@ -330,20 +302,21 @@ class NativeRuntime {
    * Leave a file to Vite if it imports a path that is only known when it runs, or if it uses a module
    * loaded with Vite outside of the app, along with each file that imports it.
    */
-  #exclude () {
+  #exclude (files: Map<string, { imports: RuntimeImport[], isComputed: boolean }>) {
     const importers = new Map<string, string[]>()
     const queue: string[] = []
-    for (const [path, { imports, isComputed }] of this.#files) {
+    for (const [path, { imports, isComputed }] of files) {
       const isServer = this.#serverDirectories.some(directory => isWithinDir(path, directory))
       let isExcluded = isComputed
       for (const { id } of imports) {
         const module = this.manifest.modules[id]
         if (typeof module === 'object') {
-          isExcluded ||= isServer && module.code === undefined
+          // the entry loads the app before it is used
+          isExcluded ||= isServer && module.code === undefined && id !== 'nuxt/internal/entry'
           continue
         }
         const target = module ? fileURLToPath(module) : id[0] === '.' ? resolve(dirname(path), id) : undefined
-        const file = target && RUNTIME_FILE_SUFFIXES.map(suffix => normalize(target + suffix)).find(file => this.#files.has(file))
+        const file = target && RUNTIME_FILE_SUFFIXES.map(suffix => normalize(target + suffix)).find(file => files.has(file))
         if (file) { importers.set(file, [...importers.get(file) ?? [], path]) }
       }
       if (isExcluded) { queue.push(path) }
@@ -355,64 +328,23 @@ class NativeRuntime {
     }
   }
 
-  /** Update the modules whose code depends on what has changed. */
-  async refresh (): Promise<void> {
-    if (!this.#prepared || !await this.#prepared) { return }
-    // a change can arrive while the previous one is being handled
-    return this.#nextRefresh ??= Promise.resolve(this.#refreshing).then(() => {
-      this.#nextRefresh = undefined
-      return this.#refreshing = this.#refresh().catch(error => logger.debug('Could not update the runtime modules of Nuxt.', error))
+  /** Restart the dev server if a module that is loaded with Node has changed. Resolves to whether it restarts. */
+  async refresh (): Promise<boolean> {
+    if (!this.#prepared || !await this.#prepared) { return false }
+    const nodes = [...this.#nodes.values()].filter(({ module, resolvedId }) => module.code !== undefined && resolvedId)
+    const changes = await Promise.all(nodes.map(async ({ code, resolvedId }) => await this.#loadCode(resolvedId!) !== code)).catch((error): boolean[] => {
+      logger.debug('Could not load the virtual modules of Nuxt.', error)
+      return []
     })
-  }
-
-  async #refresh (): Promise<void> {
-    const aliases = new Set(Object.keys(this.manifest.modules))
-    await Promise.all([...this.#nodes.values()].map(async (node) => {
-      if (node.resolvedId) { this.#setCode(node, await this.#loadCode(node.resolvedId)) }
-    }))
-    await this.#addPending()
-    const previous = new Map([...this.#nodes].map(([id, { module }]) => [id, module.code]))
-    this.#classify()
-    const isMissingExport = [...this.#exports].some(([id, names]) => this.#nodes.get(id)!.module.names.some(name => !names.has(name) && this.#names.get(id)!.has(name)))
-
-    const excluded = this.#excluded.size
-    this.#exclude()
-    // a file that Node has loaded cannot be loaded with Vite in the same server
-    if (isMissingExport || this.#excluded.size !== excluded) {
+    if (changes.includes(true) && !this.#isRestarting) {
+      this.#isRestarting = true
       this.#restart()
-      return
     }
-
-    const changed: NativeManifest['modules'] = {}
-    for (const [id, module] of Object.entries(this.manifest.modules)) {
-      if (typeof module === 'string' && !aliases.has(id)) { changed[id] = module }
-    }
-    const affected = new Set([...this.#nodes].filter(([id, { module }]) => module.code !== previous.get(id)).map(([id]) => id))
-    // a module can compute a value from those it imports
-    for (const id of affected) {
-      for (const [importer, { imports, module }] of this.#nodes) {
-        if (module.code !== undefined && imports.some(imported => imported.id === id)) { affected.add(importer) }
-      }
-    }
-    /** Add a module after those it imports. */
-    const add = (id: string) => {
-      if (!affected.delete(id)) { return }
-      const { imports, module } = this.#nodes.get(id)!
-      for (const imported of imports) { add(imported.id) }
-      changed[id] = module
-    }
-    for (const id of [...affected]) { add(id) }
-    if (Object.keys(changed).length) {
-      if (await this.#host.hasFailed(this.manifest.id)) {
-        this.#restart()
-        return
-      }
-      await this.#host.update(this.manifest.id, changed)
-    }
+    return this.#isRestarting
   }
 
   #request (id: string, names: Iterable<string>, isDynamic = false) {
-    if (!isDynamic) { this.#staticModules.add(id) }
+    if (!isDynamic) { this.#staticNames.set(id, new Set([...this.#staticNames.get(id) ?? [], ...names])) }
     let imported = this.#names.get(id)
     if (!imported) {
       this.#names.set(id, imported = new Set())
@@ -449,7 +381,7 @@ class NativeRuntime {
       request: isFile ? join('/@fs/', resolved.id) : `/@id/${resolved.id.replace('\0', '__x00__')}`,
     }
     const exports = isFile && path.endsWith('.json') ? Object.keys(JSON.parse(await readFile(path, 'utf8'))) : []
-    const node: ModuleNode = { module, resolvedId: isFile ? undefined : resolved.id, exports, imports: [], isSelfContained: false }
+    const node: ModuleNode = { module, resolvedId: isFile ? undefined : resolved.id, exports, hasUnknownExports: false, imports: [], isSelfContained: false }
     this.manifest.modules[id] = module
     this.#nodes.set(id, node)
     if (node.resolvedId) { this.#setCode(node, await this.#loadCode(node.resolvedId)) }
@@ -465,12 +397,10 @@ class NativeRuntime {
   }
 
   #setCode (node: ModuleNode, code: string | undefined) {
-    if (node.code === code) { return }
-    node.code = code
-    node.imports = []
-    node.exports = code === undefined ? [] : parseExports(this.#parse, code)
-    node.isSelfContained = code !== undefined && !code.includes('import.meta.hot') && !code.includes('__vite_ssr_')
     if (code === undefined) { return }
+    node.code = code
+    node.exports = parseExports(this.#parse, code)
+    node.isSelfContained = !code.includes('import.meta.hot') && !code.includes('__vite_ssr_')
 
     for (const imported of parseImports(this.#parse, code)) {
       if (ALIAS_RE.test(imported.id)) {
@@ -481,7 +411,10 @@ class NativeRuntime {
       const file = this.#resolvePath(imported.id)
       if (file && imported.isStar) {
         node.exports.push(...this.#getFileExports(file))
-      } else if (!file && !imported.id.startsWith('node:') && !this.#dependencies.has(imported.id.match(PACKAGE_NAME_RE)?.[0] ?? '')) {
+        continue
+      }
+      node.hasUnknownExports ||= !!imported.isStar
+      if (!file && !imported.id.startsWith('node:') && !this.#dependencies.has(imported.id.match(PACKAGE_NAME_RE)?.[0] ?? '')) {
         node.isSelfContained = false
       }
     }
@@ -492,30 +425,41 @@ class NativeRuntime {
    * a file of the project, and the names each module exports.
    */
   #classify () {
-    const native = new Set([...this.#nodes].filter(([, node]) => node.isSelfContained).map(([id]) => id))
-    const names = new Map([...this.#nodes].map(([id, { exports }]) => [id, new Set([...this.#names.get(id)!, ...exports])]))
+    const native = new Set<string>()
+    const exports = new Map([...this.#nodes].map(([id, node]) => [id, new Set(node.exports)]))
     for (let changed = true; changed;) {
       changed = false
-      for (const [id, { imports }] of this.#nodes) {
-        for (const { id: source, isStar } of imports) {
-          if (native.has(id) && typeof this.manifest.modules[source] !== 'string' && !native.has(source)) {
-            native.delete(id)
-            changed = true
+      for (const [id, node] of this.#nodes) {
+        for (const { id: source, isStar } of node.imports) {
+          if (!isStar) { continue }
+          if (!node.hasUnknownExports && (this.#nodes.get(source)?.hasUnknownExports ?? true)) {
+            node.hasUnknownExports = changed = true
           }
-          for (const name of isStar ? names.get(source) ?? [] : []) {
-            if (name !== 'default' && !names.get(id)!.has(name)) {
-              names.get(id)!.add(name)
+          for (const name of exports.get(source) ?? []) {
+            if (name !== 'default' && !exports.get(id)!.has(name)) {
+              exports.get(id)!.add(name)
               changed = true
             }
           }
         }
       }
     }
+    for (const [id, { hasUnknownExports, isSelfContained }] of this.#nodes) {
+      // Node does not evaluate a module that imports a name another does not export
+      const isComplete = hasUnknownExports || [...this.#staticNames.get(id) ?? []].every(name => exports.get(id)!.has(name))
+      if (isSelfContained && isComplete) { native.add(id) }
+    }
+    for (let size = -1; size !== native.size;) {
+      size = native.size
+      for (const id of native) {
+        const { imports } = this.#nodes.get(id)!
+        if (imports.some(({ id: source }) => typeof this.manifest.modules[source] !== 'string' && !native.has(source))) { native.delete(id) }
+      }
+    }
     for (const [id, node] of this.#nodes) {
       node.module.code = native.has(id) ? node.code : undefined
-      node.module.isLazy = !this.#staticModules.has(id)
-      node.module.names = [...names.get(id)!].filter(name => IDENTIFIER_RE.test(name))
-      if (!this.#exports.has(id)) { this.#exports.set(id, new Set(node.module.names)) }
+      node.module.isLazy = !this.#staticNames.has(id)
+      node.module.names = [...new Set([...this.#names.get(id)!, ...exports.get(id)!])].filter(name => IDENTIFIER_RE.test(name))
     }
   }
 

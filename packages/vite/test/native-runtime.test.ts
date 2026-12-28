@@ -1,3 +1,4 @@
+import { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
 import { EventEmitter } from 'node:events'
 import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
@@ -138,85 +139,6 @@ describe('native loader', () => {
     `)).toEqual(['/@id/default1', '/@id/default2'])
   })
 
-  it('updates a module, and the modules that export it again', async () => {
-    const config = { names: ['value'], request: '', isLazy: false, code: 'export const value = 1' }
-    const files = { 'runtime/entry.mjs': 'import { value } from "#build/reexport"\nexport const read = () => value' }
-    const modules = { '#build/config': config, '#build/reexport': { ...config, code: 'export { value } from "#build/config"' } }
-    expect(await run('update', files, modules, `
-      loader.install(manifest)
-      const { read } = await load('entry.mjs')
-      result = [read()]
-      loader.update('a', { '#build/config': ${JSON.stringify({ ...config, code: 'export const value = 2' })} })
-      await loader.loadApp('a')
-      result.push(read())
-    `)).toEqual([1, 2])
-  })
-
-  it('updates a module that imports an alias it did not before', async () => {
-    const files = { 'runtime/entry.mjs': 'import { value } from "#build/config"\nexport const read = () => value', 'runtime/state.mjs': 'export const value = 2' }
-    const config = { names: ['value'], request: '', isLazy: false, code: 'export const value = 1' }
-    expect(await run('alias', files, { '#build/config': config }, `
-      loader.install(manifest)
-      const { read } = await load('entry.mjs')
-      result = [read()]
-      loader.update('a', { '#app/state': manifest.modules['#app/entry'].replace('entry', 'state'), '#build/config': ${JSON.stringify({ ...config, code: 'export { value } from "#app/state"' })} })
-      await loader.loadApp('a')
-      result.push(read())
-    `)).toEqual([1, 2])
-  })
-
-  it('does not create an app after a module fails to update, until it is fixed', async () => {
-    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
-    const files = { 'runtime/entry.mjs': 'import { value as a } from "#build/a"\nimport { value as b } from "#build/b"\nexport const read = () => [a, b]' }
-    expect(await run('failed', files, { '#build/a': module('export const value = 1'), '#build/b': module('export const value = 1') }, `
-      loader.install(manifest)
-      const { read } = await load('entry.mjs')
-      loader.update('a', { '#build/a': ${JSON.stringify(module('export { value } from "#build/b"'))}, '#build/b': ${JSON.stringify(module('throw new Error("broken")\nexport const value = 2'))} })
-      result = [await loader.loadApp('a').then(() => 'created', error => error.message)]
-      loader.update('a', { '#build/b': ${JSON.stringify(module('export const value = 3'))} })
-      result.push(await loader.loadApp('a').then(read))
-    `)).toEqual(['broken', [3, 3]])
-  })
-
-  it('updates a module that computes a value from another', async () => {
-    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
-    const derived = module('import { value as b } from "#build/b"\nexport const value = b + 1')
-    const files = { 'runtime/entry.mjs': 'import { value as a } from "#build/a"\nexport const read = () => a' }
-    expect(await run('derived', files, { '#build/a': derived, '#build/b': module('export const value = 1') }, `
-      loader.install(manifest)
-      const { read } = await load('entry.mjs')
-      result = [read()]
-      loader.update('a', { '#build/b': ${JSON.stringify(module('await new Promise(resolve => setTimeout(resolve, 20))\nexport const value = 2'))}, '#build/a': ${JSON.stringify(derived)} })
-      await loader.loadApp('a')
-      result.push(read())
-    `)).toEqual([2, 3])
-  })
-
-  it('reports that runtime files could not be evaluated', async () => {
-    const files = { 'runtime/entry.mjs': 'import { value } from "#build/config"\nexport { value }' }
-    const config = { names: ['value'], request: '', isLazy: false, code: 'throw new Error("broken")\nexport const value = 1' }
-    expect(await run('unevaluated', files, { '#build/config': config }, `
-      let failures = 0
-      loader.install(manifest)
-      loader.setLoader('a', async () => ({}), () => failures++)
-      result = [await loader.loadApp('a').then(() => 'created', error => error.message), failures]
-    `)).toEqual(['broken', 1])
-  })
-
-  it('does not create an app if a module fails to update while the app is loading', async () => {
-    const module = (code: string) => ({ names: ['value'], request: '', isLazy: false, code })
-    const files = { 'runtime/entry.mjs': 'import { value } from "#build/config"\nimport plugins from "#build/plugins"\nexport { value, plugins }' }
-    expect(await run('loading', files, { '#build/config': module('export const value = 1'), '#build/plugins': live() }, `
-      loader.install(manifest)
-      loader.setLoader('a', async () => {
-        loader.update('a', { '#build/config': ${JSON.stringify(module('throw new Error("broken")\nexport const value = 2'))} })
-        await new Promise(resolve => setTimeout(resolve, 20))
-        return { default: [] }
-      })
-      result = await loader.loadApp('a').then(() => 'created', error => error.message)
-    `)).toBe('broken')
-  })
-
   it('supports a module in an import cycle with a runtime file', async () => {
     const files = { 'runtime/entry.mjs': 'import { useRoute as own } from "#build/pages"\nexport const useRoute = () => "route"\nexport const read = () => own()' }
     const modules = { '#build/pages': { names: ['useRoute'], request: '', isLazy: false, code: 'export { useRoute } from "#app/entry"' } }
@@ -313,22 +235,6 @@ describe('native loader', () => {
       await loader.loadApp('a')
       result.push(retained.id, (await importManifest()).id)
     `)).toEqual(['first', 'broken', 'fixed', 'fixed'])
-  })
-
-  it.each([false, true])('keeps the version of a module that Node starts to load while Vite is loading it (lazy: %s)', async (isLazy) => {
-    const source = isLazy ? 'const read = () => import("#build/config").then(module => module.id)' : 'import { id } from "#build/config"\nconst read = () => id'
-    expect(await run(`promoted-${isLazy}`, { 'runtime/entry.mjs': `${source}\nexport { read }` }, { '#build/config': { ...live('id'), isLazy } }, `
-      loader.install(manifest)
-      loader.setLoader('a', async () => {
-        loader.update('a', { '#build/config': { names: ['id'], request: '', isLazy: ${isLazy}, code: 'export const id = "node"' } })
-        await new Promise(resolve => setTimeout(resolve, 50))
-        return { id: 'vite' }
-      })
-      const { read } = await load('entry.mjs')
-      result = ${isLazy} ? [await read()] : []
-      await loader.loadApp('a')
-      result.push(await read())
-    `)).toEqual(isLazy ? ['node', 'node'] : ['node'])
   })
 
   it('creates an app with the entry that was loaded for it', async () => {
@@ -437,80 +343,33 @@ describe('NativeRuntimePlugin', () => {
     expect(api.resolveURL(environment, '/project/app.ts')).toBeUndefined()
   })
 
-  it('provides an alias that a virtual module starts to import', async () => {
-    const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'export const appId = "a"' }
-    const send = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules, runner: false, files: { '#app/composables/state': join(nuxtSrc, 'app/composables/state.ts') } }), { hot: { on: vi.fn(), send } }) as unknown as DevEnvironment
-    const { api } = configure({ ssr: environment }, true, false, { options: {} })
-    await api!.isEnabled(environment)
-    modules['#build/nuxt.config.mjs'] = 'export { useState as appId } from "#app/composables/state"'
-    await api!.refresh()
-    expect(send).toHaveBeenCalledWith(expect.objectContaining({ data: {
-      '#app/composables/state': pathToFileURL(join(nuxtSrc, 'app/composables/state.ts')).href,
-      '#build/nuxt.config.mjs': expect.objectContaining({ code: modules['#build/nuxt.config.mjs'] }),
-    } }))
-  })
-
-  it('provides the modules that import one that has changed, after it', async () => {
-    const modules: Record<string, string> = {
-      '#build/nuxt.config.mjs': 'import { b } from "#build/b"\nexport const appId = b',
-      '#build/b': 'import { c } from "#build/c"\nexport const b = c',
-      '#build/c': 'export const c = 1',
-    }
-    const send = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules, runner: false }), { hot: { send, on: vi.fn() } }) as unknown as DevEnvironment
-    const { api } = configure({ ssr: environment }, true, false, { options: {} })
-    await api!.isEnabled(environment)
-    modules['#build/c'] = 'export const c = 2'
-    await api!.refresh()
-    expect(Object.keys(send.mock.calls[0]![0].data)).toEqual(['#build/c', '#build/b', '#build/nuxt.config.mjs'])
-  })
-
-  it('restarts the dev server when a module changes after runtime files could not be evaluated', async () => {
-    const modules: Record<string, string> = { '#build/nuxt.config.mjs': 'throw new Error("broken")' }
-    const on = vi.fn()
-    const environment = Object.assign(createEnvironment({ modules, runner: false }), { hot: { send: vi.fn(), on } }) as unknown as DevEnvironment
-    const { api, callHook } = configure({ ssr: environment }, true, false, { options: {} })
-    await api!.isEnabled(environment)
-    on.mock.calls.find(([event]) => event === 'nuxt:native-runtime:failed')?.[1]()
-    await api!.refresh()
-    expect(callHook).not.toHaveBeenCalled()
-    modules['#build/nuxt.config.mjs'] = 'export const appId = "a"'
-    await api!.refresh()
-    expect(callHook.mock.calls).toEqual([['restart']])
-  })
-
-  it('restarts the dev server when a module starts to import another name from one that is loaded', async () => {
-    const modules: Record<string, string> = {
-      '#build/nuxt.config.mjs': 'import { b } from "#build/b"\nexport const appId = b',
-      '#build/b': 'export const b = 1',
-    }
+  it('restarts the dev server when a module that is loaded with Node changes', async () => {
+    const project = 'import plugin from "/project/plugin.ts"\nexport default [plugin]'
+    const modules: Record<string, string> = { '#build/plugins': project, '#build/nuxt.config.mjs': 'import { b } from "#build/b"\nexport const appId = b', '#build/b': 'export const b = 1' }
     const environment = createEnvironment({ modules })
     const { api, callHook } = configure({ ssr: environment })
     await api!.isEnabled(environment)
 
-    modules['#build/b'] = 'export const b = 1\nexport const extra = 2'
+    modules['#build/plugins'] = project + '\nexport const added = 1'
     await api!.refresh()
     expect(callHook).not.toHaveBeenCalled()
 
-    modules['#build/nuxt.config.mjs'] = 'import { extra } from "#build/b"\nexport const appId = extra'
-    await api!.refresh()
+    modules['#build/b'] = 'export const b = 2'
+    await Promise.all([api!.refresh(), api!.refresh()])
     expect(callHook.mock.calls).toEqual([['restart']])
   })
 
-  it('restarts the dev server when a server file starts to reach the project', async () => {
-    const modules: Record<string, string> = { 'nuxt/internal/renderer-plugins': 'export default []' }
-    const environment = createEnvironment({ modules })
-    const { api, callHook } = configure({ ssr: environment })
-    await api!.isEnabled(environment)
-
-    modules['nuxt/internal/renderer-plugins'] = 'export default [1]'
-    await api!.refresh()
-    expect(callHook).not.toHaveBeenCalled()
-
-    modules['nuxt/internal/renderer-plugins'] = 'import plugin from "/project/plugin.ts"\nexport default [plugin]'
-    await api!.refresh()
-    expect(callHook.mock.calls).toEqual([['restart']])
+  it('leaves a module to Vite if it does not export a name that is imported from it, along with those that import it', async () => {
+    const isNative = async (code: string) => {
+      const environment = createEnvironment({ modules: { '#build/fetch': 'import { b } from "#build/b"\nexport const $fetch = b', '#build/b': code } })
+      configure({ ssr: environment })
+      const entry = await environment.fetchModule('/entry.mjs') as unknown as { code: string }
+      const { modules } = JSON.parse(Buffer.from(entry.code.match(/base64,([^"]+)"/)![1]!, 'base64').toString().slice('export default '.length)) as NativeManifest
+      return ['#build/b', '#build/fetch'].map(id => (modules[id] as { code?: string }).code !== undefined)
+    }
+    await expect(isNative('export const b = 1')).resolves.toEqual([true, true])
+    await expect(isNative('export * from "vue"')).resolves.toEqual([true, true])
+    await expect(isNative('export const c = 1')).resolves.toEqual([false, false])
   })
 
   it('restarts the dev server when a runtime file changes', async () => {

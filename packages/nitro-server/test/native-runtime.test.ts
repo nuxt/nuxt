@@ -85,7 +85,7 @@ function setup ({ plugins = [], runner, isEnabled = true, isInstalled = true }: 
       }
       return code
     },
-    refresh: () => Promise.resolve(),
+    refresh: () => Promise.resolve(false),
     watch: () => {},
   }
   const plugin = NitroNativeRuntimePlugin({ options: { rootDir: root, modulesDir: [join(root, 'node_modules')] } } as unknown as Nuxt) as { configureServer: (server: ViteDevServer) => void }

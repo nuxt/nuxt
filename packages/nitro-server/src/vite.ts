@@ -813,6 +813,8 @@ export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     const reloadChanged = async () => {
       const environment = server?.environments.ssr
       if (!environment) { return }
+      // Nitro takes seconds to close while it reloads
+      if (await getNativeRuntimeApi(server!.config.plugins)?.refresh()) { return }
       for (const specifier in virtuals) {
         const entry = nitro.options.virtual[specifier]
         const code = typeof entry === 'function' ? await entry() : entry
@@ -824,9 +826,7 @@ export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     }
     nuxt.hook('app:templatesGenerated', reloadChanged)
     // the renderer config depends on route rules, which can change without any app template
-    nitro.hooks.hook('build:reload', async () => {
-      await Promise.all([reloadChanged(), server && getNativeRuntimeApi(server.config.plugins)?.refresh()])
-    })
+    nitro.hooks.hook('build:reload', reloadChanged)
   }
 
   const resolveIdHook: {

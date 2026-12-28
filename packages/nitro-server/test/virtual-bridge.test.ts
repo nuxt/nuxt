@@ -2,11 +2,12 @@ import { createHooks } from 'hookable'
 import { describe, expect, it, vi } from 'vitest'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import type { ViteDevServer } from 'vite'
+import type { Plugin, ViteDevServer } from 'vite'
+import { NATIVE_RUNTIME_PLUGIN } from '@nuxt/kit/internal'
 
 import { NitroVirtualBridge } from '../src/vite.ts'
 
-function setup (dev: boolean) {
+function setup (dev: boolean, plugins: Plugin[] = []) {
   const contents = { config: 'export const policy = 1' }
   const nuxtHooks = createHooks()
   const nitroHooks = createHooks()
@@ -19,7 +20,7 @@ function setup (dev: boolean) {
     moduleGraph: { getModuleById: (id: string) => ({ id }) },
     reloadModule: vi.fn(),
   }
-  ;(plugin.configureServer as (server: ViteDevServer) => void)({ config: { plugins: [] }, environments: { ssr: environment } } as unknown as ViteDevServer)
+  ;(plugin.configureServer as (server: ViteDevServer) => void)({ config: { plugins }, environments: { ssr: environment } } as unknown as ViteDevServer)
   const id = (plugin.resolveId as { handler: (id: string) => string }).handler('#config')
   const load = () => (plugin.load as { handler: (this: unknown, id: string) => Promise<unknown> }).handler.call({ environment }, id)
 
@@ -38,6 +39,14 @@ describe('NitroVirtualBridge', () => {
     contents.config = 'export const policy = 2'
     await update()
     expect(environment.reloadModule).toHaveBeenCalledExactlyOnceWith({ id })
+  })
+
+  it('should not reload a virtual module when the dev server restarts', async () => {
+    const { contents, environment, load, nitroHooks } = setup(true, [{ name: NATIVE_RUNTIME_PLUGIN, api: { refresh: () => Promise.resolve(true) } }])
+    await load()
+    contents.config = 'export const policy = 2'
+    await nitroHooks.callHook('build:reload')
+    expect(environment.reloadModule).not.toHaveBeenCalled()
   })
 
   it('should not reload virtual modules outside development', async () => {
