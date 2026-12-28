@@ -281,6 +281,18 @@ describe('native loader', () => {
     `)).toBe('1.0.0')
   })
 
+  it('does not read manifests from the directory of a server that has closed', async () => {
+    const files = { 'runtime/entry.mjs': 'export const value = 1', 'closed/b.json': '' }
+    expect(await run('closed', files, {}, `
+      install(manifest)
+      await load('entry.mjs')
+      loader.install(directory + '/closed')
+      loader.uninstall('closed', directory + '/closed')
+      writeFileSync(directory + '/closed/b.json', JSON.stringify({ ...manifest, id: 'b', sources: { [manifest.modules['#app/entry']]: 'export const value = 2' } }))
+      result = (await load('entry.mjs', 'b')).value
+    `)).toBe(1)
+  })
+
   it('uses the path of a runtime file in stack traces', async () => {
     const files = { 'runtime/entry.mjs': `export const flag = ${META}.dev\nexport const { stack } = new Error('trace')` }
     const stack = await run('stack', files, {}, `

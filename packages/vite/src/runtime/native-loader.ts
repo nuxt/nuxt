@@ -53,8 +53,9 @@ export function install (directory: string): void {
   hooks ??= registerHooks({ resolve, load: loadSource })
 }
 
-export function uninstall (id: string): void {
+export function uninstall (id: string, directory: string): void {
   runtimes.delete(id)
+  directories.delete(directory)
   if (!runtimes.size) {
     hooks?.deregister()
     hooks = undefined

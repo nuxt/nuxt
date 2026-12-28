@@ -140,7 +140,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
         await rm(manifestsDir, { recursive: true, force: true })
         if ('runner' in ssr) {
           const { uninstall } = await importLoader()
-          uninstall(native.manifest.id)
+          uninstall(native.manifest.id, manifestsDir)
         }
       })
 
