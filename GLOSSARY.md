@@ -60,6 +60,7 @@ What: A function that runs before navigation to a route in the Vue app: inline i
 How: Not server middleware, which runs on the server before server routes.
 Avoid:
 - Nuxt middleware: The directory page and `defineNuxtRouteMiddleware` call it route middleware.
+- router middleware: Nuxt calls it route middleware.
 Good:
 - Call it in a plugin or route middleware
 Bad:
