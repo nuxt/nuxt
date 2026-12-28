@@ -8,6 +8,7 @@ import { setupFixture } from './utils'
 const runs = runsOncePerEnvInMatrix && isDev && !isNitropack
 
 const setTemplate = (name: 'one' | 'two' | 'broken') => fetch(`/__template/${name}`)
+const getServer = () => $fetch<string>('/__server', { responseType: 'text' })
 const render = () => fetch('/', { headers: { accept: 'text/html' } }).then(async res => res.ok ? (await res.text()).match(/value: \d+/)?.[0] : res.status, () => undefined)
 
 describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: boolean }]>([
@@ -29,12 +30,14 @@ describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: b
   })
 
   it('updates a template that the files of Nuxt import', async () => {
+    const id = await getServer()
     await setTemplate('one')
     await expect.poll(render, { timeout: 15_000 }).toBe('value: 1')
     await setTemplate('broken')
     await expect.poll(render, { timeout: 15_000 }).toBe(500)
     await setTemplate('two')
     await expect.poll(render, { timeout: 15_000 }).toBe('value: 2')
+    expect(await getServer()).toBe(id)
   })
 
   it.runIf(isNitro)(`${isNative ? 'only transforms' : 'transforms'} the files of Nitro${isNative ? ' that can reach a server route' : ''}`, async () => {

@@ -48,7 +48,7 @@ export interface NativeRuntimeApi {
   resolveURL: (environment: NativeEnvironment, id: string) => string | false | undefined
   /** Apply the `transform` hooks of the plugins that `include` returns `true` for. */
   transform: (environment: NativeEnvironment, code: string, id: string, include: (plugin: VitePlugin) => boolean) => Promise<string>
-  /** Restart the dev server if a virtual module that is loaded with Node has changed. Resolves to whether it restarts. */
+  /** Update the virtual modules that have changed. Resolves to whether the dev server restarts instead. */
   refresh: () => Promise<boolean>
   /** Restart the dev server when a runtime file in one of these directories changes, unless it is an installed package. */
   watch: (directories: string[]) => void

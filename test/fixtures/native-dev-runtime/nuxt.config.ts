@@ -23,6 +23,8 @@ export default withMatrix({
       addVitePlugin({
         name: 'native-dev-runtime',
         configureServer (server) {
+          const id = crypto.randomUUID()
+          server.middlewares.use('/__server', (_req, res) => { res.end(id) })
           server.middlewares.use('/__transformed', (_req, res) => {
             const { ssr, nitro } = server.environments
             const modules = [ssr, nitro].flatMap(environment => [...environment?.moduleGraph.idToModuleMap.values() ?? []])

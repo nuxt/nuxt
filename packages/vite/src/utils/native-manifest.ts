@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
@@ -42,7 +42,11 @@ export function getManifestPath (directory: string, id: string): string {
 
 export async function writeManifest (directory: string, manifest: NativeManifest): Promise<void> {
   await mkdir(directory, { recursive: true, mode: 0o700 })
-  await writeFile(getManifestPath(directory, manifest.id), JSON.stringify(manifest), { mode: 0o600 })
+  const path = getManifestPath(directory, manifest.id)
+  // it can be read while it is replaced
+  const temporaryPath = `${path}.${randomUUID()}`
+  await writeFile(temporaryPath, JSON.stringify(manifest), { mode: 0o600 })
+  await rename(temporaryPath, path)
 }
 
 export async function removeManifest (directory: string, id: string): Promise<void> {
