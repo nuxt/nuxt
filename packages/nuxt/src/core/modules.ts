@@ -31,6 +31,51 @@ export const addModuleTranspiles = (nuxt: Nuxt) => {
   }
 }
 
+type ModuleDefinition = Parameters<typeof resolveModuleWithOptions>[0]
+
+const getSpecifier = (definition: ModuleDefinition) => Array.isArray(definition) ? definition[0] : definition
+
+/**
+ * Find the modules an extended layer has its own copy of, as the path the declared name resolves to
+ * from the project mapped to the path of the layer's copy. The highest priority declaration wins, so
+ * a module the project declares itself is left out.
+ */
+function resolveLayerCopies (nuxt: Nuxt) {
+  const copies = new Map<string, string>()
+  const layers = nuxt.options._layers.map(layer => layer.config).filter(config => config.rootDir !== nuxt.options.rootDir).reverse()
+
+  // `nuxt.options.modules` merges every layer, so what the layers do not account for is the project's
+  const projectModules = nuxt.options.modules.map(getSpecifier)
+  for (const module of layers.flatMap(config => config.modules ?? [])) {
+    const index = projectModules.indexOf(getSpecifier(module))
+    if (index !== -1) {
+      projectModules.splice(index, 1)
+    }
+  }
+
+  for (const { rootDir, modules = [] } of layers) {
+    for (const specifier of modules.map(getSpecifier)) {
+      if (typeof specifier !== 'string' || specifier.startsWith('.')) {
+        continue
+      }
+      const path = resolveModuleWithOptions(specifier, nuxt)?.resolvedPath
+      const layerPath = resolveModuleWithOptions(specifier, nuxt, withTrailingSlash(rootDir))?.resolvedPath
+      if (path && layerPath) {
+        copies.set(path, layerPath)
+      }
+    }
+  }
+
+  for (const specifier of projectModules) {
+    const path = typeof specifier === 'string' && resolveModuleWithOptions(specifier, nuxt)?.resolvedPath
+    if (path) {
+      copies.delete(path)
+    }
+  }
+
+  return copies
+}
+
 /**
  * Collect the modules to install: each layer's `modules` and `modules/` directory (extended
  * layers first, the project last), then modules added to `nuxt.options` after config loading.
@@ -39,24 +84,13 @@ export async function resolveModules (nuxt: Nuxt) {
   const modules = new Map<string | NuxtModule, Record<string, any>>()
   const paths = new Set<string>()
   const resolvedModulePaths = new Set<string>()
-  const modulePaths = new Map<string, string>()
 
-  const register = (module: Parameters<typeof resolveModuleWithOptions>[0], skipRegistered: boolean, layerDir?: string) => {
-    const resolvedModule = resolveModuleWithOptions(module, nuxt, layerDir && withTrailingSlash(layerDir))
+  const register = (module: ModuleDefinition, skipRegistered: boolean) => {
+    const resolvedModule = resolveModuleWithOptions(module, nuxt)
     if (!resolvedModule || (skipRegistered && modules.has(resolvedModule.module)) || (resolvedModule.resolvedPath && resolvedModulePaths.has(resolvedModule.resolvedPath))) {
       return
     }
     modules.set(resolvedModule.module, resolvedModule.options)
-    if (typeof resolvedModule.module === 'string') {
-      // the bare name resolves from the project and Nuxt first, so load the copy next to the
-      // declaring layer where that differs, unless the project declares the module itself
-      const layerPath = layerDir && resolvedModule.resolvedPath
-      if (layerPath && layerPath !== resolveModuleWithOptions(module, nuxt)?.resolvedPath) {
-        modulePaths.set(resolvedModule.module, layerPath)
-      } else {
-        modulePaths.delete(resolvedModule.module)
-      }
-    }
     const path = resolvedModule.resolvedPath || resolvedModule.module
     if (typeof path === 'string') {
       resolvedModulePaths.add(path)
@@ -64,9 +98,8 @@ export async function resolveModules (nuxt: Nuxt) {
   }
 
   for (const config of nuxt.options._layers.map(layer => layer.config).reverse()) {
-    const layerDir = config.rootDir === nuxt.options.rootDir ? undefined : config.rootDir
     for (const module of config.modules ?? []) {
-      register(module, false, layerDir)
+      register(module, false)
     }
 
     const modulesDir = resolve(config.srcDir, (config.rootDir === nuxt.options.rootDir ? nuxt.options.dir : config.dir)?.modules || 'modules')
@@ -85,6 +118,18 @@ export async function resolveModules (nuxt: Nuxt) {
 
   for (const module of [...nuxt.options.modules, ...nuxt.options._modules]) {
     register(module, true)
+  }
+
+  const modulePaths = new Map<string, string>()
+  const layerCopies = resolveLayerCopies(nuxt)
+  for (const module of modules.keys()) {
+    const path = typeof module === 'string' && resolveModuleWithOptions(module, nuxt)?.resolvedPath
+    const layerPath = path && layerCopies.get(path)
+    if (typeof module === 'string' && path && layerPath && layerPath !== path) {
+      modulePaths.set(module, layerPath)
+      resolvedModulePaths.delete(path)
+      resolvedModulePaths.add(layerPath)
+    }
   }
 
   return {

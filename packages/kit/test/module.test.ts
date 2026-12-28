@@ -106,12 +106,19 @@ export default Object.assign((options) => {
     ...prefixed('nested-deps/incompatible', { ...parentModule, ...prefixed('node_modules/parent-module', nestedDependency('2.0.0')), ...nestedDependency('1.0.0') }),
     ...prefixed('nested-deps/hoisted', { ...parentModule, ...nestedDependency('3.0.0') }),
     // a layer listing the module, with its own copy next to a hoisted one of another version
-    ...Object.fromEntries(['layer', 'layer-and-app'].flatMap(scenario => Object.entries(prefixed(`nested-deps/${scenario}`, {
+    ...prefixed('nested-deps/layers', {
       ...fakePackage('module-layer', `export default { modules: ['nested-dependency'], nestedDependency: { message: 'configured' } }\n`, { exports: './nuxt.config.js' }),
       ...prefixed('node_modules/module-layer', nestedDependency('2.0.0')),
+      // has no copy of its own, so the name resolves to the one of the project
+      ...fakePackage('plain-layer', `export default { modules: ['nested-dependency'] }\n`, { exports: './nuxt.config.js' }),
+      // depends on the layer's copy by its path
+      ...fakePackage('path-module', `
+export default Object.assign(() => {}, {
+  getMeta: () => ({ name: 'path-module' }),
+  getModuleDependencies: nuxt => ({ [nuxt.options.rootDir + '/node_modules/module-layer/node_modules/nested-dependency/index.js']: {} })
+})`),
       ...nestedDependency('3.0.0'),
-      'nuxt.config.js': `export default { extends: ['module-layer'], modules: ${scenario === 'layer' ? '[]' : `['nested-dependency']`} }\n`,
-    })))),
+    }),
   })
 })
 
@@ -468,12 +475,30 @@ describe('nested module dependencies', { concurrent: false }, () => {
     await expect(load(scenario, modules)).resolves.toEqual({ version, message: 'configured', calls: 1 })
   })
 
-  it.each([
-    ['loads the copy of a module a layer depends on rather than a hoisted one', 'layer', '2.0.0'],
-    ['loads the project copy of a module the project declares as well', 'layer-and-app', '3.0.0'],
-  ])('%s', async (_, scenario, version) => {
-    nuxt = await loadNuxt({ cwd: join(tempDir, 'nested-deps', scenario) })
-    expect(nuxt.options.runtimeConfig.nestedDependency).toEqual({ version, message: 'configured', calls: 1 })
+  describe('of layers', () => {
+    const cwd = join(tempDir, 'nested-deps/layers')
+    const projectCopy = join(cwd, 'node_modules/nested-dependency/index.js')
+    const loadProject = async (config: NuxtConfig, overrides?: NuxtConfig) => {
+      await writeFiles(cwd, { 'nuxt.config.json': config as Record<string, unknown> })
+      nuxt = await loadNuxt({ cwd, overrides })
+      return nuxt.options.runtimeConfig.nestedDependency
+    }
+
+    it.each<[string, NuxtConfig, NuxtConfig | undefined, string]>([
+      ['loads the copy of the layer rather than a hoisted one', { extends: ['module-layer'] }, undefined, '2.0.0'],
+      ['loads the copy of the layer with the highest priority', { extends: ['module-layer', 'plain-layer'] }, undefined, '2.0.0'],
+      ['loads the hoisted copy when the layer with the highest priority uses it', { extends: ['plain-layer', 'module-layer'] }, undefined, '3.0.0'],
+      ['loads the project copy when the project declares the module', { extends: ['module-layer'], modules: ['nested-dependency'] }, undefined, '3.0.0'],
+      ['loads the project copy when several layers declare the module as well', { extends: ['module-layer', 'plain-layer'], modules: ['nested-dependency'] }, undefined, '3.0.0'],
+      ['loads the project copy when the project declares the module by path', { extends: ['module-layer'], modules: [projectCopy] }, undefined, '3.0.0'],
+      ['loads the project copy when it is declared in `overrides`', { extends: ['module-layer'] }, { modules: ['nested-dependency'] }, '3.0.0'],
+    ])('%s', async (_, config, overrides, version) => {
+      await expect(loadProject(config, overrides)).resolves.toEqual({ version, message: 'configured', calls: 1 })
+    })
+
+    it('still installs the copy of the layer for a module depending on its path', async () => {
+      await expect(loadProject({ extends: ['module-layer'], modules: ['nested-dependency', 'path-module'] })).resolves.toEqual({ version: '2.0.0', message: 'configured', calls: 2 })
+    })
   })
 
   it.each([
