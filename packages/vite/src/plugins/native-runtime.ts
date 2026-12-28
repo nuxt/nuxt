@@ -86,12 +86,19 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
   let runtime: NativeRuntime | undefined
   let environments: DevEnvironment[] = []
   const manifestsDir = createManifestsDir()
+  const writes = new Set<Promise<void>>()
+  let isClosed = false
   const api: NativeRuntimeApi = {
     loader,
     manifestsDir,
     isEnabled: async environment => !!runtime && environments.some(({ config }) => config === environment.config) && await runtime.isEnabled(),
     resolveURL: (environment, id) => runtime?.resolveURL(environment, id),
-    writeManifest: manifest => writeManifest(manifestsDir, manifest),
+    writeManifest: async (manifest) => {
+      if (isClosed) { return }
+      const write = writeManifest(manifestsDir, manifest)
+      writes.add(write)
+      await write.finally(() => writes.delete(write))
+    },
     removeManifest: id => removeManifest(manifestsDir, id),
     transform: transformWithPlugins,
     refresh: async () => !!await runtime?.refresh(),
@@ -137,6 +144,8 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
       api.watch(native.directories)
       nuxt.hook('app:templatesGenerated', async () => { await native.refresh() })
       nuxt.hook('close', async () => {
+        isClosed = true
+        await Promise.allSettled(writes)
         await rm(manifestsDir, { recursive: true, force: true })
         if ('runner' in ssr) {
           const { uninstall } = await importLoader()

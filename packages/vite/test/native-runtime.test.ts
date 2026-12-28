@@ -574,6 +574,16 @@ describe('NativeRuntimePlugin', () => {
     expect(await readdir(second.api.manifestsDir)).toHaveLength(1)
   })
 
+  it('does not leave a manifest when it closes while preparing one', async () => {
+    const environment = createEnvironment()
+    const { api, close } = configure({ ssr: environment })
+    const writing = api!.writeManifest({ id: 'nitro' } as NativeManifest)
+    await close()
+    await Promise.all([writing, api!.isEnabled(environment)])
+    await api!.writeManifest({ id: 'late' } as NativeManifest)
+    expect(existsSync(api!.manifestsDir)).toBe(false)
+  })
+
   it.skipIf(process.platform === 'win32')('only lets the owner list and read manifests', async () => {
     const environment = createEnvironment()
     const { api } = configure({ ssr: environment })
