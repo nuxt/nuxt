@@ -1,8 +1,7 @@
 import { execFile, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat } from 'node:fs/promises'
 import { stripTypeScriptTypes } from 'node:module'
 import { tmpdir } from 'node:os'
 import process from 'node:process'
@@ -24,7 +23,13 @@ import { getRuntimeImports, transformWithPlugins } from '../src/utils/runtime-mo
 import { writeFiles } from './utils.ts'
 
 const root = normalize(await realpath(await mkdtemp(join(tmpdir(), 'nuxt-native-runtime-'))))
-afterAll(() => rm(root, { recursive: true, force: true }))
+const temporaryDir = join(root, 'tmp')
+await mkdir(temporaryDir)
+for (const name of ['TMPDIR', 'TEMP', 'TMP']) { vi.stubEnv(name, temporaryDir) }
+afterAll(async () => {
+  vi.unstubAllEnvs()
+  await rm(root, { recursive: true, force: true })
+})
 
 // not replaced in this file by the test config
 const META = ['import', 'meta'].join('.')
@@ -282,12 +287,12 @@ describe('NativeRuntimePlugin', () => {
     } as unknown as DevEnvironment
   }
 
-  function configure (environments: Record<string, DevEnvironment>, enabled = true, buildsSeparately = false, nitro?: object, buildDir = join(root, randomUUID())) {
+  function configure (environments: Record<string, DevEnvironment>, enabled = true, buildsSeparately = false, nitro?: object) {
     const callHook = vi.fn()
     const watcher = Object.assign(new EventEmitter(), { add: vi.fn() })
     const close = vi.fn<() => unknown>()
     const nuxt = {
-      options: { dev: true, ssr: true, buildDir, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
+      options: { dev: true, ssr: true, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
       serverBuild: { buildsSeparately },
       _nitro: nitro,
       hook: (name: string, callback: () => unknown) => { if (name === 'close') { close.mockImplementation(callback) } },
@@ -362,18 +367,18 @@ describe('NativeRuntimePlugin', () => {
   })
 
   it('removes its manifests when it closes, and those of a server that was killed', async () => {
-    const buildDir = join(root, 'shared')
     const { pid } = spawnSync(process.execPath, ['--version'])
-    await writeFiles(join(buildDir, 'native-runtime', `${pid}-killed`), { 'a.json': '{}' })
+    const killed = `nuxt-native-runtime-${pid}-killed`
+    await writeFiles(temporaryDir, { [`${killed}/a.json`]: '{}', 'nuxt-native-runtime-other/a.json': '{}' })
     const servers = await Promise.all([1, 2].map(async () => {
       const environment = createEnvironment()
-      const server = configure({ ssr: environment }, true, false, undefined, buildDir)
+      const server = configure({ ssr: environment })
       await server.api!.isEnabled(environment)
       return { close: server.close, api: server.api! }
     }))
     const [first, second] = servers as [typeof servers[number], typeof servers[number]]
-    const directories = servers.map(({ api }) => basename(api.manifestsDir)).sort()
-    await vi.waitFor(async () => expect((await readdir(join(buildDir, 'native-runtime'))).sort()).toEqual(directories))
+    await vi.waitFor(() => expect(existsSync(join(temporaryDir, killed))).toBe(false))
+    expect(await readdir(temporaryDir)).toEqual(expect.arrayContaining(['nuxt-native-runtime-other', ...servers.map(({ api }) => basename(api.manifestsDir))]))
 
     await first.api.writeManifest({ id: 'nitro' } as NativeManifest)
     expect(await readdir(first.api.manifestsDir)).toHaveLength(2)
@@ -383,6 +388,16 @@ describe('NativeRuntimePlugin', () => {
     await first.close()
     expect(existsSync(first.api.manifestsDir)).toBe(false)
     expect(await readdir(second.api.manifestsDir)).toHaveLength(1)
+  })
+
+  it.skipIf(process.platform === 'win32')('only lets the owner list and read manifests', async () => {
+    const environment = createEnvironment()
+    const { api } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+    const [manifest] = await readdir(api!.manifestsDir)
+    for (const path of [api!.manifestsDir, join(api!.manifestsDir, manifest!)]) {
+      expect((await stat(path)).mode & 0o077, path).toBe(0)
+    }
   })
 
   it('leaves a module to Vite if it does not export a name that is imported from it, along with those that import it', async () => {

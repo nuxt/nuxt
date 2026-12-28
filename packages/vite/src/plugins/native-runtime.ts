@@ -83,8 +83,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
   let server: ViteDevServer | undefined
   let runtime: NativeRuntime | undefined
   let environments: DevEnvironment[] = []
-  const manifestsParent = resolve(nuxt.options.buildDir, 'native-runtime')
-  const manifestsDir = createManifestsDir(manifestsParent)
+  const manifestsDir = createManifestsDir()
   const api: NativeRuntimeApi = {
     loader,
     manifestsDir,
@@ -159,7 +158,7 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
       }
       // the server starts in the meantime
       void native.isEnabled()
-      void removeStaleManifests(manifestsParent).catch(() => {})
+      void removeStaleManifests().catch(() => {})
     },
   }
 }

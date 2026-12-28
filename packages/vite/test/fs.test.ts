@@ -1,11 +1,11 @@
 import { fileURLToPath } from 'node:url'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'pathe'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
 import type { NuxtConfig, ViteConfig } from '@nuxt/schema'
 import { captureConsole } from '../../../test/capture-console.ts'
@@ -51,7 +51,7 @@ describe('vite dev server fs restrictions', () => {
     await rm(parentDir, { recursive: true, force: true, maxRetries: 3 })
   })
 
-  async function fetchStatuses (vite: ViteConfig, files: (buildDir: string) => string[], overrides: NuxtConfig = {}) {
+  async function fetchStatuses (vite: ViteConfig, files: (buildDir: string) => string[] | Promise<string[]>, overrides: NuxtConfig = {}) {
     const logs = captureConsole()
     const nuxt = await loadNuxt({ cwd: rootDir, dev: true, overrides: { ...overrides, vite } }).finally(logs.restore)
     const middlewares = new Promise<Parameters<typeof createServer>[1]>((resolve) => {
@@ -70,7 +70,7 @@ describe('vite dev server fs restrictions', () => {
       try {
         const { port } = server.address() as AddressInfo
         const base = `http://127.0.0.1:${port}${nuxt.options.app.buildAssetsDir}@fs`
-        return await Promise.all(files(nuxt.options.buildDir).map(file => fetch(base + file).then(res => res.status)))
+        return await Promise.all((await files(nuxt.options.buildDir)).map(file => fetch(base + file).then(res => res.status)))
       } finally {
         server.close()
       }
@@ -89,6 +89,20 @@ describe('vite dev server fs restrictions', () => {
       join(parentDir, 'node_modules/hoisted/index.js'),
     ])
     expect(statuses).toEqual([403, 403, 403, 200, 200, 200])
+  }, 60000)
+
+  it('should not serve the manifests of native modules when the temporary directory is allowed', async () => {
+    const temporaryDir = join(parentDir, 'tmp')
+    await mkdir(temporaryDir)
+    await writeFile(join(temporaryDir, 'file.txt'), 'text')
+    for (const name of ['TMPDIR', 'TEMP', 'TMP']) { vi.stubEnv(name, temporaryDir) }
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const statuses = await fetchStatuses({ server: { fs: { allow: [temporaryDir] } } }, () => vi.waitFor(async () => {
+      const manifests = (await readdir(temporaryDir, { recursive: true })).filter(file => file.endsWith('.json'))
+      expect(manifests).not.toHaveLength(0)
+      return [join(temporaryDir, manifests[0]!), join(temporaryDir, 'file.txt')]
+    }, { timeout: 10_000 }))
+    expect(statuses).toEqual([403, 200])
   }, 60000)
 
   it('should not serve nitro server output', async () => {

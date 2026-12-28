@@ -1,18 +1,30 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import process from 'node:process'
 import type { NativeManifest } from '@nuxt/kit/internal'
 
-/** A directory for the manifests of one dev server. Several can share a build directory. */
-export function createManifestsDir (parent: string): string {
-  return join(parent, `${process.pid}-${randomUUID()}`)
+const PREFIX = 'nuxt-native-runtime-'
+const PID_RE = new RegExp(`^${PREFIX}(\\d+)-`)
+
+/** Matches the manifests of every dev server, for `server.fs.deny`. */
+export const MANIFESTS_GLOB = `**/${PREFIX}*/**`
+
+/** A directory for the manifests of one dev server. It is outside the project, as they can contain private runtime config. */
+export function createManifestsDir (): string {
+  return join(tmpdir(), `${PREFIX}${process.pid}-${randomUUID()}`)
 }
 
 /** Remove the manifests of dev servers that were killed. */
-export async function removeStaleManifests (parent: string): Promise<void> {
-  const directories = await readdir(parent).catch(() => [])
-  await Promise.all(directories.filter(name => !isRunning(Number.parseInt(name))).map(name => rm(join(parent, name), { recursive: true, force: true })))
+export async function removeStaleManifests (): Promise<void> {
+  const parent = tmpdir()
+  const stale = (await readdir(parent)).filter((name) => {
+    const pid = name.match(PID_RE)?.[1]
+    return pid && !isRunning(Number(pid))
+  })
+  // another user can own them
+  await Promise.allSettled(stale.map(name => rm(join(parent, name), { recursive: true, force: true })))
 }
 
 function isRunning (pid: number): boolean {
@@ -29,8 +41,7 @@ export function getManifestPath (directory: string, id: string): string {
 }
 
 export async function writeManifest (directory: string, manifest: NativeManifest): Promise<void> {
-  await mkdir(directory, { recursive: true })
-  // it can contain the runtime config
+  await mkdir(directory, { recursive: true, mode: 0o700 })
   await writeFile(getManifestPath(directory, manifest.id), JSON.stringify(manifest), { mode: 0o600 })
 }
 
