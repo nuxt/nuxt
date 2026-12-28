@@ -17,8 +17,6 @@ export interface NativeManifest {
   id: string
   /** The URL of a runtime file, which packages imported by virtual modules are resolved from. */
   base: string
-  /** The ids of the manifests of the servers that this one replaces. */
-  replaces?: string[]
   /** URLs of the directories of runtime files. */
   directories: string[]
   /** Packages the environment resolves, by specifier. */
@@ -41,6 +39,11 @@ export interface NativeRuntimeApi {
   loader: string
   /** Whether an environment loads runtime files with Node. */
   isEnabled: (environment: NativeEnvironment) => Promise<boolean>
+  /** The directory of the manifests, which the loader is installed with. */
+  manifestsDir: string
+  /** Provide a manifest to the loader, until it is removed or the dev server closes. */
+  writeManifest: (manifest: NativeManifest) => Promise<void>
+  removeManifest: (id: string) => Promise<void>
   /** The URL to load a file with Node, or `false` for a runtime file of Nuxt that is loaded with Vite. */
   resolveURL: (environment: NativeEnvironment, id: string) => string | false | undefined
   /** Apply the `transform` hooks of the plugins that `include` returns `true` for. */

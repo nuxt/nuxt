@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -56,9 +55,9 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
         if (environment.config.consumer !== 'server' || 'runner' in environment) { continue }
 
         const fetchModule = environment.fetchModule
-        const replaced: string[] = []
-        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, runtime, [...replaced])
+        const createGraph = () => new NativeServerGraph(environment, fetchModule.bind(environment), directories, runtime)
         let graph = createGraph()
+        const replaced: string[] = []
         /** The graph of the latest server, once its entry is known. */
         const getPreparedGraph = async (): Promise<NativeServerGraph> => {
           const current = graph
@@ -72,9 +71,11 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
           // only the importers of a file are evaluated again when it changes, rather than the whole server
           if (typeof payload === 'object' && payload.type === 'full-reload' && !payload.triggeredBy) {
             const previous = graph
-            replaced.push(previous.manifest.id)
             graph = createGraph()
             previous.replace()
+            // the server that is being replaced can still request modules, but not the one before it
+            replaced.push(previous.manifest.id)
+            if (replaced.length > 1) { void runtime.removeManifest(replaced.shift()!) }
           }
           send(...args)
         }
@@ -94,35 +95,25 @@ export function NitroNativeRuntimePlugin (nuxt: Nuxt): VitePlugin {
           if (!importer && !BARE_RE.test(id)) {
             await current.prepare(id)
             const result = await fetchModule.call(this, id, importer, options)
-            return 'code' in result ? { ...result, code: genInstall(runtime.loader, current.manifest) + result.code } : result
+            return 'code' in result ? { ...result, code: genInstall(runtime) + result.code } : result
           }
           if (importer) {
             const url = current.resolveURL(id)
             return url ? { externalize: url, type: 'module' } : fetchModule.call(this, id, importer, options)
           }
-          const latest = await getPreparedGraph()
-          const wait = genWait(runtime.loader, latest.manifest.id)
-          const url = latest.resolveURL(id)
-          if (url) {
-            return { code: `${wait}__vite_ssr_exportAll__(await import(${JSON.stringify(url)}));`, file: null, id: `\0nuxt-runtime:${id}`, url: id, invalidate: false }
-          }
-          const result = await fetchModule.call(this, id, importer, options)
-          return 'code' in result ? { ...result, code: wait + result.code } : result
+          const url = (await getPreparedGraph()).resolveURL(id)
+          return url
+            ? { code: `${genInstall(runtime)}__vite_ssr_exportAll__(await import(${JSON.stringify(url)}));`, file: null, id: `\0nuxt-runtime:${id}`, url: id, invalidate: false }
+            : fetchModule.call(this, id, importer, options)
         }
       }
     },
   }
 }
 
-/** Code that precedes an entry, on the same line, in the format of the module runner. */
-function genInstall (loader: string, manifest: NativeManifest): string {
-  const source = `export default ${JSON.stringify(manifest)}`
-  return `(await __vite_ssr_dynamic_import__(${JSON.stringify(loader)})).install((await __vite_ssr_dynamic_import__(${JSON.stringify(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)})).default);`
-}
-
-/** Code that waits for the entry of an environment to provide a manifest. */
-function genWait (loader: string, id: string): string {
-  return `await (await __vite_ssr_dynamic_import__(${JSON.stringify(loader)})).whenInstalled(${JSON.stringify(id)});`
+/** Code that precedes other code, on the same line, in the format of the module runner. */
+function genInstall ({ loader, manifestsDir }: NativeRuntimeApi): string {
+  return `(await __vite_ssr_dynamic_import__(${JSON.stringify(loader)})).install(${JSON.stringify(manifestsDir)});`
 }
 
 function getServerDirectories (nuxt: Nuxt): string[] {
@@ -161,7 +152,7 @@ class NativeServerGraph {
   replaced: Promise<void>
   replace!: () => void
 
-  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], runtime: NativeRuntimeApi, replaces: string[]) {
+  constructor (environment: DevEnvironment, fetchModule: FetchModule, directories: string[], runtime: NativeRuntimeApi) {
     this.#environment = environment
     this.#fetchModule = fetchModule
     this.#directories = directories
@@ -175,10 +166,13 @@ class NativeServerGraph {
       imports: {},
       sources: {},
       ...getDefines(environment),
-      replaces,
     }
     this.replaced = new Promise((resolve) => { this.replace = resolve })
-    this.prepared = new Promise<string>((resolve) => { this.#setEntry = resolve }).then(entry => this.#crawl(this.#toModuleId(entry))).catch((error) => {
+    this.prepared = new Promise<string>((resolve) => { this.#setEntry = resolve }).then(async (entry) => {
+      await this.#crawl(this.#toModuleId(entry))
+      // the server that this one replaces can request modules before the entry is evaluated
+      await runtime.writeManifest(this.manifest)
+    }).catch((error) => {
       logger.debug('Loading the server runtime with Vite.', error)
       this.#modules.clear()
     }).then(() => { this.#isPrepared = true })

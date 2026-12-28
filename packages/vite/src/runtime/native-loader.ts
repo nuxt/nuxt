@@ -1,8 +1,9 @@
-import { readFileSync, statSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { registerHooks, stripTypeScriptTypes } from 'node:module'
 import type { LoadHookSync, ResolveHookSync } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import type { NativeManifest, NativeModule } from '@nuxt/kit/internal'
+import { getManifestPath } from '../utils/native-manifest.ts'
 
 type Namespace = Record<string, unknown>
 type LoadWithVite = (id: string) => Promise<Namespace>
@@ -29,30 +30,14 @@ const ABSOLUTE_RE = /^(?:\/|[a-z]:[\\/])/i
 const EXTENSIONS = ['.mjs', '.js', '.ts', '/index.mjs', '/index.js', '/index.ts']
 
 const runtimes = new Map<string, Runtime>()
-const waiting = new Map<string, Array<() => void>>()
-/** The ids of servers that others have replaced, whether or not they were installed. */
-const replaced = new Set<string>()
+/** The directories that contain manifests. */
+const directories = new Set<string>()
 let hooks: ReturnType<typeof registerHooks> | undefined
 
-/** Load the runtime files listed in `manifest` with Node. */
-export function install (manifest: NativeManifest): void {
-  if (runtimes.has(manifest.id)) { return }
+/** Have Node load runtime files. A manifest in `directory` is read when the first file that uses it is requested. */
+export function install (directory: string): void {
+  directories.add(directory)
   hooks ??= registerHooks({ resolve, load: loadSource })
-  runtimes.set(manifest.id, { manifest, bindings: new Map(), failures: new Map() })
-  for (const id of manifest.replaces ?? []) { replaced.add(id) }
-  for (const [id, callbacks] of waiting) {
-    if (!runtimes.has(id) && !replaced.has(id)) { continue }
-    waiting.delete(id)
-    for (const callback of callbacks) { callback() }
-  }
-}
-
-/** Wait for a manifest that another module installs. Rejects if a server is replaced before it has installed its own. */
-export async function whenInstalled (id: string): Promise<void> {
-  if (!runtimes.has(id) && !replaced.has(id)) {
-    await new Promise<void>(resolve => waiting.set(id, [...waiting.get(id) ?? [], resolve]))
-  }
-  if (!runtimes.has(id)) { throw new Error('The server restarted before it was ready.') }
 }
 
 export function uninstall (id: string): void {
@@ -65,7 +50,7 @@ export function uninstall (id: string): void {
 
 /** Set how to load a module with Vite. */
 export function setLoader (id: string, load: LoadWithVite): void {
-  runtimes.get(id)!.load = load
+  getRuntime(id)!.load = load
 }
 
 /**
@@ -73,7 +58,7 @@ export function setLoader (id: string, load: LoadWithVite): void {
  * changed since the last call is not evaluated again.
  */
 export async function loadApp (id: string): Promise<void> {
-  const runtime = runtimes.get(id)!
+  const runtime = getRuntime(id)!
   const { bindings, manifest: { modules } } = runtime
   const entry = modules[APP_ENTRY_ID]
   await import(withRuntime(typeof entry === 'string' ? entry : CODE_PREFIX + encodeURIComponent(APP_ENTRY_ID), id))
@@ -92,7 +77,7 @@ export async function loadApp (id: string): Promise<void> {
 /** Create an app with the latest version of the modules it uses. */
 export async function createApp (id: string, ...args: unknown[]): Promise<unknown> {
   await loadApp(id)
-  const { load, manifest } = runtimes.get(id)!
+  const { load, manifest } = getRuntime(id)!
   const { code, request } = manifest.modules[ENTRY_ID] as NativeModule
   const entry = code === undefined ? await load!(request) : await import(withRuntime(CODE_PREFIX + encodeURIComponent(ENTRY_ID), id))
   return entry.default(...args)
@@ -100,7 +85,7 @@ export async function createApp (id: string, ...args: unknown[]): Promise<unknow
 
 /** Create a binding. Called by the modules generated in `genBinding`. */
 export function register (id: string, module: string, set: (namespace: Namespace) => void): void {
-  const { bindings } = runtimes.get(id)!
+  const { bindings } = getRuntime(id)!
   // a module that has failed to load has a binding for each attempt, and code can keep any of them
   const previous = bindings.get(module)
   bindings.set(module, (namespace) => {
@@ -111,7 +96,7 @@ export function register (id: string, module: string, set: (namespace: Namespace
 
 /** Set the exports of a binding that is imported dynamically, which is after the others are set. */
 export function bindLazy (id: string, module: string): Promise<void> {
-  return bind(runtimes.get(id)!, module)
+  return bind(getRuntime(id)!, module)
 }
 
 async function bind ({ bindings, failures, load, manifest }: Runtime, module: string): Promise<void> {
@@ -129,9 +114,20 @@ function withRuntime (url: string, id: string): string {
   return `${url}?nuxt-runtime=${id}`
 }
 
-function getRuntime (url: string | undefined): Runtime | undefined {
+function getRuntime (id: string): Runtime | undefined {
+  let runtime = runtimes.get(id)
+  if (!runtime) {
+    const path = [...directories].map(directory => getManifestPath(directory, id)).find(path => existsSync(path))
+    if (!path) { return }
+    runtime = { manifest: JSON.parse(readFileSync(path, 'utf8')), bindings: new Map(), failures: new Map() }
+    runtimes.set(id, runtime)
+  }
+  return runtime
+}
+
+function getRuntimeOf (url: string | undefined): Runtime | undefined {
   const id = url?.match(RUNTIME_ID_RE)?.[1]
-  return id ? runtimes.get(id) : undefined
+  return id ? getRuntime(id) : undefined
 }
 
 function getVirtualId (url: string): string {
@@ -149,7 +145,7 @@ const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
     return { url: specifier, format: 'module', shortCircuit: true }
   }
   const parent = context.parentURL
-  const runtime = getRuntime(parent)
+  const runtime = getRuntimeOf(parent)
   if (!parent || !runtime) {
     return nextResolve(specifier, context)
   }
@@ -184,7 +180,7 @@ const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
 }
 
 const loadSource: LoadHookSync = (url, context, nextLoad) => {
-  const runtime = getRuntime(url)
+  const runtime = getRuntimeOf(url)
   if (!runtime) { return nextLoad(url, context) }
 
   const { manifest } = runtime

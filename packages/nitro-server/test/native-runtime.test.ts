@@ -1,4 +1,3 @@
-import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -53,6 +52,8 @@ interface Options { plugins?: Plugin[], runner?: boolean, isEnabled?: boolean, i
 
 function setup ({ plugins = [], runner, isEnabled = true, isInstalled = true }: Options = {}) {
   const send = vi.fn()
+  const manifests: NativeManifest[] = []
+  const removeManifest = vi.fn(() => Promise.resolve())
   const warmupRequest = vi.fn(() => Promise.resolve())
   const environment = {
     config: { root, consumer: 'server', define: { [`${META}.dev`]: true } },
@@ -76,8 +77,14 @@ function setup ({ plugins = [], runner, isEnabled = true, isInstalled = true }: 
   } as unknown as DevEnvironment
   const api: NativeRuntimeApi = {
     loader,
+    manifestsDir: '/manifests',
     isEnabled: () => Promise.resolve(isEnabled),
     resolveURL: (_environment, path) => path.endsWith('/nuxt/error.mjs') ? 'file:///error.mjs?nuxt-runtime=nuxt' : path.endsWith('/nuxt/renderer.mjs') ? false : undefined,
+    writeManifest: (manifest) => {
+      manifests.push(manifest)
+      return Promise.resolve()
+    },
+    removeManifest,
     transform: async (environment, code, id) => {
       for (const { transform } of environment.plugins) {
         const result = await (transform as unknown as (this: unknown, code: string, id: string) => unknown).call({}, code, id) as string | { code: string } | undefined
@@ -96,10 +103,10 @@ function setup ({ plugins = [], runner, isEnabled = true, isInstalled = true }: 
 
   const request = (id: string, importer: string | undefined = '/importer.mjs') => environment.fetchModule(id, importer) as Promise<{ code?: string, externalize?: string }>
   const start = async (): Promise<NativeManifest> => {
-    const { code } = await environment.fetchModule(entry) as { code: string }
-    return JSON.parse(Buffer.from(code.match(/base64,([^"]+)"/)![1]!, 'base64').toString().slice('export default '.length))
+    expect(await environment.fetchModule(entry)).toEqual({ code: `(await __vite_ssr_dynamic_import__("${loader}")).install("/manifests");transformed` })
+    return manifests.at(-1)!
   }
-  return { environment, request, start, send, warmupRequest }
+  return { environment, removeManifest, request, start, send, warmupRequest }
 }
 
 const file = (name: string) => `/@fs${runtimeDir}/${name}.mjs`
@@ -142,25 +149,33 @@ describe('NitroNativeRuntimePlugin', () => {
     const { environment, start } = setup()
     const requests = [environment.fetchModule('nitro/app'), environment.fetchModule('nitro/kv')]
     const { id } = await start()
-    const wait = `await (await __vite_ssr_dynamic_import__("${loader}")).whenInstalled("${id}");`
     const url = `${pathToFileURL(join(runtimeDir, 'kv.mjs')).href}?nuxt-runtime=${id}`
     await expect(Promise.all(requests)).resolves.toMatchObject([
-      { code: `${wait}transformed` },
-      { code: `${wait}__vite_ssr_exportAll__(await import("${url}"));` },
+      { code: 'transformed' },
+      { code: `(await __vite_ssr_dynamic_import__("${loader}")).install("/manifests");__vite_ssr_exportAll__(await import("${url}"));` },
     ])
   })
 
   it('does not have a package wait for a server that is replaced before it starts', async () => {
     const { environment, start } = setup()
-    const { id: first } = await start()
+    await start()
     environment.hot.send({ type: 'full-reload' })
-    const request = environment.fetchModule('nitro/app')
+    const request = environment.fetchModule('nitro/kv')
     // wait for the request to reach the graph
     await new Promise(resolve => setTimeout(resolve))
     environment.hot.send({ type: 'full-reload' })
-    const { id, replaces } = await start()
-    await expect(request).resolves.toMatchObject({ code: expect.stringContaining(`whenInstalled("${id}")`) })
-    expect(replaces).toEqual([first, expect.any(String)])
+    const { id } = await start()
+    await expect(request).resolves.toMatchObject({ code: expect.stringContaining(`?nuxt-runtime=${id}`) })
+  })
+
+  it('removes a manifest once no server can use it', async () => {
+    const { environment, removeManifest, start } = setup()
+    const { id } = await start()
+    environment.hot.send({ type: 'full-reload' })
+    await start()
+    expect(removeManifest).not.toHaveBeenCalled()
+    environment.hot.send({ type: 'full-reload' })
+    expect(removeManifest.mock.calls).toEqual([[id]])
   })
 
   it('uses the code a plugin changes a module to', async () => {

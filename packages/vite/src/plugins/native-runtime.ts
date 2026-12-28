@@ -1,7 +1,6 @@
-import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, rm } from 'node:fs/promises'
 import * as nodeModule from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
@@ -15,6 +14,7 @@ import type { Nuxt } from '@nuxt/schema'
 import { distDir } from '../dirs.ts'
 import { BARE_SPECIFIER_RE } from './ssr-external-resolve.ts'
 import { runsServerInNode } from '../utils/dev-runner.ts'
+import { createManifestsDir, removeManifest, removeStaleManifests, writeManifest } from '../utils/native-manifest.ts'
 import { getHookSource, getRuntimeImports, parseExports, transformWithPlugins } from '../utils/runtime-modules.ts'
 import type { WarmupOptions } from '../utils/warmup.ts'
 
@@ -83,10 +83,15 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
   let server: ViteDevServer | undefined
   let runtime: NativeRuntime | undefined
   let environments: DevEnvironment[] = []
+  const manifestsParent = resolve(nuxt.options.buildDir, 'native-runtime')
+  const manifestsDir = createManifestsDir(manifestsParent)
   const api: NativeRuntimeApi = {
     loader,
+    manifestsDir,
     isEnabled: async environment => !!runtime && environments.some(({ config }) => config === environment.config) && await runtime.isEnabled(),
     resolveURL: (environment, id) => runtime?.resolveURL(environment, id),
+    writeManifest: manifest => writeManifest(manifestsDir, manifest),
+    removeManifest: id => removeManifest(manifestsDir, id),
     transform: transformWithPlugins,
     refresh: async () => !!await runtime?.refresh(),
     watch: (directories) => {
@@ -115,11 +120,12 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
         && ('runner' in environment || runsServerInNode(nuxt)))
       if (!environments.includes(ssr)) { return }
 
-      const native = runtime = new NativeRuntime(nuxt, ssr)
+      const native = runtime = new NativeRuntime(nuxt, ssr, api.writeManifest)
       runtimes.set(ssr, native)
       api.watch(native.directories)
       nuxt.hook('app:templatesGenerated', async () => { await native.refresh() })
       nuxt.hook('close', async () => {
+        await rm(manifestsDir, { recursive: true, force: true })
         if ('runner' in ssr) {
           const { uninstall } = await import(loader) as typeof import('../runtime/native-loader.ts')
           uninstall(native.manifest.id)
@@ -146,24 +152,24 @@ export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
           const result = await fetchModule.call(this, id, importer, options)
           // another environment can import a package from this one, but only a file or a module of the project is an entry
           if (!importer && !BARE_SPECIFIER_RE.test(id) && 'code' in result) {
-            return { ...result, code: genInstall(loader, native.manifest, environment === ssr, nuxt.options.ssr) + result.code }
+            return { ...result, code: genInstall(api, native.manifest.id, environment === ssr, nuxt.options.ssr) + result.code }
           }
           return result
         }
       }
       // the server starts in the meantime
       void native.isEnabled()
+      void removeStaleManifests(manifestsParent).catch(() => {})
     },
   }
 }
 
 /** Code that precedes an entry, on the same line, in the format of the module runner. */
-function genInstall (loader: string, manifest: NativeManifest, isSSR: boolean, preload: boolean): string {
-  const id = JSON.stringify(manifest.id)
-  const source = `export default ${JSON.stringify(manifest)}`
+function genInstall ({ loader, manifestsDir }: NativeRuntimeApi, runtimeId: string, isSSR: boolean, preload: boolean): string {
+  const id = JSON.stringify(runtimeId)
   const statements = [
     `const __nuxtRuntime = await __vite_ssr_dynamic_import__(${JSON.stringify(loader)})`,
-    `__nuxtRuntime.install((await __vite_ssr_dynamic_import__(${JSON.stringify(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`)})).default)`,
+    `__nuxtRuntime.install(${JSON.stringify(manifestsDir)})`,
   ]
   if (isSSR) {
     statements.push(`__nuxtRuntime.setLoader(${id}, id => __vite_ssr_dynamic_import__(id))`)
@@ -177,6 +183,7 @@ class NativeRuntime {
 
   #environment: DevEnvironment
   #fetchModule: FetchModule
+  #writeManifest: NativeRuntimeApi['writeManifest']
   #restart: () => void
   #nuxtDir: string
   directories: string[]
@@ -194,8 +201,9 @@ class NativeRuntime {
   #dependencies = new Set<string>()
   #parse!: typeof import('rolldown/utils').parseSync
 
-  constructor (nuxt: Nuxt, environment: DevEnvironment) {
+  constructor (nuxt: Nuxt, environment: DevEnvironment, writeManifest: NativeRuntimeApi['writeManifest']) {
     this.#environment = environment
+    this.#writeManifest = writeManifest
     this.#fetchModule = environment.fetchModule.bind(environment)
     // the app may still be generating, which a restart waits for
     this.#restart = () => { void nuxt.callHook('restart') }
@@ -295,7 +303,9 @@ class NativeRuntime {
       return !!result && !('externalize' in result)
     }))
     // Node would load another copy of a package that is loaded with Vite
-    return !inlined.includes(true)
+    if (inlined.includes(true)) { return false }
+    await this.#writeManifest(this.manifest)
+    return true
   }
 
   /**
