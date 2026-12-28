@@ -16,8 +16,8 @@ let mounted: ReturnType<typeof createApp> | undefined
 let errors: unknown[]
 let keys: string[]
 
-// The third step answers with empty HTML.
-const html = (step: number) => step === 3 ? '' : `<article><p>step ${step}</p></article>`
+// The third step answers with empty HTML, the fourth with a fragment root.
+const html = (step: number) => step === 3 ? '' : step === 4 ? '<!--[--><input value="initial"><p>help</p><!--]-->' : `<article><p>step ${step}</p></article>`
 const wait = async (ms: number) => {
   await new Promise(resolve => setTimeout(resolve, ms))
   await nextTick()
@@ -54,7 +54,7 @@ describe('islands v2 static HTML in production', () => {
     errors = []
     keys = []
     vi.stubGlobal('fetch', vi.fn((url: string) => {
-      const step = [1, 2, 3].find(step => url.includes(keyOf(step)))!
+      const step = [1, 2, 3, 4].find(step => url.includes(keyOf(step)))!
       return Promise.resolve(Response.json({ html: html(step), nonce: NONCE }))
     }))
   })
@@ -84,6 +84,23 @@ describe('islands v2 static HTML in production', () => {
     state.renders++
     await wait(150)
     expect(container.querySelector('article')).toBe(article)
+
+    state.shown = false
+    await wait(10)
+    expect(errors).toEqual([])
+    expect(container.innerHTML).toBe('<main><p>about</p></main>')
+  })
+
+  it('keeps a fetched fragment root when equal props are applied again', async () => {
+    const { container, state } = await mount()
+    state.step = 4
+    await wait(150)
+    const input = container.querySelector('input')
+    expect(input).not.toBeNull()
+
+    state.renders++
+    await wait(150)
+    expect(container.querySelector('input')).toBe(input)
 
     state.shown = false
     await wait(10)

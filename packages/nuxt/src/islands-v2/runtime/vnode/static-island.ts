@@ -54,8 +54,11 @@ export function staticIslandOf (start: Node): StaticIsland | undefined {
 export function staticTreeOf (html: string, previous: VNode | undefined): VNode {
   // empty response
   if (!html) { return createCommentVNode() }
-  // if preview is static and matches the HTML, reuse it
-  if (previous?.type === Static && previous.children === html && (previous.el as Node | null)?.nodeType === Node.ELEMENT_NODE) { return previous }
+  // if previous is static and matches the HTML, reuse it
+  // a vnode created here holds the HTML it shows, whatever its root nodes are.
+  // a hydrated one holds what Vue adopted, which for a text root is its unescaped text.
+  const reusable = typeof previous?.key === 'symbol' || (previous?.el as Node | null | undefined)?.nodeType === Node.ELEMENT_NODE
+  if (previous?.type === Static && previous.children === html && reusable) { return previous }
   const vnode = createStaticVNode(html, 1)
 
   // assign a unique key to force Vue to replace the previous tree instead of patching it.
