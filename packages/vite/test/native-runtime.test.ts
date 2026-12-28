@@ -315,6 +315,22 @@ describe('native loader', () => {
     `)).toEqual(['first', 'broken', 'fixed', 'fixed'])
   })
 
+  it.each([false, true])('keeps the version of a module that Node starts to load while Vite is loading it (lazy: %s)', async (isLazy) => {
+    const source = isLazy ? 'const read = () => import("#build/config").then(module => module.id)' : 'import { id } from "#build/config"\nconst read = () => id'
+    expect(await run(`promoted-${isLazy}`, { 'runtime/entry.mjs': `${source}\nexport { read }` }, { '#build/config': { ...live('id'), isLazy } }, `
+      loader.install(manifest)
+      loader.setLoader('a', async () => {
+        loader.update('a', { '#build/config': { names: ['id'], request: '', isLazy: ${isLazy}, code: 'export const id = "node"' } })
+        await new Promise(resolve => setTimeout(resolve, 50))
+        return { id: 'vite' }
+      })
+      const { read } = await load('entry.mjs')
+      result = ${isLazy} ? [await read()] : []
+      await loader.loadApp('a')
+      result.push(await read())
+    `)).toEqual(isLazy ? ['node', 'node'] : ['node'])
+  })
+
   it('creates an app with the entry that was loaded for it', async () => {
     const files = { 'runtime/entry.mjs': 'import createApp from "nuxt/internal/entry"\nexport const render = () => createApp()' }
     expect(await run('entry', files, { 'nuxt/internal/entry': live() }, `

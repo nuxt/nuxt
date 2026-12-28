@@ -107,13 +107,12 @@ export async function loadApp (id: string): Promise<void> {
     const next = [...runtime.bindings].filter(([id]) => !bound.has(id) && (modules[id] as NativeModule).code === undefined)
     if (!next.length) { break }
     // a module can depend on the side effects of those imported before it
-    for (const [id, set] of next) {
-      const { isLazy, request } = modules[id] as NativeModule
+    for (const [id] of next) {
       bound.add(id)
       try {
-        set(await runtime.load!(request))
+        await loadWithVite(runtime, id)
       } catch (error) {
-        if (!isLazy) { throw error }
+        if (!(modules[id] as NativeModule).isLazy) { throw error }
         // only the code that imports it depends on it
         retryLazy(runtime, id)
       }
@@ -182,11 +181,22 @@ export function register (id: string, module: string, set: (namespace: Namespace
   }
 }
 
+/** Load a module with Vite and set its binding, unless an update has Node load it in the meantime. */
+async function loadWithVite (runtime: Runtime, module: string): Promise<void> {
+  const { modules } = runtime.manifest
+  const namespace = await runtime.load!((modules[module] as NativeModule).request)
+  if ((modules[module] as NativeModule).code === undefined) {
+    runtime.bindings.get(module)!(namespace)
+  } else {
+    await runtime.pendingUpdate
+  }
+}
+
 /** Set the exports of a binding that is imported dynamically, which is after the others are set. */
 export async function bindLazy (id: string, module: string): Promise<void> {
   const runtime = runtimes.get(id)!
   try {
-    runtime.bindings.get(module)!(await runtime.load!((runtime.manifest.modules[module] as NativeModule).request))
+    await loadWithVite(runtime, module)
   } catch (error) {
     retryLazy(runtime, module)
     throw error
