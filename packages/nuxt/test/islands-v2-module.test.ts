@@ -40,12 +40,36 @@ describe('islands v2 module', () => {
   it('patches every vite:vue plugin and inserts the v2 plugins once after the last one', async () => {
     const nuxt = createNuxt(true, '@nuxt/vite-builder', NITRO_SERVER)
     await islandsV2Module({}, nuxt)
-    const extend = vi.mocked(nuxt.hook).mock.calls.find(([name]) => name === 'vite:extend')![1] as (ctx: { config: { plugins: unknown[] } }) => void
+    const extend = vi.mocked(nuxt.hook).mock.calls.find(([name]) => name === 'vite:extend')![1] as (ctx: { config: { plugins: unknown[] } }) => Promise<void>
     const vue = () => ({ name: 'vite:vue', api: { options: {} } })
     const plugins = [{ name: 'before' }, vue(), vue(), { name: 'after' }]
-    extend({ config: { plugins } })
-    expect(plugins.map(plugin => (plugin as { name: string }).name)).toEqual(['before', 'vite:vue', 'vite:vue', 'islands-v2', 'after'])
-    expect(plugins.filter(plugin => (plugin as { name: string }).name === 'vite:vue').map(plugin => (plugin as ReturnType<typeof vue>).api.options)).toEqual([{ patched: true }, { patched: true }])
+    await extend({ config: { plugins } })
+    expect(plugins.map(plugin => (plugin as { name: string }).name)).toEqual(['before', 'vite:vue', 'vite:vue', 'vite:vue', 'islands-v2', 'after'])
+    const vuePlugins = plugins.filter(plugin => (plugin as { name: string }).name === 'vite:vue') as Array<ReturnType<typeof vue> & { applyToEnvironment?: (environment: { name: string }) => unknown }>
+    expect(vuePlugins.slice(0, 2).map(plugin => plugin.api.options)).toEqual([{ patched: true }, { patched: true }])
+    expect(vuePlugins[2]!.api.options).not.toEqual({ patched: true })
+  })
+
+  /**
+   * @see https://github.com/nuxt/nuxt/issues/37798
+   */
+  it('compiles Vue in the nitro environment without the islands SSR runtime', async () => {
+    const nuxt = createNuxt(true, '@nuxt/vite-builder', NITRO_SERVER)
+    await islandsV2Module({}, nuxt)
+    const extend = vi.mocked(nuxt.hook).mock.calls.find(([name]) => name === 'vite:extend')![1] as (ctx: { config: { plugins: unknown[] } }) => Promise<void>
+    const serverVue = { name: 'vite:vue', api: { options: { template: { compilerOptions: {} } } }, applyToEnvironment: (environment: { name: string }) => environment.name !== 'client' }
+    const plugins: unknown[] = [serverVue]
+    await extend({ config: { plugins } })
+
+    const patched = plugins[0] as typeof serverVue & { applyToEnvironment: (environment: { name: string }) => unknown }
+    expect(await patched.applyToEnvironment({ name: 'nitro' })).toBe(false)
+    expect(await patched.applyToEnvironment({ name: 'ssr' })).toBe(true)
+
+    const nitroVue = plugins[1] as { name: string, applyToEnvironment: (environment: { name: string }) => unknown, api: { options: { template?: { compilerOptions?: { ssrRuntimeModuleName?: string } } } } }
+    expect(nitroVue.name).toBe('vite:vue')
+    expect(nitroVue.applyToEnvironment({ name: 'nitro' })).toBe(true)
+    expect(nitroVue.applyToEnvironment({ name: 'ssr' })).toBe(false)
+    expect(nitroVue.api.options.template?.compilerOptions?.ssrRuntimeModuleName).toBeUndefined()
   })
 })
 

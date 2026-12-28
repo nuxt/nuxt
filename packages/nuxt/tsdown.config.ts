@@ -69,6 +69,7 @@ export default defineConfig([
         '@unhead/vue',
         'rolldown/experimental',
         'lightningcss',
+        '@vitejs/plugin-vue',
       ],
     },
     clean: false,
