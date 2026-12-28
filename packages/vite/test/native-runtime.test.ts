@@ -297,6 +297,24 @@ describe('native loader', () => {
     `)).toEqual(['broken', 'fixed', 'edited', 'broken again', 'fixed again'])
   })
 
+  it('updates a module that was imported dynamically before it failed', async () => {
+    const files = { 'runtime/entry.mjs': 'export const load = () => import("#app-manifest")' }
+    expect(await run('lazy-retained', files, { '#app-manifest': { ...live('id'), isLazy: true } }, `
+      let value = 'first'
+      loader.install(manifest)
+      loader.setLoader('a', async () => { if (value === 'broken') { throw new Error(value) } return { id: value } })
+      const { load: importManifest } = await load('entry.mjs')
+      const retained = await importManifest()
+      result = [retained.id]
+      value = 'broken'
+      await loader.loadApp('a')
+      result.push(await importManifest().catch(error => error.message))
+      value = 'fixed'
+      await loader.loadApp('a')
+      result.push(retained.id, (await importManifest()).id)
+    `)).toEqual(['first', 'broken', 'fixed', 'fixed'])
+  })
+
   it('creates an app with the entry that was loaded for it', async () => {
     const files = { 'runtime/entry.mjs': 'import createApp from "nuxt/internal/entry"\nexport const render = () => createApp()' }
     expect(await run('entry', files, { 'nuxt/internal/entry': live() }, `

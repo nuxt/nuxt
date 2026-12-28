@@ -115,7 +115,7 @@ export async function loadApp (id: string): Promise<void> {
       } catch (error) {
         if (!isLazy) { throw error }
         // only the code that imports it depends on it
-        unbindLazy(runtime, id)
+        retryLazy(runtime, id)
       }
     }
   }
@@ -162,7 +162,14 @@ export function update (id: string, modules: NativeManifest['modules']): void {
 export function register (id: string, module: string, set: (namespace: Namespace) => void, initial?: () => Namespace): void {
   const runtime = runtimes.get(id)!
   const bind = module === ENTRY_ID ? (namespace: Namespace) => set(bindApp(id, namespace)) : set
-  runtime.bindings.set(module, bind)
+  // a module that has failed to load has a binding for each attempt, and code can keep any of them
+  const previous = runtime.bindings.get(module)
+  runtime.bindings.set(module, previous
+    ? (namespace) => {
+        previous(namespace)
+        bind(namespace)
+      }
+    : bind)
   if (!initial) { return }
   const initialize = () => {
     bind(initial())
@@ -181,14 +188,13 @@ export async function bindLazy (id: string, module: string): Promise<void> {
   try {
     runtime.bindings.get(module)!(await runtime.load!((runtime.manifest.modules[module] as NativeModule).request))
   } catch (error) {
-    unbindLazy(runtime, module)
+    retryLazy(runtime, module)
     throw error
   }
 }
 
 /** Create a new binding the next time a module is imported dynamically, as Node does not evaluate one that failed again. */
-function unbindLazy ({ bindings, failures }: Runtime, module: string): void {
-  bindings.delete(module)
+function retryLazy ({ failures }: Runtime, module: string): void {
   failures.set(module, (failures.get(module) ?? 0) + 1)
 }
 
