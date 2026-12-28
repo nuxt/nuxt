@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
-import { defaults, seal as ironSeal } from 'iron-webcrypto'
+import { createSealer } from 'iron-webcrypto'
+import { defaults as legacyDefaults, seal as legacyIronSeal } from 'iron-webcrypto/legacy'
 
 import { clearSession, getSession, updateSession, useSession } from '../src/server/index'
 import type { RequestEvent, Session, SessionConfig, SessionPassword } from '../src/server/index'
@@ -30,7 +31,7 @@ describe('`getSession`', () => {
     const session = await getSession(e, config)
     expect(session.data).toEqual({})
     expect(session.id).toMatch(/^[\da-f-]{36}$/)
-    expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=Fe26\.2\*/)])
+    expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=Fe26\.3\*/)])
   })
 
   it('defaults the cookie to httpOnly, secure, lax and the root path', async () => {
@@ -169,7 +170,7 @@ describe('a cookie that cannot be unsealed', () => {
     const e = event(`nuxt-session=${value}`)
     const session = await useSession(e, config)
     expect(session.data).toEqual({})
-    expect(sessionCookie(e)).toMatch(/^nuxt-session=Fe26\.2\*/)
+    expect(sessionCookie(e)).toMatch(/^nuxt-session=Fe26\.3\*/)
   })
 
   it('starts an empty session when the seal has expired', async () => {
@@ -186,8 +187,24 @@ describe('a cookie that cannot be unsealed', () => {
   })
 
   it('starts an empty session for a value sealed by h3 v1 with the same password', async () => {
-    const sealed = await ironSeal({ id: globalThis.crypto.randomUUID(), createdAt: Date.now(), data: { role: 'admin' } }, password, defaults)
+    const sealed = await legacyIronSeal({ id: globalThis.crypto.randomUUID(), createdAt: Date.now(), data: { role: 'admin' } }, password, legacyDefaults)
     const session = await getSession(event(`nuxt-session=${sealed}`), config)
+    expect(session.data).toEqual({})
+  })
+
+  it('starts an empty session for a raw Fe26.3 value sealed directly with the same password', async () => {
+    const sealer = await createSealer({ secret: password, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm' })
+    const sealed = await sealer.seal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data: { role: 'admin' } })
+    const session = await getSession(event(`nuxt-session=${sealed}`), config)
+    expect(session.data).toEqual({})
+  })
+
+  it('rejects a cookie replayed under a different cookie name with the same password', async () => {
+    const first = event()
+    await updateSession(first, { ...config, name: 'a' }, { user: 'daniel' })
+
+    const cookie = sessionCookie(first, 'a').replace(/^a=/, 'b=')
+    const session = await getSession(event(cookie), { ...config, name: 'b' })
     expect(session.data).toEqual({})
   })
 })
@@ -201,9 +218,25 @@ describe('a session read from a cookie', () => {
     const second = event(original)
     await updateSession(second, config, {})
     const resealed = sessionCookie(second)
-    expect(resealed).toMatch(/^nuxt-session=Fe26\.2\*/)
+    expect(resealed).toMatch(/^nuxt-session=Fe26\.3\*/)
     expect(resealed).not.toBe(original)
     expect((await getSession(event(resealed), config)).data).toEqual({ user: 'daniel' })
+  })
+
+  it('reads an existing Fe26.2 session cookie and reseals it as Fe26.3 on write', async () => {
+    const id = globalThis.crypto.randomUUID()
+    const legacySealed = await legacyIronSeal({ nuxt: 1, id, data: { user: 'daniel' } }, password, legacyDefaults)
+
+    const readEvent = event(`nuxt-session=${legacySealed}`)
+    const loaded = await getSession(readEvent, config)
+    expect(loaded).toEqual({ id, data: { user: 'daniel' } })
+    expect(readEvent.res.headers.getSetCookie()).toEqual([])
+
+    const writeEvent = event(`nuxt-session=${legacySealed}`)
+    await updateSession(writeEvent, config, { visits: 2 })
+    const resealed = sessionCookie(writeEvent)
+    expect(resealed).toMatch(/^nuxt-session=Fe26\.3\*/)
+    expect((await getSession(event(resealed), config)).data).toEqual({ user: 'daniel', visits: 2 })
   })
 
   it('round-trips with a custom password', async () => {
@@ -211,6 +244,11 @@ describe('a session read from a cookie', () => {
     const first = event()
     await updateSession(first, custom, { user: 'daniel' })
     expect((await getSession(event(sessionCookie(first)), custom)).data).toEqual({ user: 'daniel' })
+
+    const longer = { password: new TextEncoder().encode('d'.repeat(64)) }
+    const second = event()
+    await updateSession(second, longer, { user: 'daniel' })
+    expect((await getSession(event(sessionCookie(second)), longer)).data).toEqual({ user: 'daniel' })
   })
 })
 

@@ -95,7 +95,7 @@ interface SealedSession<T extends SessionData> extends Session<T> {
  * })
  * ```
  *
- * @remarks The sealed cookie format may change in a minor release; existing sessions are read in the old format and resealed in the new one on their next write.
+ * @remarks Sessions are sealed with `Fe26.3` (AES-256-GCM + HKDF-SHA256); existing `Fe26.2` cookies from earlier releases are still read and resealed in the new format on their next write.
  *
  * @since 4.6.0
  */
@@ -193,9 +193,10 @@ function sessionsOf (event: SessionEvent): Map<string, SessionEntry> {
 }
 
 async function unsealSession<T extends SessionData> (sealed: string, config: SessionConfig): Promise<Session<T> | undefined> {
+  const name = config.name ?? DEFAULT_NAME
   const password = await resolvePassword(config)
   const unsealed = await unseal(sealed, password, {
-    ttl: config.maxAge ? config.maxAge * 1000 : 0,
+    aad: ['nuxt-session', name],
   }).catch(() => undefined) as SealedSession<T> | undefined
   if (unsealed?.nuxt === PAYLOAD_VERSION && typeof unsealed.id === 'string' && unsealed.data) {
     return { id: unsealed.id, data: unsealed.data }
@@ -207,6 +208,7 @@ async function sealSession (event: SessionEvent, config: SessionConfig, session:
   const payload: SealedSession<any> = { nuxt: PAYLOAD_VERSION, id: session.id, data: session.data }
   const sealed = await seal(payload, await resolvePassword(config), {
     ttl: config.maxAge ? config.maxAge * 1000 : 0,
+    aad: ['nuxt-session', name],
   })
 
   const options = cookieOptions(config)
