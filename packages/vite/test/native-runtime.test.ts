@@ -293,6 +293,18 @@ describe('native loader', () => {
     `)).toBe(1)
   })
 
+  it('loads the files of a server that has not started when another closes', async () => {
+    const files = { 'runtime/entry.mjs': 'export const version = __VERSION__', 'other/b.json': '' }
+    expect(await run('uninstalled', files, {}, `
+      install(manifest)
+      await load('entry.mjs')
+      loader.install(directory + '/other')
+      writeFileSync(directory + '/other/b.json', JSON.stringify({ ...manifest, id: 'b' }))
+      loader.uninstall('a', directory)
+      result = (await load('entry.mjs', 'b')).version
+    `)).toBe('1.0.0')
+  })
+
   it('uses the path of a runtime file in stack traces', async () => {
     const files = { 'runtime/entry.mjs': `export const flag = ${META}.dev\nexport const { stack } = new Error('trace')` }
     const stack = await run('stack', files, {}, `

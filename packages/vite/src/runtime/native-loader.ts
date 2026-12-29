@@ -56,7 +56,7 @@ export function install (directory: string): void {
 export function uninstall (id: string, directory: string): void {
   runtimes.delete(id)
   directories.delete(directory)
-  if (!runtimes.size) {
+  if (!directories.size) {
     hooks?.deregister()
     hooks = undefined
   }
