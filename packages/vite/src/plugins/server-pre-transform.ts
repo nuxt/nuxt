@@ -1,3 +1,4 @@
+import { IS_CSS_RE } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
 import type { Plugin } from 'vite'
 
@@ -18,6 +19,8 @@ export function ServerPreTransformPlugin (nuxt: Nuxt): Plugin | undefined {
       const { ssr } = server.environments
       if (!ssr) { return }
       ssr.warmupRequest = async (url) => {
+        // dev styles are collected as they are transformed, which needs their importer in the module graph
+        if (IS_CSS_RE.test(url)) { return }
         const module = await ssr.moduleGraph.getModuleByUrl(url)
         // a module runner keeps its evaluation of a module that is transformed again before it requests it
         if (module && (module.lastInvalidationTimestamp || module.lastHMRTimestamp)) { return }
