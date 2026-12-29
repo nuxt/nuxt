@@ -32,9 +32,18 @@ export default Object.assign((_options, nuxt) => {
     message: nuxt.options.nestedDependency.message,
     calls: (previous?.calls || 0) + 1
   }
+  nuxt.options.runtimeConfig.nestedDependencyCopies = [...nuxt.options.runtimeConfig.nestedDependencyCopies || [], '${version}']
 }, {
   getMeta: () => ({ name: 'nested-dependency', configKey: 'nestedDependency' })
 })`, { version, ...pkg })
+
+const twoEntries = (copy: string, exports: Record<string, string>): ReturnType<typeof fakePackage> => ({
+  ...fakePackage('two-entries', NOOP, { exports }),
+  ...Object.fromEntries(['first', 'second'].map(entry => [`node_modules/two-entries/${entry}.js`, `
+export default (_options, nuxt) => {
+  nuxt.options.runtimeConfig.twoEntries = [...nuxt.options.runtimeConfig.twoEntries || [], '${copy}/${entry}']
+}`])),
+})
 
 const parentModule = fakePackage('parent-module', `
 export default Object.assign(() => {}, {
@@ -111,6 +120,16 @@ export default Object.assign((options) => {
       ...prefixed('node_modules/module-layer', nestedDependency('2.0.0', { exports: undefined, main: './index.js' })),
       // has no copy of its own, so the name resolves to the one of the project
       ...fakePackage('plain-layer', `export default { modules: ['nested-dependency'] }\n`, { exports: './nuxt.config.js' }),
+      // its own copy serves both entries from one file, while they are two files in the project
+      ...fakePackage('entries-layer', `export default { modules: ['two-entries/first', 'two-entries/second'] }\n`, { exports: './nuxt.config.js' }),
+      ...prefixed('node_modules/entries-layer', twoEntries('layer', { './first': './first.js', './second': './first.js' })),
+      ...twoEntries('project', { './first': './first.js', './second': './second.js' }),
+      // depends on the entry that is not installed separately
+      ...fakePackage('entry-module', `
+export default Object.assign(() => {}, {
+  getMeta: () => ({ name: 'entry-module' }),
+  getModuleDependencies: () => ({ 'two-entries/second': {} })
+})`),
       // lists the copy of the other layer by its path
       ...fakePackage('path-layer', `
 import { fileURLToPath } from 'node:url'
@@ -509,8 +528,17 @@ describe('nested module dependencies', { concurrent: false }, () => {
       expect(nuxt!.options._installedModules.find(m => m.meta.name === 'nested-dependency')).toMatchObject({ entryPath: 'nested-dependency', resolvedPath: layerCopy })
     })
 
+    it.each([
+      ['once when several entries select it', undefined],
+      ['once when a module depends on one of the entries', ['entry-module']],
+    ])('installs the file of the layer %s', async (_, modules) => {
+      await loadProject({ extends: ['entries-layer'], modules })
+      expect(nuxt!.options.runtimeConfig.twoEntries).toEqual(['layer/first'])
+    })
+
     it('still installs the copy of the layer for a module depending on its path', async () => {
       await expect(loadProject({ extends: ['module-layer'], modules: ['nested-dependency', 'path-module'] })).resolves.toEqual({ version: '2.0.0', message: 'configured', calls: 2 })
+      expect(nuxt!.options.runtimeConfig.nestedDependencyCopies).toEqual(['3.0.0', '2.0.0'])
     })
   })
 

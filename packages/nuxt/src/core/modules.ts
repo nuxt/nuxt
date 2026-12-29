@@ -122,31 +122,34 @@ export async function resolveModules (nuxt: Nuxt) {
 
   const modulePaths = new Map<string, string>()
   const layerCopies = resolveLayerCopies(nuxt)
-  const declaredPaths = new Map<string, string>()
-  for (const module of modules.keys()) {
+  const selectedPaths = new Map<string, string>()
+  for (const module of [...modules.keys()]) {
     const path = typeof module === 'string' && resolveModuleWithOptions(module, nuxt)?.resolvedPath
-    if (typeof module === 'string' && path) {
-      declaredPaths.set(path, module)
-    }
-  }
-  const order = [...modules.keys()]
-  for (const [path, module] of declaredPaths) {
-    const layerPath = layerCopies.get(path)
-    if (!layerPath || layerPath === path) {
+    if (typeof module !== 'string' || !path) {
       continue
     }
-    modulePaths.set(module, layerPath)
-    resolvedModulePaths.delete(path)
-    resolvedModulePaths.add(layerPath)
-    // a declaration of the layer's file by path would run it again. As in `register`, the options
-    // of whichever came first apply
-    const duplicate = declaredPaths.get(layerPath)
-    if (duplicate) {
-      if (order.indexOf(duplicate) < order.indexOf(module)) {
-        modules.set(module, modules.get(duplicate)!)
-      }
-      modules.delete(duplicate)
+    const selectedPath = layerCopies.get(path) || path
+    if (selectedPath !== path) {
+      modulePaths.set(module, selectedPath)
+      resolvedModulePaths.delete(path)
+      resolvedModulePaths.add(selectedPath)
     }
+
+    const first = selectedPaths.get(selectedPath)
+    if (!first || !(modulePaths.has(first) || modulePaths.has(module))) {
+      selectedPaths.set(selectedPath, module)
+      continue
+    }
+    // selecting the layer's copy made two declarations load the same file, which would run it twice.
+    // As in `register`, the options of the first one apply
+    const [kept, dropped] = modulePaths.has(first) ? [first, module] : [module, first]
+    modules.set(kept, modules.get(first)!)
+    modules.delete(dropped)
+    if (modulePaths.delete(dropped)) {
+      // a module depending on the dropped name would otherwise install the project's copy
+      resolvedModulePaths.add(path)
+    }
+    selectedPaths.set(selectedPath, kept)
   }
 
   return {
