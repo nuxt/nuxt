@@ -8,6 +8,7 @@ import { basename, resolve } from 'pathe'
 import { joinURL, withoutLeadingSlash } from 'ufo'
 import { defineEnv } from 'unenv'
 
+import { resolveModuleDirs } from '../../webpack/src/utils/module-dirs.ts'
 import { getDevtool, getNuxtDefines, getTranspilePatterns, resolveVueRouterAlias } from '../../webpack/src/utils/options.ts'
 import { createServerExternals } from '../../webpack/src/utils/server-externals.ts'
 import { getHMRPath } from './dev-server.ts'
@@ -100,11 +101,11 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
       },
       rspack: (config) => {
         // Rsbuild has no equivalent option: prefer Nuxt's module directories when resolving packages and loaders
-        const modules = ['node_modules', ...nuxt.options.modulesDir]
+        const { resolveModules, resolveLoaderModules } = resolveModuleDirs(nuxt.options.modulesDir, import.meta.url)
         config.resolve ||= {}
-        config.resolve.modules = modules
+        config.resolve.modules = resolveModules
         config.resolveLoader ||= {}
-        config.resolveLoader.modules = modules
+        config.resolveLoader.modules = resolveLoaderModules
       },
     },
     dev: {

@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { resolve } from 'pathe'
-import '../src/impl.ts'
-import { packageDependencyDirs } from '../src/presets/base.ts'
+import { packageDependencyDirs, resolveModuleDirs } from '../src/utils/module-dirs.ts'
 
 describe('packageDependencyDirs', () => {
   let root: string
@@ -52,5 +52,38 @@ describe('packageDependencyDirs', () => {
     writeFileSync(resolve(workspacePkg, 'package.json'), '{}')
     writeFileSync(resolve(workspacePkg, 'dist/index.mjs'), '')
     expect(packageDependencyDirs(resolve(workspacePkg, 'dist/index.mjs'))).toEqual([])
+  })
+})
+
+describe('resolveModuleDirs', () => {
+  let root: string
+
+  beforeAll(() => {
+    root = realpathSync(mkdtempSync(resolve(tmpdir(), 'nuxt-module-dirs-')))
+
+    // only direct dependencies are linked at the app root under pnpm's isolated layout
+    mkdirSync(resolve(root, 'node_modules/@nuxt'), { recursive: true })
+    for (const [group, name] of [['nuxt@1.0.0', 'nuxt'], ['builder@1.0.0', '@nuxt/builder']] as const) {
+      const pkg = resolve(root, 'node_modules/.pnpm', group, 'node_modules', name)
+      mkdirSync(pkg, { recursive: true })
+      writeFileSync(resolve(pkg, 'package.json'), JSON.stringify({ name }))
+      symlinkSync(pkg, resolve(root, 'node_modules', name), 'junction')
+    }
+  })
+
+  afterAll(() => {
+    rmSync(root, { force: true, recursive: true })
+  })
+
+  it('searches the dependencies of nuxt and the builder after the project in an isolated layout', () => {
+    const modulesDir = [resolve(root, 'node_modules')]
+    const nuxtDeps = resolve(root, 'node_modules/.pnpm/nuxt@1.0.0/node_modules')
+    const builderDeps = resolve(root, 'node_modules/.pnpm/builder@1.0.0/node_modules')
+    const builderURL = pathToFileURL(resolve(builderDeps, '@nuxt/builder/dist/index.mjs')).href
+
+    expect(resolveModuleDirs(modulesDir, builderURL)).toEqual({
+      resolveModules: ['node_modules', ...modulesDir, nuxtDeps, builderDeps],
+      resolveLoaderModules: ['node_modules', ...modulesDir, builderDeps],
+    })
   })
 })
