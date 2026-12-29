@@ -22,7 +22,7 @@ interface Runtime {
   namespaces: Map<string, Namespace>
   /** Bindings whose module was not evaluated yet when they were created, because of an import cycle. */
   uninitialized: Array<() => void>
-  /** The number of times each module that is imported dynamically has failed to load. */
+  /** The number of times each module has to be evaluated again, after it failed or before it was first imported. */
   failures: Map<string, number>
   updates: number
   /** The errors of modules that could not be replaced. */
@@ -100,7 +100,7 @@ export async function loadApp (id: string): Promise<void> {
       } catch (error) {
         if (!(modules[id] as NativeModule).isLazy) { throw error }
         // only the code that imports it depends on it
-        retryLazy(runtime, id)
+        retry(runtime, id)
       }
     }
   }
@@ -126,7 +126,9 @@ export function update (id: string, modules: NativeManifest['modules']): void {
       if (typeof value === 'string') { continue }
       if (value.code === undefined) {
         namespaces.delete(module)
-      } else if (bindings.has(module)) {
+      } else if (!bindings.has(module)) {
+        retry(runtime, module)
+      } else {
         try {
           const namespace = await import(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + suffix)
           namespaces.set(module, namespace)
@@ -184,13 +186,13 @@ export async function bindLazy (id: string, module: string): Promise<void> {
   try {
     await loadWithVite(runtime, module)
   } catch (error) {
-    retryLazy(runtime, module)
+    retry(runtime, module)
     throw error
   }
 }
 
-/** Create a new binding the next time a module is imported dynamically, as Node does not evaluate one that failed again. */
-function retryLazy ({ failures }: Runtime, module: string): void {
+/** Create a new binding the next time a module is imported, as Node does not evaluate one that failed again. */
+function retry ({ failures }: Runtime, module: string): void {
   failures.set(module, (failures.get(module) ?? 0) + 1)
 }
 
@@ -205,6 +207,11 @@ function bindApp (id: string, module: Namespace): Namespace {
 
 function withRuntime (url: string, id: string): string {
   return `${url}?nuxt-runtime=${id}`
+}
+
+function getRetryQuery (module: string, failures: Runtime['failures']): string {
+  const count = failures.get(module)
+  return count ? `&retry=${count}` : ''
 }
 
 function getRuntime (id: string): Runtime | undefined {
@@ -265,8 +272,7 @@ const resolve: ResolveHookSync = (specifier, context, nextResolve) => {
   const module = modules[specifier]
   if (typeof module === 'string') { return resolveFile(module) }
   if (module) {
-    const failures = runtime.failures.get(specifier)
-    return { url: withRuntime(MODULE_PREFIX + encodeURIComponent(specifier), id) + (failures ? `&retry=${failures}` : ''), format: 'module', shortCircuit: true }
+    return { url: withRuntime(MODULE_PREFIX + encodeURIComponent(specifier), id) + getRetryQuery(specifier, runtime.failures), format: 'module', shortCircuit: true }
   }
   return resolveWithNode(packages[specifier] ?? specifier)
 }
@@ -278,7 +284,7 @@ const loadSource: LoadHookSync = (url, context, nextLoad) => {
   const { manifest } = runtime
   let source: string
   if (url.startsWith(MODULE_PREFIX)) {
-    source = genBinding(getVirtualId(url), manifest)
+    source = genBinding(getVirtualId(url), manifest, runtime.failures)
   } else if (url.startsWith(CODE_PREFIX)) {
     const { code } = manifest.modules[getVirtualId(url)] as NativeModule
     source = genConstants(code!, manifest) + code
@@ -305,7 +311,7 @@ function genConstants (code: string, { meta, constants }: NativeManifest): strin
 }
 
 /** A module whose exports are set each time the module it stands for is evaluated. */
-function genBinding (module: string, { id, modules }: NativeManifest): string {
+function genBinding (module: string, { id, modules }: NativeManifest, failures: Runtime['failures']): string {
   const { names, code, isLazy } = modules[module] as NativeModule
   const args = [JSON.stringify(id), JSON.stringify(module), `module => { ${names.map((name, index) => `_${index} = module[${JSON.stringify(name)}]`).join('; ')} }`]
   const lines = [
@@ -314,7 +320,7 @@ function genBinding (module: string, { id, modules }: NativeManifest): string {
     `export { ${names.map((name, index) => `_${index} as ${name}`).join(', ')} }`,
   ]
   if (code !== undefined) {
-    lines.push(`import * as initial from ${JSON.stringify(withRuntime(CODE_PREFIX + encodeURIComponent(module), id))}`)
+    lines.push(`import * as initial from ${JSON.stringify(withRuntime(CODE_PREFIX + encodeURIComponent(module), id) + getRetryQuery(module, failures))}`)
     args.push('() => initial')
   }
   lines.push(`register(${args.join(', ')})`)

@@ -327,6 +327,31 @@ describe('native loader', () => {
     `)).toEqual(['broken', 'fixed', 'edited', 'broken again', 'fixed again'])
   })
 
+  it.each(['#build/lazy', '#build/dependency'])('loads a module that is only imported dynamically once %s, which failed the first time, is fixed', async (broken) => {
+    const files = { 'runtime/entry.mjs': 'export const read = () => import("#build/lazy").then(module => module.value, error => error.message)' }
+    const code: Record<string, string> = {
+      '#build/lazy': 'import { dependency } from "#build/dependency"\nexport const value = "loaded " + dependency',
+      '#build/dependency': 'export const dependency = 1',
+    }
+    const getModules = (changes: Record<string, string> = {}): NativeManifest['modules'] => ({
+      '#build/dependency': { names: ['dependency'], request: '', isLazy: false, code: changes['#build/dependency'] ?? code['#build/dependency']! },
+      '#build/lazy': { names: ['value'], request: '', isLazy: true, code: changes['#build/lazy'] ?? code['#build/lazy']! },
+    })
+    const fail = (message: string) => getModules({ [broken]: `throw new Error("${message}")\nexport const value = 0, dependency = 0` })
+    expect(await run(`lazy-native-${broken.slice(7)}`, files, fail('broken'), `
+      install(manifest)
+      const { read } = await load('entry.mjs')
+      const render = () => loader.loadApp('a').then(read)
+      result = [await render()]
+      loader.update('a', ${JSON.stringify(fail('still broken'))})
+      result.push(await render())
+      loader.update('a', ${JSON.stringify(getModules())})
+      result.push(await render())
+      loader.update('a', ${JSON.stringify(getModules({ '#build/lazy': 'export const value = "edited"' }))})
+      result.push(await render())
+    `)).toEqual(['broken', 'still broken', 'loaded 1', 'edited'])
+  })
+
   it('updates a module that was imported dynamically before it failed', async () => {
     const files = { 'runtime/entry.mjs': 'export const load = () => import("#app-manifest")' }
     expect(await run('lazy-retained', files, { '#app-manifest': { ...live('id'), isLazy: true } }, `
