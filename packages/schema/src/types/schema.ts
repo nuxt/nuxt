@@ -1903,6 +1903,25 @@ export interface ConfigSchema {
     clearBuildHooks: boolean
 
     /**
+     * Load Nuxt's own runtime files with Node in the dev server, rather than transforming them with Vite.
+     *
+     * This makes the dev server start faster. Vite plugins do not run on these files, so disable it to use a plugin that
+     * changes them. The files of Nitro that do not import server code of the project are loaded with Node too. It only
+     * applies with the Vite builder, when the dev server runs in Node.
+     *
+     * @default true
+     * @example
+     * ```ts [nuxt.config.ts]
+     * export default defineNuxtConfig({
+     *   experimental: {
+     *     nativeDevRuntime: false,
+     *   },
+     * })
+     * ```
+     */
+    nativeDevRuntime: boolean
+
+    /**
      * Resolve auto-imported components in the Vue template compiler.
      *
      * Components used in `.vue` templates are imported by a `vue.compilerOptions.nodeTransforms` entry, which also applies

@@ -15,10 +15,11 @@ import escapeRE from 'escape-string-regexp'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
-import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, isInsideNodeModules, isWithinDir, resolveGlobalCss } from '@nuxt/kit/internal'
+import { IS_CSS_RE, applyForNuxtCommand, collectDevCss, getNativeRuntimeApi, isInsideNodeModules, isWithinDir, resolveGlobalCss } from '@nuxt/kit/internal'
 import type { NuxtServerRuntime } from '@nuxt/kit/internal'
 
 import { distDir, getServerReplacements, linkStaticDist } from './utils.ts'
+import { NitroNativeRuntimePlugin } from './native-runtime.ts'
 import { applyEdits } from './sourcemap.ts'
 import type { CodeEdit } from './sourcemap.ts'
 
@@ -49,7 +50,7 @@ export function setupNitroViteEnvironment (nuxt: Nuxt & { _nitro?: Nitro }, nitr
   if (nuxt.options.dev) {
     nitro.options.plugins.push(resolve(distDir, 'runtime/plugins/dev-ssr-sourcemap'))
 
-    nuxt.options.vite.plugins.push(DeferredNitroAppPlugin(), NitroDevExternalsPlugin(nuxt, nitro))
+    nuxt.options.vite.plugins.push(DeferredNitroAppPlugin(), NitroDevExternalsPlugin(nuxt, nitro), NitroNativeRuntimePlugin(nuxt))
     nuxt.options.vite.plugins.push(DevClientCssPlugin(nuxt))
 
     const globalCssCode = JSON.stringify(resolveGlobalCss(nuxt).map(e => e.url))
@@ -812,6 +813,8 @@ export function NitroVirtualBridge (nuxt: Nuxt, nitro: Nitro): VitePlugin {
     const reloadChanged = async () => {
       const environment = server?.environments.ssr
       if (!environment) { return }
+      // Nitro takes seconds to close while it reloads
+      if (await getNativeRuntimeApi(server!.config.plugins)?.refresh()) { return }
       for (const specifier in virtuals) {
         const entry = nitro.options.virtual[specifier]
         const code = typeof entry === 'function' ? await entry() : entry

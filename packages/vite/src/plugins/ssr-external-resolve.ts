@@ -1,14 +1,11 @@
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import { extname } from 'pathe'
 import { createFilter } from 'vite'
 import type { DevEnvironment, FetchResult, Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
 import { parseNodeModulePath, tryGetPackageScope } from '@nuxt/kit/internal'
 
-import { runsServerInNode } from '../utils/dev-runner.ts'
-import { isNativeRuntimeFile } from '../utils/native-runtime.ts'
-
-const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
+export const BARE_SPECIFIER_RE = /^(?![a-z][a-z\d+.-]*:)[^./\\]/i
 const QUERY_RE = /[?#].*$/
 const PACKAGE_NAME_RE = /^(?:@[^/]+\/)?[^/]+/
 const EXTERNAL_EXTENSIONS = new Set(['', '.js', '.mjs', '.cjs'])
@@ -24,7 +21,6 @@ const wrappedEnvironments = new WeakSet<DevEnvironment>()
  * external, which Vite otherwise resolves from the importer with Node resolution.
  */
 export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
-  const serverInNode = runsServerInNode(nuxt)
   return {
     name: 'nuxt:ssr-external-resolve',
     apply: () => nuxt.options.dev,
@@ -37,27 +33,13 @@ export function SSRExternalResolvePlugin (nuxt: Nuxt): Plugin {
             continue
           }
           wrappedEnvironments.add(environment)
-          const loadsNatively = serverInNode && environment.config.resolve.noExternal !== true
           const fetchModule = environment.fetchModule
           environment.fetchModule = function (id, importer, options) {
-            const native = loadsNatively && importer ? toNativeRuntime(id) : undefined
-            if (native) { return Promise.resolve(native) }
             return fetchModuleWithResolve(environment, fetchModule.bind(this), id, importer, options, packageCache)
           }
         }
       },
     },
-  }
-}
-
-const FS_PREFIX_RE = /^\/@fs(?:\/(?=[a-z]:\/)|(?=\/))/i
-
-/** Load a built Nuxt or Nitro runtime file with Node, when it needs nothing from Vite. */
-export function toNativeRuntime (id: string): FetchResult | undefined {
-  if (QUERY_RE.test(id)) { return }
-  const file = id.startsWith('file://') ? fileURLToPath(id) : id.replace(FS_PREFIX_RE, '')
-  if (isNativeRuntimeFile(file)) {
-    return { externalize: pathToFileURL(file).href, type: 'module' }
   }
 }
 

@@ -83,6 +83,23 @@ describe('warmupViteServer', () => {
     expect(result).toMatchObject({ modules: expected.length, stopped: false })
   })
 
+  it('should start from further urls, and leave out what is excluded', async () => {
+    const { environment, transformed } = createEnvironment({
+      '/app/entry.js': ['/app/a.js'],
+      '/app/a.js': [],
+      '\0virtual:thing': ['/app/b.js', '/app/a.js'],
+      '/app/b.js': [],
+    })
+
+    await warmupViteServer(environment, [`${root}/app/entry.js`], {
+      root,
+      urls: ['/@id/__x00__virtual:thing'],
+      exclude: url => url === '/app/entry.js' || url === '/app/a.js',
+    })
+
+    expect(transformed).toStrictEqual(['\0virtual:thing', '/app/b.js'])
+  })
+
   it('should handle cycles and already-transformed modules', async () => {
     const { environment, transformed } = createEnvironment({
       '/app/entry.js': ['/app/a.js'],

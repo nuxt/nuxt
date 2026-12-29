@@ -16,6 +16,7 @@ import { resolveAppEntry, resolvePostcssPlugins, useServerBuild } from '@nuxt/ki
 import { ssr, ssrEnvironment } from './shared/server.ts'
 import { clientEnvironment } from './shared/client.ts'
 import { createViteLogger, logLevelMap } from './utils/logger.ts'
+import { MANIFESTS_GLOB } from './utils/native-manifest.ts'
 import { DevErrorsDevToolsPlugin, DevErrorsPlugin, DevRequestErrorsPlugin, createDevErrorReporter, isTransformError } from './dev-errors.ts'
 import { createSourcemapIgnoreList, getAncestorModulesDirs, removeNestedDirs, sanitizeFilePath } from './utils/index.ts'
 import { resolveViteOptions } from './utils/options.ts'
@@ -38,6 +39,7 @@ import { ClientChunksPlugin } from './plugins/client-chunks.ts'
 import { VitePluginCheckerPlugin } from './plugins/vite-plugin-checker.ts'
 import { AnalyzePlugin } from './plugins/analyze.ts'
 import { DevListenerPlugin, DevServerPlugin } from './plugins/dev-server.ts'
+import { NativeRuntimePlugin, getNativeWarmup } from './plugins/native-runtime.ts'
 import { TemplateHMRPlugin } from './plugins/template-hmr.ts'
 import { EnvironmentsPlugin } from './plugins/environments.ts'
 import { ServerEntryPlugin } from './plugins/server-entry.ts'
@@ -85,7 +87,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
       ? (async () => {
           // a configured `server.fs.deny` replaces Vite's defaults
           const defaultDeny = viteConfig.server?.fs?.deny ? [] : (await resolveConfig({ configFile: false, envDir: false, logLevel: 'silent' }, 'serve')).server.fs.deny
-          return [...defaultDeny, '**/app-secret', ...getServerOutputDeny(nuxt, nitro?.options.output)]
+          return [...defaultDeny, '**/app-secret', MANIFESTS_GLOB, ...getServerOutputDeny(nuxt, nitro?.options.output)]
         })()
       : Promise.resolve(undefined),
   ])
@@ -225,6 +227,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
         ResolveExternalsPlugin(nuxt),
         SSRExternalResolvePlugin(nuxt),
         ServerPreTransformPlugin(nuxt),
+        NativeRuntimePlugin(nuxt),
         ...vue.plugins,
         ClientManifestPlugin(nuxt),
         ServerEntryPlugin(nuxt, serverEntry),
@@ -382,6 +385,7 @@ function startWarmup (nuxt: Nuxt, server: vite.ViteDevServer, entry: string, ser
       const { modules, visited, duration, stopped } = await warmupViteServer(environment, entries, {
         root: server.config.root,
         base: server.config.base,
+        ...await getNativeWarmup(environment),
         maxModules: WARMUP_MAX_MODULES,
         maxDuration,
         shouldStop: () => stop,

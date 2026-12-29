@@ -25,14 +25,14 @@ export function isDevInlineStyle (file: string): boolean {
 
 export function pushEntryScripts (ssrContext: NuxtSSRContext, scripts: Resources, rendererContext: RendererContext): void {
   ssrContext.head.push({
-    script: Object.values(scripts).map(resource => (<Script> {
+    script: Object.values(scripts).map(resource => ({
       type: resource.module ? 'module' : null,
       src: rendererContext.buildAssetsURL(resource.file),
       defer: resource.module ? null : true,
       // an async payload the entry imports has to resolve before the entry executes
       tagPosition: 'head',
       crossorigin: '',
-    })),
+    } as Script)),
   })
 }
 
