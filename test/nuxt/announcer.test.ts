@@ -169,6 +169,25 @@ describe('NuxtRouteAnnouncer', () => {
     el.unmount()
   })
 
+  it('`NuxtAnnouncer` should not override the configured politeness', async () => {
+    const el = await mountSuspended({
+      setup () {
+        const { set } = useAnnouncer({ politeness: 'assertive' })
+        return () => h('div', [
+          h(NuxtAnnouncer),
+          h('button', { 'data-testid': 'set-button', 'onClick': () => set('Changes have been saved') }),
+        ])
+      },
+    })
+
+    await el.get('[data-testid="set-button"]').trigger('click')
+    await flushPromises()
+    expect(el.get('[role="alert"]').text()).toContain('Changes have been saved')
+    expect(el.get('[role="alert"]').attributes('aria-live')).toBe('assertive')
+
+    el.unmount()
+  })
+
   it('`useAnnouncer` should re-announce an identical consecutive message', async () => {
     const messages: string[] = []
     const el = await mountSuspended({

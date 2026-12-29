@@ -2393,6 +2393,22 @@ describe.each([
     expect(announcer.politeness.value).toBe('assertive')
   })
 
+  it('should keep the current politeness when `set` is called without one', () => {
+    const announcer = useAnnouncer({ politeness: 'assertive' })
+
+    announcer.set('Uses the configured politeness')
+    expect(announcer.message.value).toBe('Uses the configured politeness')
+    expect(announcer.politeness.value).toBe('assertive')
+
+    announcer.polite('Switches to polite')
+    announcer.assertive('Switches to assertive')
+    announcer.set('Stays assertive')
+    expect(announcer.message.value).toBe('Stays assertive')
+    expect(announcer.politeness.value).toBe('assertive')
+
+    announcer.polite('Back to polite')
+  })
+
   it('should share the announcer until the last scope using it is disposed', () => {
     const scope1 = effectScope()
     const scope2 = effectScope()

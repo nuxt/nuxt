@@ -25,7 +25,7 @@ export function createAnnouncer (opts: NuxtAnnouncerOpts = {}): NuxtAnnouncer {
   let restore: ReturnType<typeof setTimeout> | undefined
   let pendingMessage: string | undefined
 
-  function set (messageValue: string = '', politenessSetting: AnnouncerPoliteness = 'polite') {
+  function set (messageValue: string = '', politenessSetting: AnnouncerPoliteness = politeness.value) {
     clearTimeout(restore)
     politeness.value = politenessSetting
     // a live region is only announced when its content changes
