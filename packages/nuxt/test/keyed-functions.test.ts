@@ -65,6 +65,14 @@ describe('keyed functions plugin', () => {
 
   const transform = createTransform({ keyedFunctions })
 
+  it.each(['my-module/runtime/fetch', '#virtual-thing'])('should match bare source %s from subdirectories', async (source) => {
+    const transform = createTransform({ keyedFunctions: [{ name: 'useKey', source, argumentLength: 1 }] })
+    const code = `import { useKey } from '${source}'\nuseKey()`
+
+    expect(await transform(code, '/app/pages/index.ts')).toContain('/* nuxt-injected */')
+    expect(await transform(code, '/app/components/nested/widget.ts')).toContain('/* nuxt-injected */')
+  })
+
   it.each([
     ['a key is already provided', 'plugin.ts', `
 import { useKey, useKeyTwo } from '#app'
