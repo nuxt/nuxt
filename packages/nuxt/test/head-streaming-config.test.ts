@@ -33,6 +33,8 @@ describe('unhead.config.mjs iifeChunkFileName', async () => {
         pages: false,
         dev,
         _prepare: prepare,
+        // `nuxt prepare` only renders this template to write it to disk
+        debug: prepare ? { templates: 'write' } : false,
         experimental: { ssrStreaming: streaming },
       },
     })
