@@ -122,13 +122,30 @@ export async function resolveModules (nuxt: Nuxt) {
 
   const modulePaths = new Map<string, string>()
   const layerCopies = resolveLayerCopies(nuxt)
+  const declaredPaths = new Map<string, string>()
   for (const module of modules.keys()) {
     const path = typeof module === 'string' && resolveModuleWithOptions(module, nuxt)?.resolvedPath
-    const layerPath = path && layerCopies.get(path)
-    if (typeof module === 'string' && path && layerPath && layerPath !== path) {
-      modulePaths.set(module, layerPath)
-      resolvedModulePaths.delete(path)
-      resolvedModulePaths.add(layerPath)
+    if (typeof module === 'string' && path) {
+      declaredPaths.set(path, module)
+    }
+  }
+  const order = [...modules.keys()]
+  for (const [path, module] of declaredPaths) {
+    const layerPath = layerCopies.get(path)
+    if (!layerPath || layerPath === path) {
+      continue
+    }
+    modulePaths.set(module, layerPath)
+    resolvedModulePaths.delete(path)
+    resolvedModulePaths.add(layerPath)
+    // a declaration of the layer's file by path would run it again. As in `register`, the options
+    // of whichever came first apply
+    const duplicate = declaredPaths.get(layerPath)
+    if (duplicate) {
+      if (order.indexOf(duplicate) < order.indexOf(module)) {
+        modules.set(module, modules.get(duplicate)!)
+      }
+      modules.delete(duplicate)
     }
   }
 

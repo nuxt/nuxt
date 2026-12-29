@@ -24,7 +24,7 @@ const recordEvaluation = (log: string, then: string) => [
   ``,
 ].join('\n')
 
-const nestedDependency = (version: string) => fakePackage('nested-dependency', `
+const nestedDependency = (version: string, pkg: Record<string, unknown> = {}) => fakePackage('nested-dependency', `
 export default Object.assign((_options, nuxt) => {
   const previous = nuxt.options.runtimeConfig.nestedDependency
   nuxt.options.runtimeConfig.nestedDependency = {
@@ -34,7 +34,7 @@ export default Object.assign((_options, nuxt) => {
   }
 }, {
   getMeta: () => ({ name: 'nested-dependency', configKey: 'nestedDependency' })
-})`, { version })
+})`, { version, ...pkg })
 
 const parentModule = fakePackage('parent-module', `
 export default Object.assign(() => {}, {
@@ -108,9 +108,14 @@ export default Object.assign((options) => {
     // a layer listing the module, with its own copy next to a hoisted one of another version
     ...prefixed('nested-deps/layers', {
       ...fakePackage('module-layer', `export default { modules: ['nested-dependency'], nestedDependency: { message: 'configured' } }\n`, { exports: './nuxt.config.js' }),
-      ...prefixed('node_modules/module-layer', nestedDependency('2.0.0')),
+      ...prefixed('node_modules/module-layer', nestedDependency('2.0.0', { exports: undefined, main: './index.js' })),
       // has no copy of its own, so the name resolves to the one of the project
       ...fakePackage('plain-layer', `export default { modules: ['nested-dependency'] }\n`, { exports: './nuxt.config.js' }),
+      // lists the copy of the other layer by its path
+      ...fakePackage('path-layer', `
+import { fileURLToPath } from 'node:url'
+export default { modules: [fileURLToPath(new URL('../module-layer/node_modules/nested-dependency/index.js', import.meta.url))] }
+`, { exports: './nuxt.config.js' }),
       // depends on the layer's copy by its path
       ...fakePackage('path-module', `
 export default Object.assign(() => {}, {
@@ -478,6 +483,7 @@ describe('nested module dependencies', { concurrent: false }, () => {
   describe('of layers', () => {
     const cwd = join(tempDir, 'nested-deps/layers')
     const projectCopy = join(cwd, 'node_modules/nested-dependency/index.js')
+    const layerCopy = join(cwd, 'node_modules/module-layer/node_modules/nested-dependency/index.js')
     const loadProject = async (config: NuxtConfig, overrides?: NuxtConfig) => {
       await writeFiles(cwd, { 'nuxt.config.json': config as Record<string, unknown> })
       nuxt = await loadNuxt({ cwd, overrides })
@@ -492,8 +498,15 @@ describe('nested module dependencies', { concurrent: false }, () => {
       ['loads the project copy when several layers declare the module as well', { extends: ['module-layer', 'plain-layer'], modules: ['nested-dependency'] }, undefined, '3.0.0'],
       ['loads the project copy when the project declares the module by path', { extends: ['module-layer'], modules: [projectCopy] }, undefined, '3.0.0'],
       ['loads the project copy when it is declared in `overrides`', { extends: ['module-layer'] }, { modules: ['nested-dependency'] }, '3.0.0'],
+      ['installs the copy of the layer once when the project declares it by path', { extends: ['module-layer'], modules: [layerCopy] }, undefined, '2.0.0'],
+      ['installs the copy of the layer once when a layer below declares it by path', { extends: ['module-layer', 'path-layer'] }, undefined, '2.0.0'],
     ])('%s', async (_, config, overrides, version) => {
       await expect(loadProject(config, overrides)).resolves.toEqual({ version, message: 'configured', calls: 1 })
+    })
+
+    it('records the entry the project imports, which differs from the one of the layer', async () => {
+      await loadProject({ extends: ['module-layer'] })
+      expect(nuxt!.options._installedModules.find(m => m.meta.name === 'nested-dependency')).toMatchObject({ entryPath: 'nested-dependency', resolvedPath: layerCopy })
     })
 
     it('still installs the copy of the layer for a module depending on its path', async () => {
