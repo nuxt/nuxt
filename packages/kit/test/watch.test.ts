@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RecoverableWatcher } from '../src/watch.ts'
 
 const mtimes = new Map<string, number>()
+const sizes = new Map<string, number>()
 
 vi.mock('node:fs/promises', () => ({
   stat: vi.fn((path: string) => {
     const mtimeMs = mtimes.get(path)
     return mtimeMs === undefined
       ? Promise.reject(Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' }))
-      : Promise.resolve({ mtimeMs })
+      : Promise.resolve({ mtimeMs, size: sizes.get(path) })
   }),
 }))
 
@@ -36,6 +37,7 @@ function createWatcher (options?: { cwd?: string }) {
 beforeEach(() => {
   vi.useFakeTimers()
   mtimes.clear()
+  sizes.clear()
 })
 
 afterEach(() => {
@@ -81,15 +83,21 @@ describe('recoverThrottledChanges', () => {
     expect(changes).toHaveLength(0)
   })
 
-  it('does not re-emit the tail of a write that was already reported', async () => {
+  it.each([
+    { name: 'a write reported when it had truncated the file', reported: { mtimeMs: 1000, size: 0 }, mtimeMs: 1002 },
+    { name: 'a write that has the mtime of its truncation', reported: { mtimeMs: 1000, size: 0 }, mtimeMs: 1000 },
+    { name: 'a save that closely follows the previous one', reported: { mtimeMs: 1000, size: 30 }, mtimeMs: 1002 },
+  ])('re-emits $name', async ({ reported, mtimeMs }) => {
     const { watcher, changes } = createWatcher()
 
-    watcher.emit('add', file, { mtimeMs: 1000 })
-    mtimes.set(file, 1005)
+    watcher.emit('change', file, reported)
+    changes.length = 0
+    mtimes.set(file, mtimeMs)
+    sizes.set(file, 30)
     watcher.emit('raw', 'change', 'index.vue', { watchedPath: dir })
     await vi.advanceTimersByTimeAsync(RECHECK_DELAY)
 
-    expect(changes).toHaveLength(0)
+    expect(changes).toEqual([[file, { mtimeMs, size: 30 }]])
   })
 
   it('does not emit for files chokidar has never reported', async () => {

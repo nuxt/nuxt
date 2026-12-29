@@ -3,13 +3,6 @@ import { join, resolve } from 'node:path'
 
 const RECHECK_DELAY = 70
 
-/**
- * A single write moves the mtime more than once (truncate, then write) and
- * chokidar may dispatch `change` off the first of those, so a mtime a hair
- * newer than the one recorded is the tail of a write that *was* reported
- * rather than one that was dropped.
- */
-const MTIME_EPSILON = 10
 const RECOVERY_FLAG = Symbol.for('nuxt:watch-recovery')
 
 /**
@@ -25,6 +18,7 @@ export interface RecoverableWatcher {
 
 interface TrackedFile {
   mtimeMs: number
+  size: number | undefined
   /** the path in the namespace chokidar emits, which is relative when `cwd` is set */
   path: string
 }
@@ -85,15 +79,15 @@ export function recoverThrottledChanges (watcher: RecoverableWatcher): () => voi
     return tracked.has(parent) ? parent : undefined
   }
 
-  const track = (path: string, stats?: { mtimeMs?: number | bigint }) => {
+  const track = (path: string, stats?: { mtimeMs?: number | bigint, size?: number | bigint }) => {
     if (disposed) { return }
     const key = toKey(path)
     if (stats?.mtimeMs != null) {
-      tracked.set(key, { mtimeMs: Number(stats.mtimeMs), path })
+      tracked.set(key, { mtimeMs: Number(stats.mtimeMs), size: stats.size == null ? undefined : Number(stats.size), path })
       return
     }
     void stat(key).then((s) => {
-      if (!disposed) { tracked.set(key, { mtimeMs: Number(s.mtimeMs), path }) }
+      if (!disposed) { tracked.set(key, { mtimeMs: Number(s.mtimeMs), size: s.size, path }) }
     }, () => {})
   }
 
@@ -132,8 +126,10 @@ export function recoverThrottledChanges (watcher: RecoverableWatcher): () => voi
         const previous = tracked.get(file)
         if (!previous) { return }
         const mtimeMs = Number(stats.mtimeMs)
-        tracked.set(file, { mtimeMs, path: previous.path })
-        if (mtimeMs - previous.mtimeMs <= MTIME_EPSILON) { return }
+        tracked.set(file, { mtimeMs, size: stats.size, path: previous.path })
+        // a save truncates the file before writing it, and both can share an mtime
+        const resized = previous.size !== undefined && stats.size !== previous.size
+        if (mtimeMs <= previous.mtimeMs && !resized) { return }
         watcher.emit('change', previous.path, stats)
         watcher.emit('all', 'change', previous.path, stats)
       }, () => {})

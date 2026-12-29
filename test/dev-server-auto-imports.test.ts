@@ -1,13 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'pathe'
 import { $fetch, useTestContext } from '@nuxt/test-utils/e2e'
-import type { Nitro } from 'nitro/types'
-import type { Nuxt } from 'nuxt/schema'
 
 import { isDev, isNitropack, isWebpack, projectSuffix, runsOncePerEnvInMatrix } from './matrix'
 import { copyFixture, editFixture } from './fixture-copy'
+import { probeDevServer } from './dev-server-probe'
 import { setupFixture } from './utils'
 
 const runs = isDev && !isWebpack && !isNitropack && runsOncePerEnvInMatrix
@@ -43,6 +42,8 @@ if (runs) {
   }
 }
 
+const probe = runs ? probeDevServer(fixtureURL) : undefined
+
 await setupFixture(fixtureURL, runs)
 
 describe.skipIf(!runs)('dev server auto-imports watch', () => {
@@ -53,12 +54,8 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
     const nuxt = useTestContext().nuxt!
     return readFileSync(join(nuxt.options.typesDir || nuxt.options.buildDir, file), 'utf8')
   }
-  const onReload = vi.fn()
-
-  beforeAll(() => {
-    const nitro = (useTestContext().nuxt as (Nuxt & { _nitro?: Nitro }) | undefined)?._nitro
-    nitro?.hooks.hook('build:reload', onReload)
-  })
+  // the types are written while Vite reloads the routes, so a response can precede them
+  const lastWrittenType = 'types/app-server-imports.d.ts'
 
   afterEach(async () => {
     fixture.restore()
@@ -74,11 +71,15 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       () => $fetch<{ keys: string[] }>('/api/via-imports').then(r => r.keys).catch(() => null),
       { timeout: 15_000 },
     ).not.toContain('useAdded')
-    onReload.mockClear()
+    await expect.poll(() => {
+      const types = readServerType(lastWrittenType)
+      return ['useAdded', 'useGreeting', 'useRemovable'].filter(name => types.includes(name))
+    }, { timeout: 15_000 }).toEqual(['useGreeting', 'useRemovable'])
   })
 
   it('injects newly added exports on `change` and updates generated types', async () => {
     await expect($fetch('/api/late-import')).rejects.toThrow()
+    const reloads = probe!.reloads()
 
     fixture.write('server/utils/greeting.ts', 'export const useGreeting = () => \'hello-v1\'\nexport const useAdded = () => \'added-value\'\n')
 
@@ -86,10 +87,11 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       () => $fetch<{ added: string }>('/api/late-import').catch(() => null),
       { timeout: 15_000 },
     ).toEqual({ added: 'added-value' })
+    await expect.poll(() => probe!.reloads(), { timeout: 15_000 }).toBeGreaterThan(reloads)
 
+    await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).toContain('useAdded')
     expect(readServerType('types/server-globals.d.ts')).toContain('useAdded')
     expect(readServerType('types/server-imports.d.ts')).toContain('useAdded')
-    expect(readServerType('types/app-server-imports.d.ts')).toContain('useAdded')
 
     fixture.write('shared/utils/shared.ts', 'export const useSharedHelper = () => \'shared-v1\'\nexport const useSharedAdded = () => \'shared-added\'\n')
 
@@ -98,7 +100,7 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       { timeout: 15_000 },
     ).toContain('useSharedAdded')
 
-    expect(readBuildType('types/shared-imports.d.ts')).toContain('useSharedAdded')
+    await expect.poll(() => readBuildType('types/shared-imports.d.ts'), { timeout: 15_000 }).toContain('useSharedAdded')
     expect(readServerType('types/server-globals.d.ts')).toContain('useSharedAdded')
   })
 
@@ -116,10 +118,10 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
 
     const keys = (await $fetch<{ keys: string[] }>('/api/via-imports')).keys
     expect(keys).not.toContain('useGreeting')
+    await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).toContain('useRenamedGreeting')
     expect(readServerType('types/server-globals.d.ts')).toContain('useRenamedGreeting')
     expect(readServerType('types/server-globals.d.ts')).not.toContain('useGreeting')
     expect(readServerType('types/server-imports.d.ts')).toContain('useRenamedGreeting')
-    expect(readServerType('types/app-server-imports.d.ts')).toContain('useRenamedGreeting')
   })
 
   it('invalidates cached consumers when a util file is added', async () => {
@@ -139,9 +141,9 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       { timeout: 15_000 },
     ).toContain('useAdded')
 
+    await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).toContain('useAdded')
     expect(readServerType('types/server-globals.d.ts')).toContain('useAdded')
     expect(readServerType('types/server-imports.d.ts')).toContain('useAdded')
-    expect(readServerType('types/app-server-imports.d.ts')).toContain('useAdded')
   })
 
   it('invalidates cached `#imports/server` consumers when a util file is unlinked', async () => {
@@ -156,37 +158,34 @@ describe.skipIf(!runs)('dev server auto-imports watch', () => {
       { timeout: 15_000 },
     ).not.toContain('useRemovable')
 
+    await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).not.toContain('useRemovable')
     expect(readServerType('types/server-globals.d.ts')).not.toContain('useRemovable')
     expect(readServerType('types/server-imports.d.ts')).not.toContain('useRemovable')
-    expect(readServerType('types/app-server-imports.d.ts')).not.toContain('useRemovable')
   })
 
   it('does not reload Nitro on body-only or type-only edits', async () => {
     await expect($fetch('/api/auto-import')).resolves.toEqual({ greeting: 'hello-v1', shared: 'shared-v1' })
-    onReload.mockClear()
+    const reloads = probe!.reloads()
 
-    fixture.replace('server/utils/greeting.ts', 'hello-v1', 'hello-v2')
+    fixture.writeAtomic('server/utils/greeting.ts', fixture.read('server/utils/greeting.ts').replace('hello-v1', 'hello-v2'))
     await expect.poll(
       () => $fetch<{ greeting: string }>('/api/auto-import').then(r => r.greeting),
       { timeout: 15_000 },
     ).toBe('hello-v2')
-    expect(onReload).not.toHaveBeenCalled()
+    expect(probe!.reloads()).toBe(reloads)
 
-    fixture.write('server/types/info.ts', 'export interface ServerInfo { id: string }\nexport interface AddedServerInfo { ok: boolean }\n')
-    await expect.poll(
-      () => readServerType('types/server-globals.d.ts'),
-      { timeout: 15_000 },
-    ).toContain('AddedServerInfo')
+    fixture.writeAtomic('server/types/info.ts', 'export interface ServerInfo { id: string }\nexport interface AddedServerInfo { ok: boolean }\n')
+    await expect.poll(() => readServerType(lastWrittenType), { timeout: 15_000 }).toContain('AddedServerInfo')
+    expect(readServerType('types/server-globals.d.ts')).toContain('AddedServerInfo')
     expect(readServerType('types/server-imports.d.ts')).toContain('AddedServerInfo')
-    expect(readServerType('types/app-server-imports.d.ts')).toContain('AddedServerInfo')
-    expect(onReload).not.toHaveBeenCalled()
+    expect(probe!.reloads()).toBe(reloads)
 
-    fixture.write('shared/types/shared.ts', 'export interface SharedInfo { name: string }\nexport interface AddedSharedInfo { count: number }\n')
+    fixture.writeAtomic('shared/types/shared.ts', 'export interface SharedInfo { name: string }\nexport interface AddedSharedInfo { count: number }\n')
     await expect.poll(
       () => readBuildType('types/shared-imports.d.ts'),
       { timeout: 15_000 },
     ).toContain('AddedSharedInfo')
     expect(readServerType('types/server-globals.d.ts')).toContain('AddedSharedInfo')
-    expect(onReload).not.toHaveBeenCalled()
+    expect(probe!.reloads()).toBe(reloads)
   })
 })

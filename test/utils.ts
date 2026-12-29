@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { expect } from 'vitest'
+import { beforeAll, expect } from 'vitest'
 import type { Page } from 'playwright-core'
 import { parse, unflatten } from 'devalue'
 import { reactive, ref, shallowReactive, shallowRef } from 'vue'
@@ -12,6 +12,7 @@ import { isCI, isWindows } from 'std-env'
 import { defu } from 'defu'
 
 import { isDev, serverBuilderConfig } from './matrix'
+import { closeInProcessNuxt } from './single-dev-server'
 
 /** Absolute path of `test/fixtures/<name>`. */
 export function fixturePath (name: string) {
@@ -35,6 +36,7 @@ export async function setupFixture (fixture: string | URL, runs: boolean, option
     serverStartTimeout: 240 * 1000,
     ...options,
   })
+  beforeAll(() => closeInProcessNuxt(useTestContext()))
 }
 
 /**
