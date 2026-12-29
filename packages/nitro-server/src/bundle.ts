@@ -36,6 +36,7 @@ import { keepCachedIslandQuery, normalizeLegacyRouteRules, routeRulesRoutingPlug
 import { APP_CONFIG_SCHEMA_ID, RUNTIME_CONFIG_SCHEMA_ID, getAppConfigSchemaModule, getRuntimeConfigSchemaModule, runtimeConfigPlugin } from './runtime-config.ts'
 import { ServerAutoImportsPlugin, serverImportSourcesPlugin, serverImportsModulePlugin } from './auto-imports-plugin.ts'
 import { unheadDedupePlugin } from './unhead.ts'
+import { vueCompilerMockPlugin } from './vue-compiler-mock.ts'
 import { createNitroFallbackResolvePlugin, createNitroVirtualImporterResolvePlugin, getNitroPackageResolutions } from './nitro-resolve.ts'
 import { serverImportsBase } from './imports.ts'
 import { resolveNitroRuntimeConfig, resolveNitroTracingChannel } from './options.ts'
@@ -452,16 +453,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
 
       '#internal/nuxt/host': hostRuntime,
 
-      // Vue 3 mocks
-      ...nuxt.options.vue.runtimeCompiler
-        ? {}
-        : {
-            'estree-walker': mockProxy,
-            '@babel/parser': mockProxy,
-            '@vue/compiler-core': mockProxy,
-            '@vue/compiler-dom': mockProxy,
-            '@vue/compiler-ssr': mockProxy,
-          },
       '@vue/devtools-api': resolveModulePath('vue-devtools-stub', { from: import.meta.url }),
 
       // Nuxt aliases
@@ -640,6 +631,9 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   nitroConfig.rollupConfig!.plugins!.push(runtimeConfigPlugin(resolve(distDir, 'runtime/runtime-config'), { strict: !nuxt.options.dev }))
   nitroConfig.virtual![RUNTIME_CONFIG_SCHEMA_ID] = () => getRuntimeConfigSchemaModule(nuxt, nitro)
   nitroConfig.rollupConfig!.plugins!.push(unheadDedupePlugin(nuxt.options.appDir))
+  if (!nuxt.options.vue.runtimeCompiler) {
+    nitroConfig.rollupConfig!.plugins!.push(vueCompilerMockPlugin(mockProxy))
+  }
 
   nitroConfig.rollupConfig!.plugins!.push(routeRulesRoutingPlugin(() => nitro, {
     fold: !nuxt.options.router.options.sensitive,
