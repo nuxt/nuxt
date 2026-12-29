@@ -55,6 +55,17 @@ describe('loadNuxtConfig', () => {
     expect(config._layers.map(layer => layer.config.rootDir)).toEqual([rootDir])
   }))
 
+  it('should not duplicate a local layer reached through a symlinked project root', () => withTempDir({
+    'layers/theme/nuxt.config.ts': 'export default {}',
+  }, async (dir) => {
+    const theme = join(dir, 'layers/theme')
+    const rootDir = join(dir, 'alias')
+    await symlink(theme, rootDir, 'junction')
+    const config = await loadNuxtConfig({ cwd: dir, overrides: { rootDir } })
+    expect(config.rootDir).toBe(rootDir)
+    expect(config._layers.map(layer => layer.config.rootDir)).toEqual([theme])
+  }))
+
   it('should add named aliases for local layers', async () => {
     const config = await loadNuxtConfig({ cwd: layerFixture })
     for (const alias in config.alias) {

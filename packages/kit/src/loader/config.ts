@@ -613,7 +613,8 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
 
   // Without a nuxt.config, c12 can return local layers but omit the project itself.
   const rootDir = resolve(nuxtConfig.rootDir!)
-  if (!_layers.some(layer => layer.cwd === cwd || layer.config?.rootDir === rootDir)) {
+  const projectDir = tryRealPath(rootDir)
+  if (!_layers.some(layer => layer.cwd === cwd || (layer.config?.rootDir && tryRealPath(layer.config.rootDir) === projectDir))) {
     const { srcDir, serverDir, dir, future } = nuxtConfig
     _layers.unshift({
       cwd,
