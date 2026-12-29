@@ -32,6 +32,29 @@ function useWorkspaceDir (name: string, files: FixtureFiles = {}) {
 }
 
 describe('loadNuxtConfig', () => {
+  it('should use the app directory for the project layer without a nuxt.config', () => withTempDir({
+    'app/app.vue': '<template />',
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir })
+    expect(config._layers.map(layer => layer.config.srcDir)).toEqual([join(dir, 'app')])
+  }))
+
+  it('should keep the project layer first without a nuxt.config when local layers exist', () => withTempDir({
+    'layers/theme/nuxt.config.ts': 'export default {}',
+    'layers/theme/app/app.vue': '<template />',
+  }, async (dir) => {
+    const config = await loadNuxtConfig({ cwd: dir, overrides: { srcDir: 'src' } })
+    expect(config._layers.map(layer => layer.config.srcDir)).toEqual([join(dir, 'src'), join(dir, 'layers/theme/app')])
+  }))
+
+  it('should not duplicate a local layer used as the project root', () => withTempDir({
+    'layers/theme/nuxt.config.ts': 'export default {}',
+  }, async (dir) => {
+    const rootDir = join(dir, 'layers/theme')
+    const config = await loadNuxtConfig({ cwd: dir, overrides: { rootDir: rootDir + '/' } })
+    expect(config._layers.map(layer => layer.config.rootDir)).toEqual([rootDir])
+  }))
+
   it('should add named aliases for local layers', async () => {
     const config = await loadNuxtConfig({ cwd: layerFixture })
     for (const alias in config.alias) {
