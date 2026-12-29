@@ -140,13 +140,12 @@ function segmentToProbe (segment: string, probeSegment: string, paramRE: RegExp)
     if (constraintLength > 2 || (char === '(' && length > 2)) { constrained = true }
     index += length
     index += constraintLength
-    index += ROU3_MODIFIER_RE.exec(segment.slice(index))?.[0].length ?? 0
+    if (ROU3_MODIFIER_RE.test(segment.slice(index))) {
+      constrained = true
+      index++
+    }
   }
   return { probe, dynamic, constrained }
-}
-
-function patternToProbePath (pattern: string, probeSegment: string, paramRE: RegExp): string {
-  return pattern.split('/').map(segment => segmentToProbe(segment, probeSegment, paramRE).probe).join('/')
 }
 
 const TRAILING_SLASH_RE = /\/$/
@@ -179,28 +178,67 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInst
   const isPathCovered = (path: string) =>
     options.isCovered(defu({} as RouteRuleConfig, ...routeRules.matchAll('', path).reverse()))
 
-  // A dynamic pattern serves a subset of the region below its first dynamic
-  // segment (`/products/*` and `/products/*/reviews` both live under
-  // `/products`), so it only counts when that whole region is covered with no
-  // more specific rule carving out an exception.
+  const toProbe = (segment: string) => segmentToProbe(segment, PROBE_SEGMENT, paramRE)
+  let longestRule = 0
+  const rules = routeRules.routes.map(({ route }) => {
+    const parts = route.replace(TRAILING_SLASH_RE, '').split('/')
+    longestRule = Math.max(longestRule, parts.length)
+    const segments = parts.map(toProbe)
+    // Constraints and param modifiers can change how many segments a rule
+    // consumes. Only its literal prefix can safely rule out an overlap.
+    const prefix = segments.some(segment => segment.constrained)
+      ? segments.slice(0, segments.findIndex(segment => segment.dynamic))
+      : undefined
+    const wildcard = parts.findIndex(part => part.startsWith('**'))
+    return { segments, prefix, wildcard: wildcard === -1 ? parts.indexOf('*') : wildcard }
+  })
+
+  function depthIsCovered (page: string[]): boolean {
+    if (!isPathCovered(page.join('/') || '/')) { return false }
+    for (const { segments, wildcard, prefix } of rules) {
+      if (prefix) {
+        if (prefix.every((segment, i) => page[i] === PROBE_SEGMENT || page[i] === segment.probe)) { return false }
+        continue
+      }
+      // Align both sides of a wildcard with the page. The router decides whether
+      // a single `*` can actually span this many segments on the current server.
+      const extra = page.length - segments.length
+      if (wildcard === -1 ? extra !== 0 : extra < -1) { continue }
+      // Keep the page's literals and fill its dynamic slots with the rule's
+      // literals, e.g. /blog/:slug and /:section/edit intersect at /blog/edit.
+      let probe: string[] | undefined
+      let overlaps = true
+      for (const [i, segment] of segments.entries()) {
+        if (i === wildcard) { continue }
+        const index = wildcard !== -1 && i > wildcard ? i + extra : i
+        if (page[index] === PROBE_SEGMENT && segment.probe !== PROBE_SEGMENT) {
+          probe ||= page.slice()
+          probe[index] = segment.probe
+        } else if (!segment.dynamic && segment.probe !== page[index]) {
+          overlaps = false
+          break
+        }
+      }
+      if (overlaps && probe && !isPathCovered(probe.join('/') || '/')) { return false }
+    }
+    return true
+  }
+
   function patternIsCovered (pattern: string): boolean {
-    const segments = pattern.split('/').map(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE))
-    const dynamicAt = segments.findIndex(segment => segment.dynamic)
-    if (dynamicAt === -1) {
-      const path = segments.map(segment => segment.probe).join('/')
-      return isPathCovered(path.length > 1 ? path.replace(TRAILING_SLASH_RE, '') : path)
+    const parts = pattern.replace(TRAILING_SLASH_RE, '').split('/')
+    const catchAll = parts.at(-1) === '**'
+    if (catchAll) { parts.pop() }
+    const segments = parts.map(toProbe)
+    const page = segments.map(segment => segment.probe)
+    if (!catchAll) {
+      return segments.some(segment => segment.dynamic) ? depthIsCovered(page) : isPathCovered(page.join('/') || '/')
     }
-    const prefix = segments.slice(0, dynamicAt).map(segment => segment.probe).join('/') || '/'
-    const probe = (prefix === '/' ? '' : prefix) + '/' + PROBE_SEGMENT
-    if (!isPathCovered(probe)) { return false }
-    // rule keys are raw rou3 patterns, so the region filter compares them against the raw prefix
-    const rawPrefix = pattern.split('/').slice(0, dynamicAt).join('/') || '/'
-    const within = rawPrefix === '/' ? '/' : rawPrefix + '/'
-    for (const { route } of routeRules.routes) {
-      if (route !== rawPrefix && !route.startsWith(within)) { continue }
-      if (route.split('/').some(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE).constrained)) { return false }
-      if (!isPathCovered(patternToProbePath(route, PROBE_SEGMENT, paramRE))) { return false }
-    }
+    // A catch-all includes its base. Fixed-length rules can cover consecutive
+    // depths, so also check one level beyond the longest rule.
+    do {
+      if (!depthIsCovered(page)) { return false }
+      page.push(PROBE_SEGMENT)
+    } while (page.length <= longestRule + 1)
     return true
   }
 

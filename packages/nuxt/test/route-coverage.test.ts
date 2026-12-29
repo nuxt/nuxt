@@ -30,6 +30,77 @@ function isCovered (nitro: Nitro, pages: NuxtPage[], matching = getRouteRulesMat
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
 
 describe('markPagesCoveredByRouteRule', () => {
+  it.each([
+    '/blog/:category()/:slug()',
+    '/blog/:slug()/edit',
+    '/blog/:slug(.*)*',
+  ])('should not cover %s with a single-segment param', (path) => {
+    const nitro = createNitro({ '/blog/:x': { ssr: false } })
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
+  })
+
+  it('should preserve the static suffix when probing a dynamic page', () => {
+    const nitro = createNitro({ '/blog/:x/edit': { ssr: false } })
+    const path = '/blog/:slug()/edit'
+    expect(isCovered(nitro, [{ path, file: 'edit.vue' }]).get(path)).toBe(true)
+  })
+
+  it('should check beyond the deepest fixed-length rule for a catch-all page', () => {
+    const nitro = createNitro({
+      '/blog': { ssr: false },
+      '/blog/:x': { ssr: false },
+      '/blog/:x/:y': { ssr: false },
+    })
+    const path = '/blog/:slug(.*)*'
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
+  })
+
+  it('should check the base of a catch-all exception even when a param covers its children', () => {
+    const nitro = createNitro({
+      '/**': { ssr: false },
+      '/a/**': { ssr: true },
+      '/a/:x': { ssr: false },
+    })
+    const path = '/:slug(.*)*'
+    expect(isCovered(nitro, [{ path, file: 'slug.vue' }]).get(path)).toBe(false)
+  })
+
+  it.each(['/*/ssr', '/:section/render'])('should check %s for exceptions under a static prefix', (route) => {
+    const nitro = createNitro({ '/**': { ssr: false }, [route]: { ssr: true } })
+    const path = '/blog/:slug()'
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
+  })
+
+  it('should resolve overlapping rules under the page prefix', () => {
+    const nitro = createNitro({
+      '/blog/**': { ssr: false },
+      '/:section/dashboard': { headers: { 'x-test': '1' } },
+    })
+    const path = '/blog/:slug()'
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(true)
+  })
+
+  it.each([
+    ['/blog/:x?/edit', '/blog/:slug()'],
+    ['/blog/:x+/edit', '/blog/:category()/:slug()/:action()'],
+  ])('should account for variable-length exceptions such as %s', (route, path) => {
+    const nitro = createNitro({ '/**': { ssr: false }, [route]: { ssr: true } })
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
+  })
+
+  it.each([
+    ['/docs/:category()/:slug()', { '/docs/:x': { noScripts: true } }],
+    ['/docs/:slug(.*)*', { '/docs/:x': { noScripts: true } }],
+    ['/blog/:slug()', { '/**': { noScripts: true }, '/:section/interactive': { noScripts: false } }],
+  ] as const)('should keep client scripts for %s when only some paths have noScripts', (path, rules) => {
+    const covered = markPagesCoveredByRouteRule([{ path, file: 'page.vue' }], createNitro(rules), {
+      matching: getRouteRulesMatching(undefined),
+      isCovered: rule => !!rule.noScripts,
+      mark: () => {},
+    })
+    expect(covered).toBe(false)
+  })
+
   it('should not report coverage from a literal rule matching the probe segment', () => {
     const nitro = createNitro({
       '/**': { ssr: true },
