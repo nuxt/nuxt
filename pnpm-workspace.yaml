@@ -65,7 +65,6 @@ minimumReleaseAgeExclude:
   - unenv
   - unstorage
   - unwasm
-  - magic-string@1.5.3
   - rspack-vue-loader@17.7.3
   - c12@4.0.0-rc.5
   - '@flakiness/vitest@1.14.0'
