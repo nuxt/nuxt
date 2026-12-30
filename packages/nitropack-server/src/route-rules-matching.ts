@@ -12,6 +12,7 @@ import {
   findCaseDependentRouteRuleKeyPart,
   isWildcardRedirect,
   normalizeRouteRulePath,
+  replaceStarSegments,
   resolveRoutePathDotSegments,
   resolveRouteRules,
   resolveRouteRulesRoutes,
@@ -147,7 +148,7 @@ export const routeRulesMatching: RouteRulesMatching = {
   parseRoute: route => ({ method: '', path: route.route }),
   resolvePageRoutes: routes => routes,
   createRouter: (routes, fold, onDuplicate) => createNormalizedRouteRulesRouter(routes, '', fold, onDuplicate),
-  createRawRouter: routes => createRouteRulesRouter(routes, ''),
+  createRawRouter: routes => createRouteRulesRouter(routes.map(route => ({ ...route, route: replaceStarSegments(route.route) })), ''),
   resolveRouteRules,
   createPatternMatcher (patterns, fold) {
     const router = createRouter<true>()

@@ -9,6 +9,7 @@ import type { Nitro } from 'nitropack/types'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
+import { markPagesCoveredByRouteRule } from '../../nuxt/src/pages/route-coverage.ts'
 import { getRouteRulesModule, resolveServerHandlerRoutes, routeRulesMatching } from '../src/route-rules-matching.ts'
 
 const nitroV3Matching = getRouteRulesMatching(undefined)
@@ -196,5 +197,22 @@ describe('nitropack route rule matching', () => {
       ['/__nuxt_error', 'all', true],
       ['/**', 'all', true],
     ])
+  })
+})
+
+describe('page coverage', () => {
+  const isCovered = (path: string, routeRules: Record<string, { ssr: boolean }>) =>
+    markPagesCoveredByRouteRule([{ path, file: 'page.vue' }], { options: { routeRules } } as unknown as NitroInstance, {
+      matching: routeRulesMatching,
+      isCovered: rules => rules.ssr === false,
+      mark: () => {},
+    })
+
+  it.each(['/shop', '/shop/:slug?', '/shop/:slug(.*)*', '/shop/:category()/:slug()'])('should not cover %s with a `*` that matches exactly one segment', (path) => {
+    expect(isCovered(path, { '/shop/*': { ssr: false } })).toBe(false)
+  })
+
+  it('should cover a single-segment page with a `*`', () => {
+    expect(isCovered('/shop/:slug()', { '/shop/*': { ssr: false } })).toBe(true)
   })
 })

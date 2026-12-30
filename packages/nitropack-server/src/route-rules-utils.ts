@@ -75,6 +75,11 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
     .replace(STAR_SEGMENT_RE, '/:_')
 }
 
+/** Turn each `*` segment of a route pattern into a param, so it matches exactly one segment, as in nitropack. */
+export function replaceStarSegments (pattern: string): string {
+  return pattern.replace(STAR_SEGMENT_RE, '/:_')
+}
+
 const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
 const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}(?:\+|%2b)/i
 const ENCODED_NUL_RE = /%00/
