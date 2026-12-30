@@ -3,12 +3,12 @@ import { normalize } from 'pathe'
 import { withoutTrailingSlash } from 'ufo'
 import { describe, expect, it } from 'vitest'
 import type { Nitro, RouteRuleConfig } from 'nitro/types'
-import type { NitroInstance, NuxtPage } from 'nuxt/schema'
+import type { NitroInstance, Nuxt, NuxtPage } from 'nuxt/schema'
 
 import { getRouteRulesMatching } from '@nuxt/kit/internal'
 import type { RouteRulesMatching } from '@nuxt/kit/internal'
 import { loadNuxt } from '../src/index.ts'
-import { markPagesCoveredByRouteRule } from '../src/pages/route-coverage.ts'
+import { markPagesCoveredByRouteRule, markPagesForRouteRules } from '../src/pages/route-coverage.ts'
 
 function createNitro (rules: Record<string, RouteRuleConfig>) {
   const routes = Object.entries(rules).map(([route, data]) => ({ route, method: '', data }))
@@ -21,6 +21,7 @@ function isCovered (nitro: Nitro, pages: NuxtPage[], matching = getRouteRulesMat
   const marks = new Map<string, boolean>()
   markPagesCoveredByRouteRule(pages, nitro, {
     matching,
+    rule: 'ssr',
     isCovered: rules => rules.ssr === false,
     mark: (_page, covered, resolvedPath) => { marks.set(resolvedPath, covered) },
   })
@@ -29,7 +30,50 @@ function isCovered (nitro: Nitro, pages: NuxtPage[], matching = getRouteRulesMat
 
 const pagesFixtureDir = withoutTrailingSlash(normalize(fileURLToPath(new URL('./pages-fixture', import.meta.url))))
 
+describe('markPagesForRouteRules', () => {
+  it('can still omit scripts for a page with a different static suffix', () => {
+    const nuxt = { options: { srcDir: pagesFixtureDir, router: { options: { sensitive: true } } } } as unknown as Nuxt
+    const page = { path: '/docs/:id()/edit', file: 'edit.vue' }
+    const nitro = createNitro({
+      '/docs/:id/:action': { noScripts: true },
+      '/docs/tech/preview': { noScripts: false },
+    })
+    expect(markPagesForRouteRules(nuxt, [page], nitro).get(page)).toBe('noScripts')
+  })
+
+  it.each([false, true])('respects router.options.sensitive (%s) when checking exceptions', (sensitive) => {
+    const nuxt = { options: { srcDir: pagesFixtureDir, router: { options: { sensitive } } } } as unknown as Nuxt
+    const blog = { path: '/blog/:category()/:slug()', file: 'blog.vue' }
+    const docs = { path: '/Docs/:category()/:slug()', file: 'docs.vue' }
+    const nitro = createNitro({
+      '/blog/:a/:b': { ssr: false },
+      '/Blog/:a/preview': { ssr: true },
+      '/Docs/:a/:b': { noScripts: true },
+      '/docs/:a/preview': { noScripts: false },
+    })
+
+    const restricted = markPagesForRouteRules(nuxt, [blog, docs], nitro)
+    expect(restricted.get(blog)).toBe(sensitive ? 'spaOnly' : undefined)
+    expect(restricted.get(docs)).toBe(sensitive ? 'noScripts' : undefined)
+  })
+})
+
 describe('markPagesCoveredByRouteRule', () => {
+  it.each([
+    [true, { headers: { 'x-test': '1' } }],
+    [false, { ssr: true, noScripts: false }],
+  ])('should only keep coverage (%s) when an overlapping constrained rule sets %o', (expected, data) => {
+    const pages = [{ path: '/blog/:slug()', file: 'blog.vue' }]
+    const exception = { '/:section(blog|docs)/**': data }
+    expect(isCovered(createNitro({ '/blog/**': { ssr: false }, ...exception }), pages).get('/blog/:slug()')).toBe(expected)
+    expect(markPagesCoveredByRouteRule(pages, createNitro({ '/blog/**': { noScripts: true }, ...exception }), {
+      matching: getRouteRulesMatching(undefined),
+      rule: 'noScripts',
+      isCovered: rule => !!rule.noScripts,
+      mark: () => {},
+    })).toBe(expected)
+  })
+
   it.each([
     '/blog/:category()/:slug()',
     '/blog/:slug()/edit',
@@ -81,8 +125,8 @@ describe('markPagesCoveredByRouteRule', () => {
   })
 
   it.each([
-    ['/blog/:x?/edit', '/blog/:slug()'],
-    ['/blog/:x+/edit', '/blog/:category()/:slug()/:action()'],
+    ['/blog/:x?', '/:section()'],
+    ['/blog/:x+', '/:section()/:slug()/:action()'],
   ])('should account for variable-length exceptions such as %s', (route, path) => {
     const nitro = createNitro({ '/**': { ssr: false }, [route]: { ssr: true } })
     expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
@@ -95,16 +139,55 @@ describe('markPagesCoveredByRouteRule', () => {
   ] as const)('should keep client scripts for %s when only some paths have noScripts', (path, rules) => {
     const covered = markPagesCoveredByRouteRule([{ path, file: 'page.vue' }], createNitro(rules), {
       matching: getRouteRulesMatching(undefined),
+      rule: 'noScripts',
       isCovered: rule => !!rule.noScripts,
       mark: () => {},
     })
     expect(covered).toBe(false)
   })
 
+  it.each([
+    ['/blog/:category()/:slug()', '/blog/_:x/:y'],
+    ['/blog/:category()/:slug()', '/blog/%:x/:y'],
+    ['/blog/:slug()', '/blog/_:x'],
+    ['/blog/:slug()', '/blog/__nuxt:x'],
+    ['/blog/:slug()', '/blog/_:x.:y'],
+    ['/blog/:slug()', '/blog/*_'],
+  ])('should not cover %s with the partly literal rule %s', (path, route) => {
+    const pages = [{ path, file: 'blog.vue' }]
+    expect(isCovered(createNitro({ [route]: { ssr: false } }), pages).get(path)).toBe(false)
+    expect(markPagesCoveredByRouteRule(pages, createNitro({ [route]: { noScripts: true } }), {
+      matching: getRouteRulesMatching(undefined),
+      rule: 'noScripts',
+      isCovered: rule => !!rule.noScripts,
+      mark: () => {},
+    })).toBe(false)
+  })
+
+  it.each<Record<string, RouteRuleConfig>>([
+    { '/blog/_:x': { ssr: true }, '/blog/__:x': { ssr: false } },
+    { '/blog/_*': { ssr: true }, '/blog/_:x': { ssr: false } },
+  ])('should not let one partly literal rule hide another in %o', (rules) => {
+    const nitro = createNitro({ '/blog/**': { ssr: false }, ...rules })
+    expect(isCovered(nitro, [{ path: '/blog/:slug()', file: 'blog.vue' }]).get('/blog/:slug()')).toBe(false)
+  })
+
+  it('should keep coverage when a partly literal rule does not carve out an exception', () => {
+    const pages = [{ path: '/blog/:slug()', file: 'blog.vue' }]
+    const partial = { '/blog/_:x': { headers: { 'x-test': '1' } } }
+    expect(isCovered(createNitro({ '/blog/**': { ssr: false }, ...partial }), pages).get('/blog/:slug()')).toBe(true)
+    expect(markPagesCoveredByRouteRule(pages, createNitro({ '/blog/**': { noScripts: true }, ...partial }), {
+      matching: getRouteRulesMatching(undefined),
+      rule: 'noScripts',
+      isCovered: rule => !!rule.noScripts,
+      mark: () => {},
+    })).toBe(true)
+  })
+
   it('should not report coverage from a literal rule matching the probe segment', () => {
     const nitro = createNitro({
       '/**': { ssr: true },
-      '/__nuxt_route_rule_probe__': { ssr: false },
+      '/\uE000': { ssr: false },
     })
     expect(isCovered(nitro, [{ path: '/:slug()', file: 'slug.vue' }]).get('/:slug()')).toBe(false)
   })
@@ -165,6 +248,7 @@ describe('markPagesCoveredByRouteRule', () => {
       const marks = new Map<string, boolean>()
       markPagesCoveredByRouteRule([{ path: '/admin', file: 'admin.vue' }], nitro!, {
         matching: getRouteRulesMatching(nuxt),
+        rule: 'ssr',
         isCovered: rules => rules.ssr === false,
         mark: (_page, covered, resolvedPath) => { marks.set(resolvedPath, covered) },
       })
@@ -202,6 +286,14 @@ describe('markPagesCoveredByRouteRule', () => {
     } finally {
       await nuxt.close()
     }
+  })
+
+  it.each([
+    ['/blog/:category()/caf%c3%a9', '/blog/:a/café'],
+    ['/blog/:category()/café', '/blog/:a/caf%c3%a9'],
+  ])('should recognise an exception for %s at %s regardless of escape casing', (path, exception) => {
+    const nitro = createNitro({ '/blog/:a/:b': { ssr: false }, [exception]: { ssr: true } })
+    expect(isCovered(nitro, [{ path, file: 'blog.vue' }]).get(path)).toBe(false)
   })
 
   it('should apply method-scoped rules that match a page request', () => {
@@ -252,7 +344,7 @@ describe('markPagesCoveredByRouteRule', () => {
       },
     }
     expect(isCovered(nitro, [{ path: '/foo/:x()', file: 'x.vue' }], matching).get('/foo/:x()')).toBe(true)
-    expect(probes).toContain('/foo/__nuxt_route_rule_probe__')
+    expect(probes).toContain('/foo/\uE000')
     expect(probes.filter(path => path.endsWith('-id'))).toEqual([])
   })
 

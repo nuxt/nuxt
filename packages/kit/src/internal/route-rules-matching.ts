@@ -10,6 +10,7 @@ import {
   genNormalizePathCode,
   isWildcardRedirect,
   mergeMethodRouteRulesRoutes,
+  normalizeRouteRuleKey,
   normalizeRouteRuleLookupPath,
   normalizeRouteRulePath,
   parseRouteRulesRoute,
@@ -48,8 +49,8 @@ export interface RouteRulesMatching {
   createPatternMatcher (patterns: string[], fold: boolean): (path: string) => boolean
   /** Normalise a route pattern or path the way the server normalises the keys it looks paths up in. */
   normalizeRouteRulePath (path: string, fold: boolean): string
-  /** Percent-encode a route pattern the way the server encodes route-rule keys. */
-  encodeRoutePattern (pattern: string): string
+  /** Put a rule or page pattern in the form matched by the raw router. */
+  encodeRoutePattern (pattern: string, fold: boolean): string
   /** The name of a param at the start of a pattern. */
   paramRE: RegExp
   /** Throw if a regex constraint in a route-rule key depends on percent-encoding. */
@@ -81,7 +82,7 @@ const defaultRouteRulesMatching: RouteRulesMatching = {
     return path => !!findRoute(router, '', normalizeRouteRulePath(path, fold))
   },
   normalizeRouteRulePath,
-  encodeRoutePattern,
+  encodeRoutePattern: (pattern, fold) => encodeRoutePattern(normalizeRouteRuleKey(pattern, fold)),
   paramRE: /^:[A-Z_]\w*/i,
   assertEncodingIndependentRouteRuleKey,
   assertCaseIndependentRouteRuleKey,

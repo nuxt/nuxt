@@ -75,11 +75,6 @@ export function normalizeRouteRuleKey (key: string, fold: boolean): string {
     .replace(STAR_SEGMENT_RE, '/:_')
 }
 
-/** Turn each `*` segment of a route pattern into a param, so it matches exactly one segment, as in nitropack. */
-export function replaceStarSegments (pattern: string): string {
-  return pattern.replace(STAR_SEGMENT_RE, '/:_')
-}
-
 const BACKSLASH_ESCAPE_RE = /\\[\s\S]/g
 const DYNAMIC_SEGMENT_RE = /[:(*]|\{[^}]*\}(?:\+|%2b)/i
 const ENCODED_NUL_RE = /%00/
@@ -361,11 +356,4 @@ export function resolveWildcardRedirect<T extends { redirect?: unknown }> (rules
   if (tail === '/') { tail = '' }
   rules.redirect = redirect.to.slice(0, -3) + tail || '/'
   return rules
-}
-
-const ROUTE_ENCODE_RE = /[^\w!$%&'()*+,\-./:;=?@[\\\]^{|}~]/gu
-
-/** Percent-encode a route pattern the way h3 normalizes route rule keys, leaving existing escapes intact. */
-export function encodeRoutePattern (pattern: string): string {
-  return pattern.replace(ROUTE_ENCODE_RE, encodeURIComponent)
 }
