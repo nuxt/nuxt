@@ -11,6 +11,10 @@ links:
 
 You can use `useRequestFetch` to forward the request context and headers when making server-side fetch requests.
 
+::important
+Global [`$fetch`](/docs/api/utils/$fetch) does not include the incoming request context when called during SSR. Inside [`useAsyncData`](/docs/api/composables/use-async-data), use `useRequestFetch` to forward headers and `event.context` to an internal API route.
+::
+
 When making a client-side fetch request, the browser automatically sends the necessary headers.
 However, when making a request during server-side rendering, due to security considerations, we need to forward the headers manually.
 
