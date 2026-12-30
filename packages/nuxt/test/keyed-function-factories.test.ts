@@ -38,9 +38,8 @@ it.each(['my-module/runtime/fetch', '#virtual-thing'])('should scan and transfor
   scanPlugin.afterScan?.(nuxt)
   expect(nuxt.options.optimization.keyedFunctions).toEqual([{ name: 'useFetch', source: id, argumentLength: 3 }])
 
-  const plugin = KeyedFunctionFactoriesPlugin({ factories, alias, getAutoImports: () => Promise.resolve([]) }).raw({}, {} as any)
-  const transform = plugin.transform as { handler: (code: string, id: string) => Promise<{ code: string } | undefined> }
-  expect((await transform.handler(code, id))?.code).toBe(code.replace('= createUseFetch()', '= createUseFetch.__nuxt_factory()'))
+  const plugin = KeyedFunctionFactoriesPlugin({ factories, alias, getAutoImports: () => Promise.resolve([]) }).raw({}, {} as any) as any
+  expect((await plugin.transform.handler(code, id))?.code).toBe(code.replace('= createUseFetch()', '= createUseFetch.__nuxt_factory()'))
 })
 
 describe('keyed function factories scan plugin', () => {
