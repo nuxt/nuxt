@@ -41,6 +41,16 @@ describe('markPagesForRouteRules', () => {
     expect(markPagesForRouteRules(nuxt, [page], nitro).get(page)).toBe('noScripts')
   })
 
+  it.each([
+    ['/docs/:category()/tech%2Fpreview', '/docs/:a/:b', '/docs/:a/tech/preview'],
+    ['/docs/tech%2Fpreview', '/docs/:id', '/docs/tech/preview'],
+  ])('keeps scripts for %s when %s has an exception at %s', (path, rule, exception) => {
+    const nuxt = { options: { srcDir: pagesFixtureDir, router: { options: {} } } } as unknown as Nuxt
+    const page = { path, file: 'docs.vue' }
+    expect(markPagesForRouteRules(nuxt, [page], createNitro({ [rule]: { noScripts: true } })).get(page)).toBe('noScripts')
+    expect(markPagesForRouteRules(nuxt, [page], createNitro({ [rule]: { noScripts: true }, [exception]: { noScripts: false } })).has(page)).toBe(false)
+  })
+
   it.each([false, true])('respects router.options.sensitive (%s) when checking exceptions', (sensitive) => {
     const nuxt = { options: { srcDir: pagesFixtureDir, router: { options: { sensitive } } } } as unknown as Nuxt
     const blog = { path: '/blog/:category()/:slug()', file: 'blog.vue' }

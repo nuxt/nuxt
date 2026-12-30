@@ -147,6 +147,7 @@ function segmentToProbe (segment: string, probeSegment: string, paramRE: RegExp)
 }
 
 const TRAILING_SLASH_RE = /\/$/
+const ENCODED_SLASH_RE = /%2f/i
 
 export interface RouteRuleCoverageOptions {
   matching: RouteRulesMatching
@@ -245,6 +246,8 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInst
   }
 
   function patternIsCovered (pattern: string): boolean {
+    // A literal %2F can also be read as a separator, so any exception might apply.
+    if (ENCODED_SLASH_RE.test(pattern) && rules.some(rule => rule.alternate)) { return false }
     const parts = pattern.replace(TRAILING_SLASH_RE, '').split('/')
     const catchAll = parts.at(-1) === '**'
     if (catchAll) { parts.pop() }
