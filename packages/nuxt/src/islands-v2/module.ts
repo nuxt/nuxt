@@ -16,14 +16,10 @@ export default defineNuxtModule({
 
     nuxt.options.alias['#islands-v2'] = resolve(distDir, 'islands-v2/runtime')
 
-    // Captured before `build:before` adds the islands compiler options, so nitro can compile Vue without them.
-    const vueCompilerOptions = nuxt.options.vue.compilerOptions
-    const compilerOptionsBeforeIslands = {
-      nodeTransforms: vueCompilerOptions.nodeTransforms ? [...vueCompilerOptions.nodeTransforms] : undefined,
-      ssrRuntimeModuleName: vueCompilerOptions.ssrRuntimeModuleName,
-    }
+    // Captured before `build:before` points SSR compilation at the islands runtime.
+    const ssrRuntimeModuleNameBeforeIslands = nuxt.options.vue.compilerOptions.ssrRuntimeModuleName
 
-    const { IslandsV2Plugins, hasActiveIslands, setupIslandsV2NonVite, withIslandsV2CompilerOptions, withIslandsV2NodeTransform } = await import('./plugins/index.ts')
+    const { IslandsV2Plugins, hasActiveIslands, islandsV2NodeTransforms, setupIslandsV2NonVite, withIslandsV2CompilerOptions, withIslandsV2NodeTransform } = await import('./plugins/index.ts')
 
     nuxt.hook('build:before', () => {
       if (!hasActiveIslands(nuxt)) { return }
@@ -56,7 +52,7 @@ export default defineNuxtModule({
         const serverVue = [...vuePlugins].reverse().find(vue => appliesOutsideClient(vue))
         // Loaded here so the published kit bundle does not pull in Vite.
         const { default: vuePlugin } = await import('@vitejs/plugin-vue')
-        const nitroVue = serverVue && vuePlugin(withoutIslandsCompiler(serverVue.api.options, compilerOptionsBeforeIslands))
+        const nitroVue = serverVue && vuePlugin(withoutIslandsCompiler(serverVue.api.options, ssrRuntimeModuleNameBeforeIslands, islandsV2NodeTransforms(nuxt)))
         for (const vue of vuePlugins) {
           vue.api.options = withIslandsV2NodeTransform(nuxt, vue.api.options) as Api['options']
           const previous = vue.applyToEnvironment
@@ -64,10 +60,7 @@ export default defineNuxtModule({
             if (environment.name === 'nitro') {
               return false
             }
-            if (!previous) {
-              return true
-            }
-            return typeof previous === 'function' ? previous.call(this, environment) : previous.handler.call(this, environment)
+            return previous ? previous.call(this, environment) : true
           }
         }
         if (nitroVue) {
@@ -83,7 +76,9 @@ export default defineNuxtModule({
   },
 })
 
-function withoutIslandsCompiler (options: Api['options'], before: { nodeTransforms: NonNullable<NonNullable<Api['options']['template']>['compilerOptions']>['nodeTransforms'], ssrRuntimeModuleName: string | undefined }): Api['options'] {
+type NodeTransform = NonNullable<NonNullable<NonNullable<Api['options']['template']>['compilerOptions']>['nodeTransforms']>[number]
+
+function withoutIslandsCompiler (options: Api['options'], ssrRuntimeModuleName: string | undefined, islandsTransforms: NodeTransform[]): Api['options'] {
   const compilerOptions = options.template?.compilerOptions
   if (!compilerOptions) {
     return options
@@ -94,8 +89,8 @@ function withoutIslandsCompiler (options: Api['options'], before: { nodeTransfor
       ...options.template,
       compilerOptions: {
         ...compilerOptions,
-        nodeTransforms: before.nodeTransforms,
-        ssrRuntimeModuleName: before.ssrRuntimeModuleName,
+        nodeTransforms: compilerOptions.nodeTransforms?.filter(transform => !islandsTransforms.includes(transform)),
+        ssrRuntimeModuleName,
       },
     },
   }

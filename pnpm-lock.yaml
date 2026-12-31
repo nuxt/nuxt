@@ -1543,6 +1543,9 @@ importers:
       '@unhead/vue':
         specifier: catalog:app-runtime
         version: 3.5.5(@oxc-project/types@0.164.0)(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(lightningcss@1.33.0)(oxc-parser@0.164.0)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(vue@3.5.48(typescript@6.0.3))(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
+      '@vitejs/plugin-vue':
+        specifier: catalog:vue
+        version: 6.1.2(vite@8.4.5)(vue@3.5.48(typescript@6.0.3))
       '@vue/shared':
         specifier: catalog:app-runtime
         version: 3.5.48
@@ -1691,9 +1694,6 @@ importers:
       '@types/picomatch':
         specifier: catalog:dev
         version: 4.0.3
-      '@vitejs/plugin-vue':
-        specifier: catalog:vue
-        version: 6.1.2(vite@8.4.5)(vue@3.5.48(typescript@6.0.3))
       '@vitejs/plugin-vue-jsx':
         specifier: catalog:dev
         version: 5.1.8(supports-color@10.2.2)(vite@8.4.5)(vue@3.5.48(typescript@6.0.3))

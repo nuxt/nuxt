@@ -57,7 +57,8 @@ describe('islands v2 module', () => {
     const nuxt = createNuxt(true, '@nuxt/vite-builder', NITRO_SERVER)
     await islandsV2Module({}, nuxt)
     const extend = vi.mocked(nuxt.hook).mock.calls.find(([name]) => name === 'vite:extend')![1] as (ctx: { config: { plugins: unknown[] } }) => Promise<void>
-    const serverVue = { name: 'vite:vue', api: { options: { template: { compilerOptions: {} } } }, applyToEnvironment: (environment: { name: string }) => environment.name !== 'client' }
+    const userTransform = () => {}
+    const serverVue = { name: 'vite:vue', api: { options: { template: { compilerOptions: { nodeTransforms: [userTransform] } } } }, applyToEnvironment: (environment: { name: string }) => environment.name !== 'client' }
     const plugins: unknown[] = [serverVue]
     await extend({ config: { plugins } })
 
@@ -65,11 +66,12 @@ describe('islands v2 module', () => {
     expect(await patched.applyToEnvironment({ name: 'nitro' })).toBe(false)
     expect(await patched.applyToEnvironment({ name: 'ssr' })).toBe(true)
 
-    const nitroVue = plugins[1] as { name: string, applyToEnvironment: (environment: { name: string }) => unknown, api: { options: { template?: { compilerOptions?: { ssrRuntimeModuleName?: string } } } } }
+    const nitroVue = plugins[1] as { name: string, applyToEnvironment: (environment: { name: string }) => unknown, api: { options: { template?: { compilerOptions?: { ssrRuntimeModuleName?: string, nodeTransforms?: unknown[] } } } } }
     expect(nitroVue.name).toBe('vite:vue')
     expect(nitroVue.applyToEnvironment({ name: 'nitro' })).toBe(true)
     expect(nitroVue.applyToEnvironment({ name: 'ssr' })).toBe(false)
     expect(nitroVue.api.options.template?.compilerOptions?.ssrRuntimeModuleName).toBeUndefined()
+    expect(nitroVue.api.options.template?.compilerOptions?.nodeTransforms).toEqual([userTransform])
   })
 })
 

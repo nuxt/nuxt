@@ -366,6 +366,11 @@ export function withIslandsV2NodeTransform (nuxt: Nuxt, options: VuePluginOption
   }
 }
 
+/** The compiler transforms islands v2 adds, so a Vue plugin can drop them again. */
+export function islandsV2NodeTransforms (nuxt: Nuxt) {
+  return [transformOf(nuxt), ssrSlotFallbackTransform, ssrVNodeBranchTransform]
+}
+
 function transformOf (nuxt: Nuxt) {
   let transform = COMPILER_TRANSFORMS.get(nuxt)
   if (!transform) {
