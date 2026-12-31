@@ -65,7 +65,6 @@ minimumReleaseAgeExclude:
   - unenv
   - unstorage
   - unwasm
-  - package-manager-detector@1.9.0
   # manual bump to 2.14.0 (and the @vercel/nft it requires); drop once they clear the release-age window
   - nitropack@2.14.0
   # 1.5.1 fixes running windows `.bin` commands (tinylibs/tinyexec#207); drop once it clears the release-age window
