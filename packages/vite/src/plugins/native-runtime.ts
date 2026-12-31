@@ -77,7 +77,7 @@ interface ModuleNode {
  * app is created.
  */
 export function NativeRuntimePlugin (nuxt: Nuxt): Plugin | undefined {
-  if (!nuxt.options.dev || !nuxt.options.experimental.nativeDevRuntime || !nodeModule.registerHooks) { return }
+  if (!nuxt.options.dev || !nuxt.options.experimental.nativeDevRuntime || !nodeModule.registerHooks || !nodeModule.stripTypeScriptTypes) { return }
 
   const loader = pathToFileURL(resolveModulePath(resolve(distDir, 'runtime/native-loader'), { extensions: ['.ts', '.mjs', '.js'] })).href
 

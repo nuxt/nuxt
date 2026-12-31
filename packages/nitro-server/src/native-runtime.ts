@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
-import { isBuiltin, stripTypeScriptTypes } from 'node:module'
+import * as nodeModule from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolveModulePath } from 'exsolve'
 import { dirname, isAbsolute, join, normalize, resolve } from 'pathe'
@@ -261,7 +261,9 @@ class NativeServerGraph {
 
   async #readFile (path: string): Promise<string> {
     const code = await readFile(path, 'utf8')
-    return path.endsWith('.ts') ? stripTypeScriptTypes(code) : code
+    // some runtimes (such as Bun) do not provide `stripTypeScriptTypes` yet, and a static named
+    // import of it would stop this module from loading at all on those runtimes
+    return path.endsWith('.ts') ? nodeModule.stripTypeScriptTypes?.(code) ?? code : code
   }
 
   async #loadModule (id: string): Promise<string | undefined> {
@@ -271,7 +273,7 @@ class NativeServerGraph {
 
   /** Resolves to whether Node may be able to load the import. */
   async #addImport (importer: string, specifier: string, { imports, specifiers }: ServerModule): Promise<boolean> {
-    if (isBuiltin(specifier)) { return true }
+    if (nodeModule.isBuiltin(specifier)) { return true }
     if (specifier[0] === '.' && this.#isServerFile(importer)) {
       const path = resolve(dirname(importer), specifier)
       const file = RUNTIME_FILE_SUFFIXES.map(suffix => path + suffix).find(path => this.#isServerFile(path) && existsSync(path))

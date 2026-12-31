@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { NATIVE_RUNTIME_PLUGIN } from '@nuxt/kit/internal'
@@ -207,6 +207,13 @@ describe('NitroNativeRuntimePlugin', () => {
     const next = await start()
     expect(next.id).not.toBe(id)
     await expect(request(file('static'))).resolves.toEqual({ externalize: expect.stringContaining(next.id), type: 'module' })
+  })
+
+  it('does not statically import `stripTypeScriptTypes`, which some runtimes do not provide', async () => {
+    // a missing named export is a link error, so this would stop the module loading at all
+    // on a runtime without it (such as Bun), even for a production build
+    const source = await readFile(new URL('../src/native-runtime.ts', import.meta.url), 'utf8')
+    expect(source).not.toMatch(/import\s*\{[^}]*\bstripTypeScriptTypes\b[^}]*\}\s*from\s*['"]node:module['"]/)
   })
 
   it.each<[string, Options]>([
