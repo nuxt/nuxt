@@ -28,8 +28,9 @@ export function reloadOnFirstBuildChanges (nitro: Pick<Nitro, 'hooks'>): Plugin 
       await nitro.hooks.callHook('rollup:reload')
     }
   }
-  nitro.hooks.hook('dev:reload', reloadIfChanged)
-  nitro.hooks.hook('dev:error', reloadIfChanged)
+  // not awaited, as the dev server handles these hooks next and a later build can end in the meantime
+  nitro.hooks.hook('dev:reload', () => { void reloadIfChanged() })
+  nitro.hooks.hook('dev:error', () => { void reloadIfChanged() })
 
   return {
     name: 'nuxt:nitro-first-build-changes',
