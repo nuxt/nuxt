@@ -60,6 +60,8 @@ function moveResponse (from: H3Event, to: H3Event): void {
   }
   for (const name of names) {
     headers.delete(name)
+    // h3 adds these to an error response, where they would override what the render sets
+    from.res.errHeaders.delete(name)
   }
   if (from.res.status !== undefined) {
     to.res.status = from.res.status

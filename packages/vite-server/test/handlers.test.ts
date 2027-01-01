@@ -22,7 +22,7 @@ const handlerFiles = {
   'missing.mjs': `export default () => new Response('not here', { status: 404 })`,
   'missing-stream.mjs': `export default () => new Response(new ReadableStream({ cancel () { globalThis.__cancelledBody = true } }), { status: 404 })`,
   'status.mjs': `export default event => { event.res.status = 202; event.res.headers.set('x-handler', 'from the handler'); return 'accepted' }`,
-  'vary.mjs': `export default event => { event.res.headers.append('vary', 'cookie'); event.res.headers.set('cache-control', 'private'); return new Response('ok', { headers: { vary: 'origin', 'cache-control': 'no-store' } }) }`,
+  'vary.mjs': `export default event => { event.res.headers.append('vary', 'cookie'); event.res.headers.set('cache-control', 'private'); return new Response('ok', { headers: { vary: 'origin', 'cache-control': 'no-cache' } }) }`,
   'throws.mjs': `export default () => { throw new Error('the handler failed') }`,
   'returns-error.mjs': `export default () => new Error('the handler failed')`,
   'lazy.mjs': `globalThis.__lazyHandlerLoads = (globalThis.__lazyHandlerLoads || 0) + 1\nexport default () => 'loaded'`,
@@ -81,7 +81,7 @@ describe('server handlers on the vite server', () => {
     expect(await (await fetch('/api/hellos')).text()).toBe('rendered /api/hellos')
   })
 
-  it('merges `vary` headers from `event.res.headers` with a returned `Response` without downgrading `cache-control: no-store`', async () => {
+  it('keeps the `vary` and `cache-control` of a returned `Response` when a session sets its own', async () => {
     const fetch = await serve(() => {
       addServerHandler({ route: '/api/vary', handler: { nuxt: handler('vary.mjs') } })
     })
@@ -89,7 +89,7 @@ describe('server handlers on the vite server', () => {
     const response = await fetch('/api/vary')
     expect(response.status).toBe(200)
     expect(response.headers.get('vary')).toBe('origin, cookie')
-    expect(response.headers.get('cache-control')).toBe('no-store')
+    expect(response.headers.get('cache-control')).toBe('no-cache')
   })
 
   it('matches the method a handler is registered for, and every method for one registered without', async () => {

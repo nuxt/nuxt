@@ -1,4 +1,3 @@
-import { appendVary } from './error.ts'
 /**
  * `policy` with the directives of `previous` that do not restrict what a page loads, such as
  * `frame-ancestors`, as further policies: browsers enforce every policy in a list.
@@ -20,13 +19,7 @@ export function keepDocumentDirectives (policy: string, previous: string | null 
 export function mergeHeaders (base: Headers, overlay: Headers): Headers {
   for (const [name, value] of overlay) {
     if (name === 'set-cookie') { continue }
-    if (name === 'vary') {
-      appendVary(base, value)
-    } else if (name === 'cache-control' && value === 'private' && /(?:^|,)\s*(?:no-store|private)(?:\s*,|\s*$)/i.test(base.get('cache-control') || '')) {
-      continue
-    } else {
-      base.set(name, value)
-    }
+    base[name === 'vary' && base.get(name) !== value ? 'append' : 'set'](name, value)
   }
   const cookies = overlay.getSetCookie()
   if (cookies.length) {
@@ -38,4 +31,16 @@ export function mergeHeaders (base: Headers, overlay: Headers): Headers {
     }
   }
   return base
+}
+
+/**
+ * Let the `cache-control` of a `Response` a handler returns replace the `private` that using a
+ * session adds to the event's `headers`.
+ *
+ * @internal
+ */
+export function preferResponseCacheControl (response: Response, headers: Headers): void {
+  if (headers.get('cache-control') === 'private' && response.headers.has('cache-control')) {
+    headers.delete('cache-control')
+  }
 }
