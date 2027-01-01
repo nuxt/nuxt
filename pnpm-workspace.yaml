@@ -23,7 +23,7 @@ overrides:
   "@oxc-project/types": "0.164.0"
   "@types/node": "24.19.5"
   "@vue/compiler-sfc": "3.5.48"
-  fork-ts-checker-webpack-plugin>minimatch: "^11.0.21"
+  fork-ts-checker-webpack-plugin>minimatch: "^11.0.30"
   nuxt: "workspace:*"
   oxc-parser: "0.164.0"
   # convergence override: edges whose range admits 1.5.1 (e.g. vite's `~1.5.1`) get 1.5.1, newer rolldown ranges are untouched
@@ -65,7 +65,6 @@ minimumReleaseAgeExclude:
   - unenv
   - unstorage
   - unwasm
-  - magic-string@1.5.3
   - rspack-vue-loader@17.7.3
   - c12@4.0.0-rc.5
   - '@flakiness/vitest@1.14.0'
@@ -110,7 +109,7 @@ catalogs:
     errx: ^0.2.2
     fnv1a-64: ^0.1.2
     hookable: ^6.1.2
-    iron-webcrypto: ^2.0.0
+    iron-webcrypto: ^2.0.1
     klona: ^2.0.6
     nostics: ^1.4.0
     object-identity: ^0.2.3
@@ -123,7 +122,7 @@ catalogs:
     unhead: ^3.5.5
     vue: ^3.5.48
     vue-bundle-renderer: ^2.5.1
-    vue-router: ^5.7.6
+    vue-router: ^5.7.7
 
   # imported in the server runtime (packages/nuxt/src/runtime/server, packages/nitro-server/src/runtime, packages/nitro-compat/src/runtime)
   nitro-runtime:
@@ -150,20 +149,20 @@ catalogs:
     # kept in lockstep with the vue override above
     '@vue/compiler-sfc': 3.5.48
     rspack-vue-loader: ^17.7.3
-    vue-component-type-helpers: ^3.4.4
+    vue-component-type-helpers: ^3.4.5
     vue-devtools-stub: ^0.1.0
     vue-loader: ^17.4.2
 
   # vite/rolldown/oxc toolchain
   vite:
-    magic-string: ^1.5.3
+    magic-string: ^1.5.4
     oxc-walker: ^1.1.1
     # needs to match vite's own `~1.5.1` pin
     rolldown: ~1.5.1
     rolldown-string: ^0.3.1
     # resolution is pinned via the vite override above
     vite: ^8.4.5
-    vite-plugin-checker: ^1.1.0
+    vite-plugin-checker: ^1.2.0
 
   # webpack/rspack pipeline
   webpack:
@@ -181,7 +180,7 @@ catalogs:
     time-fix-plugin: ^2.0.7
     ts-checker-rspack-plugin: ^2.0.1
     url-loader: ^4.1.1
-    webpack: ^5.114.2
+    webpack: ^5.114.5
     webpack-bundle-analyzer: ^5.4.3
     webpack-dev-middleware: ^8.9.1
     webpack-hot-middleware: ^2.26.1
@@ -201,7 +200,7 @@ catalogs:
     compatx: ^0.2.0
     confbox: ^0.3.2
     consola: ^3.4.2
-    cssnano: ^10.2.0
+    cssnano: ^10.3.0
     defu: ^6.1.7
     destr: ^2.0.5
     dotenv: ^18.0.10
@@ -283,7 +282,7 @@ catalogs:
     '@types/pug': 2.0.10
     '@types/webpack-bundle-analyzer': 4.7.0
     '@types/webpack-hot-middleware': 2.25.12
-    '@typescript-eslint/parser': 8.77.0
+    '@typescript-eslint/parser': 8.79.0
     '@unocss/reset': 66.15.0
     '@valibot/to-json-schema': 1.8.1
     '@vitejs/plugin-vue-jsx': 5.1.8
@@ -291,7 +290,7 @@ catalogs:
     '@volar/typescript': 2.4.36
     '@vue/compiler-core': 3.5.48
     '@vue/devtools-api': 8.2.1
-    '@vue/language-core': 3.4.4
+    '@vue/language-core': 3.4.5
     '@vue/test-utils': 2.6.0
     acorn: 8.19.2
     arktype: 2.2.10
@@ -299,7 +298,7 @@ catalogs:
     case-police: 2.2.1
     esbuild: 0.28.2
     eslint: 10.17.0
-    eslint-plugin-import-x: 4.20.4
+    eslint-plugin-import-x: 4.20.5
     eslint-plugin-no-only-tests: 3.4.0
     eslint-plugin-perfectionist: 5.14.0
     eslint-typegen: 2.3.2
@@ -310,7 +309,7 @@ catalogs:
     html-validate: 11.30.0
     htmlnano: 3.8.0
     installed-check: 11.0.0
-    knip: 6.57.0
+    knip: 6.59.0
     markdownlint-cli: 0.50.1
     nano-staged: 1.0.2
     nitropack: 2.14.0
@@ -327,14 +326,14 @@ catalogs:
     simple-git-hooks: 2.14.0
     tinyexec: 1.6.0
     tsdown: 0.23.11
-    turbo: 2.11.17
+    turbo: 2.11.18
     typescript: 6.0.3
     unocss: 66.15.0
     valibot: 1.6.0
     vitest: 5.1.2
     vitest-environment-nuxt: 2.0.0
     vue-sfc-transformer: 0.3.7
-    vue-tsc: 3.4.4
+    vue-tsc: 3.4.5
     zod: 4.6.7
 
 minimumReleaseAgeExcludePrune: true
