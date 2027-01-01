@@ -45,10 +45,11 @@ function mergeModuleOptions (optionsFns: ModuleOptionsFn[], configured: unknown,
 const ignoredConfigKeys = new Set(['components', 'imports', 'pages', 'devtools', 'telemetry'])
 
 /**
- * Installs a set of modules on a Nuxt instance.
+ * Installs a set of modules on a Nuxt instance, loading any listed in `modulePaths` from the path
+ * given there while keeping the name they were declared by.
  * @internal
  */
-export async function installModules (modulesToInstall: Map<ModuleToInstall, Record<string, any>>, resolvedModulePaths: Set<string>, nuxt: Nuxt = useNuxt()): Promise<void> {
+export async function installModules (modulesToInstall: Map<ModuleToInstall, Record<string, any>>, resolvedModulePaths: Set<string>, nuxt: Nuxt = useNuxt(), modulePaths?: Map<string, string>): Promise<void> {
   const localLayerModuleDirs: string[] = []
   for (const l of nuxt.options._layers) {
     const srcDir = l.config.srcDir || l.cwd
@@ -65,7 +66,7 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
   // preload known modules in parallel
   const moduleLoadCache = new Map<ModuleToInstall, Promise<{ nuxtModule: NuxtModule<any>, buildTimeModuleMeta: ModuleMeta, resolvedModulePath?: string }>>()
   for (const [key] of modulesToInstall) {
-    moduleLoadCache.set(key, loadNuxtModuleInstance(key, nuxt))
+    moduleLoadCache.set(key, loadNuxtModuleInstance((typeof key === 'string' && modulePaths?.get(key)) || key, nuxt))
   }
 
   const inlineConfigKeys = new Set(
@@ -187,10 +188,13 @@ export async function installModules (modulesToInstall: Map<ModuleToInstall, Rec
     // Check if module should be disabled
     const isDisabled = configKey && !ignoredConfigKeys.has(configKey) && nuxt.options[configKey] === false
     const path = typeof moduleToInstall === 'string' ? moduleToInstall : undefined
+    const declaredPath = path && modulePaths?.has(path) ? resolveModuleEntryPath(path, nuxt) : undefined
     await callModule(nuxt, nuxtModule, inlineOptions, {
       meta: defu({ disabled: isDisabled }, meta, buildTimeModuleMeta),
       nameOrPath: path,
       modulePath: resolvedModulePath || path,
+      // the name itself when the project cannot resolve it
+      specifierPath: declaredPath && isAbsolute(declaredPath) ? declaredPath : undefined,
       localLayerModuleDirs,
     })
   }
@@ -250,8 +254,9 @@ async function installModuleInContext (moduleToInstall: string | NuxtModule, { n
 export function resolveModuleWithOptions (
   definition: NuxtModule<any> | string | false | undefined | null | [(NuxtModule | string)?, Record<string, any>?],
   nuxt: Nuxt,
+  parentPath?: string,
 ): { resolvedPath?: string, module: string | NuxtModule<any>, options: Record<string, any> } | undefined {
-  return resolveModuleDefinition(definition, nuxt)
+  return resolveModuleDefinition(definition, nuxt, parentPath)
 }
 
 function resolveModuleDefinition (
@@ -544,6 +549,8 @@ async function runModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>, 
 interface CallModuleOptions {
   meta: ModuleMeta
   modulePath?: string
+  /** The file the project resolves the module to, where that is not the one that was loaded. */
+  specifierPath?: string
   nameOrPath?: string
   localLayerModuleDirs: string[]
 }
@@ -616,9 +623,12 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
   let entryPath: string | undefined
   if (typeof modulePath === 'string') {
     const parsed = parseNodeModulePath(modulePath)
-    if (parsed.name) {
-      const subpath = await lookupNodeModuleSubpath(modulePath) || '.'
-      entryPath = join(parsed.name, subpath === './' ? '.' : subpath)
+    // project code imports the entry, so it is named after the copy the project resolves
+    const specifierPath = options.specifierPath || modulePath
+    const { name } = parseNodeModulePath(specifierPath)
+    if (name) {
+      const subpath = await lookupNodeModuleSubpath(specifierPath) || '.'
+      entryPath = join(name, subpath === './' ? '.' : subpath)
     }
     if (res !== false) {
       const moduleRoot = parsed.dir
@@ -633,7 +643,7 @@ async function callModule (nuxt: Nuxt, nuxtModule: NuxtModule<any, Partial<any>,
 
   if (nameOrPath) {
     // a linked package resolves to a path outside `node_modules`, which does not carry its name
-    entryPath ||= resolveModuleSpecifier(resolveAlias(nameOrPath, nuxt.options.alias), modulePath || nameOrPath, nuxt)
+    entryPath ||= resolveModuleSpecifier(resolveAlias(nameOrPath, nuxt.options.alias), options.specifierPath || modulePath || nameOrPath, nuxt)
 
     if (entryPath !== nameOrPath) {
       options.meta.rawPath = nameOrPath
