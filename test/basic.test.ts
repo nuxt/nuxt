@@ -231,6 +231,12 @@ describe.skipIf(!oncePerEnv)('server sessions', () => {
     expect(afterClear.status).toBe(200)
     expect(await afterClear.json()).toEqual({})
   })
+
+  it('should keep shared caches from storing a response that uses a session', async () => {
+    const response = await fetch('/api/session/response')
+    expect(sessionCookie(response)).toBeTruthy()
+    expect(response.headers.get('cache-control')).toBe('private, max-age=60')
+  })
 })
 
 describe('renderer plugins', () => {
