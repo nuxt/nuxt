@@ -3,7 +3,7 @@ import { serialize } from 'cookie-es'
 import type { RequestEvent } from 'nuxt/schema'
 
 import { createError } from '../app/error'
-import { getCookie, setCookie } from './index'
+import { getCookie } from './index'
 import { seal, unseal } from './iron'
 import { deriveSecret } from './secret'
 
@@ -40,7 +40,10 @@ export interface SessionConfig {
   password?: SessionPassword
   /** Cookie name. Defaults to `nuxt-session`. */
   name?: string
-  /** Lifetime in seconds of both the cookie and the sealed value. */
+  /**
+   * Lifetime in seconds, counted from the last time the session was written. Applies to
+   * both the cookie and the data sealed in it.
+   */
   maxAge?: number
   /** Merged over `httpOnly`, `secure`, `sameSite: 'lax'` and `path: '/'`. */
   cookie?: CookieSerializeOptions
@@ -66,19 +69,29 @@ const DEFAULT_NAME = 'nuxt-session'
 /** Browsers reject a cookie whose serialised form exceeds this. */
 const MAX_COOKIE_BYTES = 4096
 
-interface SessionEntry {
-  loading: Promise<Session<any>>
-  session?: Session<any>
-}
-
-const sessionCache = new WeakMap<object, Map<string, SessionEntry>>()
-
 /** Tags a sealed payload as a Nuxt session, so values sealed by other libraries with the same password are rejected. */
 const PAYLOAD_VERSION = 1
 
 interface SealedSession<T extends SessionData> extends Session<T> {
   nuxt: typeof PAYLOAD_VERSION
 }
+
+/** The state of one session, by cookie name, for one request. */
+interface SessionEntry {
+  loading: Promise<Session<any>>
+  /** Set once loaded. */
+  session?: Session<any>
+  /** Whether the session was created for the request and no cookie carries it yet. */
+  unsaved: boolean
+  /** The write of an unsaved session that a read started. */
+  saving?: Promise<void>
+  /** The number of writes started. */
+  writes: number
+  /** The write the response cookie comes from. */
+  written: number
+}
+
+const requestSessions = new WeakMap<object, Map<string, SessionEntry>>()
 
 /**
  * The session for the request, with the operations that write it back.
@@ -95,14 +108,12 @@ interface SealedSession<T extends SessionData> extends Session<T> {
  * })
  * ```
  *
- * @remarks Sessions are sealed with `Fe26.3` (AES-256-GCM + HKDF-SHA256); existing `Fe26.2` cookies from earlier releases are still read and resealed in the new format on their next write.
- *
  * @since 4.6.0
  */
 export async function useSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<SessionManager<T>> {
   await getSession<T>(event, config)
-  const name = config.name ?? DEFAULT_NAME
-  const current = () => sessionsOf(event).get(name)!.session as Session<T>
+  // read on each access, as `clearSession` replaces the session
+  const current = () => getEntry(event, config).session as Session<T>
 
   const manager: SessionManager<T> = {
     get id () {
@@ -125,118 +136,153 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
 }
 
 /**
- * The session for the request: unsealed from its cookie, or created empty and
- * sealed into the response when there is no cookie or it cannot be unsealed.
- * Unsealed once per request.
+ * The session for the request: read from its cookie, or created empty and written to
+ * the response when there is no cookie or it is not valid. Read once per request.
  *
  * @since 4.6.0
  */
-export function getSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<Session<T>> {
-  const name = config.name ?? DEFAULT_NAME
-  const sessions = sessionsOf(event)
-  let entry = sessions.get(name)
-  if (!entry) {
-    const loading = loadSession(event, config)
-    entry = { loading }
-    sessions.set(name, entry)
-    loading.then((session) => { entry!.session = session }, () => sessions.delete(name))
+export async function getSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<Session<T>> {
+  const entry = getEntry(event, config)
+  const session = await entry.loading
+  if (entry.unsaved) {
+    entry.saving ??= saveSession(event, config, entry, session).finally(() => { entry.saving = undefined })
+    await entry.saving
   }
-  return entry.loading as Promise<Session<T>>
-}
-
-async function loadSession<T extends SessionData> (event: SessionEvent, config: SessionConfig): Promise<Session<T>> {
-  const sealed = getCookie(event, config.name ?? DEFAULT_NAME)
-  const unsealed = sealed ? await unsealSession<T>(sealed, config) : undefined
-  if (unsealed) {
-    return unsealed
-  }
-  const session: Session<T> = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  await sealSession(event, config, session)
   return session
 }
 
 /**
- * Merge data into the session and reseal it.
+ * Merge data into the session and write it to the response.
  *
  * @since 4.6.0
  */
 export async function updateSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}, update?: SessionUpdate<T>): Promise<Session<T>> {
-  const session = await getSession<T>(event, config)
+  const entry = getEntry(event, config)
+  const session: Session<T> = await entry.loading
   const patch = typeof update === 'function' ? update(session.data) : update
   if (patch) {
     Object.assign(session.data, patch)
   }
-  await sealSession(event, config, session)
+  await saveSession(event, config, entry, session)
   return session
 }
 
 /**
- * Discard the session and expire its cookie.
+ * Discard the session and expire its cookie. An update still in progress is discarded too.
  *
  * @since 4.6.0
  */
 export function clearSession (event: SessionEvent, config: SessionConfig = {}): Promise<void> {
-  const name = config.name ?? DEFAULT_NAME
-  const session: Session = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  sessionsOf(event).set(name, { loading: Promise.resolve(session), session })
-  setSessionCookie(event, name, '', { ...cookieOptions(config), maxAge: 0 })
+  const name = sessionName(config)
+  const session = createSession()
+  sessionsOf(event).set(name, { loading: Promise.resolve(session), session, unsaved: false, writes: 0, written: 0 })
+  setSessionCookie(event, name, serialize(name, '', { ...cookieOptions(config), maxAge: 0 }))
   return Promise.resolve()
 }
 
 function sessionsOf (event: SessionEvent): Map<string, SessionEntry> {
-  let sessions = sessionCache.get(event)
+  let sessions = requestSessions.get(event)
   if (!sessions) {
     sessions = new Map()
-    sessionCache.set(event, sessions)
+    requestSessions.set(event, sessions)
   }
   return sessions
 }
 
-async function unsealSession<T extends SessionData> (sealed: string, config: SessionConfig): Promise<Session<T> | undefined> {
-  const name = config.name ?? DEFAULT_NAME
+/** The entry of the session, which starts to load when it is first asked for. */
+function getEntry (event: SessionEvent, config: SessionConfig): SessionEntry {
+  const name = sessionName(config)
+  const sessions = sessionsOf(event)
+  const existing = sessions.get(name)
+  if (existing) {
+    return existing
+  }
+  const entry = { unsaved: false, writes: 0, written: 0 } as SessionEntry
+  entry.loading = readSession(event, config).then((stored) => {
+    entry.unsaved = !stored
+    return entry.session = stored ?? createSession()
+  })
+  entry.loading.catch(() => sessions.delete(name))
+  sessions.set(name, entry)
+  return entry
+}
+
+function createSession (id: string = globalThis.crypto.randomUUID(), data?: SessionData): Session {
+  // without a prototype, a `__proto__` key merged into the data is a key like any other
+  return { id, data: Object.assign(Object.create(null), data) }
+}
+
+/** The session the request's cookie carries, if it is valid. */
+async function readSession (event: SessionEvent, config: SessionConfig): Promise<Session | undefined> {
+  varyOnCookie(event)
+  const sealed = getCookie(event, sessionName(config))
+  if (!sealed || sealed.length > MAX_COOKIE_BYTES) {
+    return
+  }
   const password = await resolvePassword(config)
-  const unsealed = await unseal(sealed, password, {
-    aad: ['nuxt-session', name],
-  }).catch(() => undefined) as SealedSession<T> | undefined
-  if (unsealed?.nuxt === PAYLOAD_VERSION && typeof unsealed.id === 'string' && unsealed.data) {
-    return { id: unsealed.id, data: unsealed.data }
+  // an unusable password is reported when the session that replaces this one is written
+  const payload = await unseal(sealed, password, sealContext(config)).catch(() => undefined) as SealedSession<SessionData> | undefined
+  if (payload?.nuxt === PAYLOAD_VERSION && typeof payload.id === 'string' && payload.data) {
+    return createSession(payload.id, payload.data)
   }
 }
 
-async function sealSession (event: SessionEvent, config: SessionConfig, session: Session<any>): Promise<void> {
-  const name = config.name ?? DEFAULT_NAME
+/** Seal the session into the response cookie, unless a newer write or `clearSession` got there first. */
+async function saveSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, session: Session<any>): Promise<void> {
+  const name = sessionName(config)
+  const write = ++entry.writes
   const payload: SealedSession<any> = { nuxt: PAYLOAD_VERSION, id: session.id, data: session.data }
-  const sealed = await seal(payload, await resolvePassword(config), {
-    ttl: config.maxAge ? config.maxAge * 1000 : 0,
-    aad: ['nuxt-session', name],
+  const sealed = await seal(payload, await resolvePassword(config), sealContext(config), (config.maxAge || 0) * 1000).catch((cause) => {
+    throw cause?.code === 'ENCODE'
+      ? createError({ status: 500, message: `Session \`${name}\` cannot be stored: its data must be JSON-serializable, without values such as a \`Date\` or a class instance.`, cause })
+      : cause
   })
 
-  const options = cookieOptions(config)
-  const size = serialize(name, sealed, options).length
-  if (size > MAX_COOKIE_BYTES) {
+  const cookie = serialize(name, sealed, cookieOptions(config))
+  if (cookie.length > MAX_COOKIE_BYTES) {
     throw createError({
       status: 500,
-      message: `Session cookie \`${name}\` is ${size} bytes, over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`,
+      message: `Session cookie \`${name}\` is ${cookie.length} bytes, over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`,
     })
   }
 
-  setSessionCookie(event, name, sealed, options)
+  if (write > entry.written && sessionsOf(event).get(name) === entry) {
+    entry.written = write
+    entry.unsaved = false
+    setSessionCookie(event, name, cookie)
+  }
 }
 
 /** One `Set-Cookie` per session name, however often it is written in a request. */
-function setSessionCookie (event: SessionEvent, name: string, value: string, options: CookieSerializeOptions): void {
-  const prefix = `${name}=`
-  const others = event.res.headers.getSetCookie().filter(cookie => !cookie.startsWith(prefix))
-  event.res.headers.delete('set-cookie')
-  for (const cookie of others) {
-    event.res.headers.append('set-cookie', cookie)
+function setSessionCookie (event: SessionEvent, name: string, cookie: string): void {
+  const { headers } = event.res
+  const others = headers.getSetCookie().filter(other => !other.startsWith(`${name}=`))
+  headers.delete('set-cookie')
+  for (const value of [...others, cookie]) {
+    headers.append('set-cookie', value)
   }
-  setCookie(event, name, value, options)
+}
+
+/** Keep a shared cache from serving a response that depends on the session to someone else. */
+function varyOnCookie (event: SessionEvent): void {
+  const { headers } = event.res
+  if (!/(?:^|[,\s])(?:\*|cookie)(?:[,\s]|$)/i.test(headers.get('vary') || '')) {
+    headers.append('vary', 'cookie')
+  }
+}
+
+function sessionName (config: SessionConfig): string {
+  return config.name ?? DEFAULT_NAME
+}
+
+/** What a sealed session is bound to, so a cookie is not accepted under another session's name. */
+function sealContext (config: SessionConfig): string[] {
+  return ['nuxt-session', sessionName(config)]
 }
 
 function resolvePassword (config: SessionConfig): Promise<SessionPassword> {
   return config.password === undefined
-    ? deriveSecret(`nuxt-session:${config.name ?? DEFAULT_NAME}`)
+    ? deriveSecret(`nuxt-session:${sessionName(config)}`)
     : Promise.resolve(config.password)
 }
 

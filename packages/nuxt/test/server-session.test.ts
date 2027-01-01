@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createSealer } from 'iron-webcrypto'
 import { defaults as legacyDefaults, seal as legacyIronSeal } from 'iron-webcrypto/legacy'
 
@@ -249,6 +249,183 @@ describe('a session read from a cookie', () => {
     const second = event()
     await updateSession(second, longer, { user: 'daniel' })
     expect((await getSession(event(sessionCookie(second)), longer)).data).toEqual({ user: 'daniel' })
+  })
+})
+
+describe('writes that overlap', () => {
+  /** Hold back the seals `hold` selects, by the order they start in, until `release` is called. */
+  function holdSeals (hold: (index: number) => boolean) {
+    const encrypt = globalThis.crypto.subtle.encrypt.bind(globalThis.crypto.subtle)
+    let release!: () => void
+    const released = new Promise<void>((resolve) => { release = resolve })
+    let index = 0
+    vi.spyOn(globalThis.crypto.subtle, 'encrypt').mockImplementation(async (...args) => {
+      if (hold(index++)) { await released }
+      return encrypt(...args)
+    })
+    return { release, started: () => index }
+  }
+
+  afterEach(() => { vi.restoreAllMocks() })
+
+  async function signedIn () {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+    return event(sessionCookie(first))
+  }
+
+  it('keeps the newest data when an older write finishes last', async () => {
+    const e = await signedIn()
+    await getSession(e, config)
+
+    const { release, started } = holdSeals(index => index === 0)
+    const older = updateSession(e, config, { visits: 1 })
+    await vi.waitFor(() => expect(started()).toBe(1))
+    await updateSession(e, config, { visits: 2 })
+    release()
+    await older
+
+    expect(e.res.headers.getSetCookie()).toHaveLength(1)
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 2 })
+  })
+
+  it('keeps an older write when a newer one fails', async () => {
+    const e = await signedIn()
+    const [written, failed] = await Promise.allSettled([
+      updateSession(e, config, { visits: 1 }),
+      updateSession(e, config, () => { throw new Error('nope') }),
+    ])
+    expect(written.status).toBe('fulfilled')
+    expect(failed.status).toBe('rejected')
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 1 })
+  })
+
+  it('does not bring a session back when it is cleared during an update', async () => {
+    const e = await signedIn()
+    await getSession(e, config)
+
+    const { release, started } = holdSeals(() => true)
+    const update = updateSession(e, config, { visits: 1 })
+    await vi.waitFor(() => expect(started()).toBe(1))
+    await clearSession(e, config)
+    release()
+    await update
+
+    expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
+    expect((await getSession(e, config)).data).toEqual({})
+  })
+
+  it('does not bring a session back when it is cleared while it loads', async () => {
+    const e = await signedIn()
+    const update = updateSession(e, config, { visits: 1 })
+    await clearSession(e, config)
+    await update
+
+    expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
+    expect((await getSession(e, config)).data).toEqual({})
+  })
+
+  it('starts a new session for an update after a clear', async () => {
+    const e = await signedIn()
+    const session = await useSession(e, config)
+    const id = session.id
+    await session.clear()
+    await session.update({ user: 'sébastien' })
+
+    const next = await getSession(event(sessionCookie(e)), config)
+    expect(next.data).toEqual({ user: 'sébastien' })
+    expect(next.id).toBe(session.id)
+    expect(next.id).not.toBe(id)
+  })
+})
+
+describe('what a request costs', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('seals once for an update that starts a session', async () => {
+    await getSession(event(), config)
+    const encrypt = vi.spyOn(globalThis.crypto.subtle, 'encrypt')
+    const e = event()
+    await updateSession(e, config, { user: 'daniel' })
+    expect(encrypt).toHaveBeenCalledTimes(1)
+
+    await getSession(e, config)
+    expect(encrypt).toHaveBeenCalledTimes(1)
+  })
+
+  it.each<[string, SessionConfig]>([
+    ['a derived secret', {}],
+    ['a string', { password: 'e'.repeat(32) }],
+    ['bytes created for each request', { get password () { return new Uint8Array(32).fill(7) } }],
+  ])('prepares the key of %s once', async (_, config) => {
+    runtimeConfig.appSecret = 'f'.repeat(32)
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+
+    const importKey = vi.spyOn(globalThis.crypto.subtle, 'importKey')
+    const session = await getSession(event(sessionCookie(first)), config)
+    expect(session.data).toEqual({ user: 'daniel' })
+    // the key of the seal itself is derived per cookie, from the one already imported
+    expect(importKey.mock.calls.filter(([format, , algorithm]) => format === 'raw' && (algorithm === 'HKDF' || (algorithm as { name?: string }).name === 'HKDF'))).toEqual([])
+  })
+
+  it('tells byte passwords apart after one is changed in place', async () => {
+    const bytes = new Uint8Array(32).fill(1)
+    const first = event()
+    await updateSession(first, { password: bytes }, { user: 'daniel' })
+    bytes.fill(2)
+    expect((await getSession(event(sessionCookie(first)), { password: bytes })).data).toEqual({})
+  })
+
+  it('ignores a cookie longer than one it could have written', async () => {
+    const sealer = await createSealer({ secret: password, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm' })
+    const data = { blob: 'x'.repeat(4096) }
+    const sealed = await sealer.seal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data }, { aad: ['nuxt-session', 'nuxt-session'] })
+    expect((await getSession(event(`nuxt-session=${sealed}`), config)).data).toEqual({})
+  })
+})
+
+describe('session data', () => {
+  const attack = () => JSON.parse('{"__proto__":{"admin":true},"theme":"dark"}') as Record<string, unknown>
+
+  it.each(['new', 'existing'])('keeps a `__proto__` key from setting the prototype of a %s session', async (kind) => {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+    const e = kind === 'new' ? event() : event(sessionCookie(first))
+
+    const session = await updateSession(e, config, attack())
+    expect(session.data.admin).toBeUndefined()
+    expect(session.data.theme).toBe('dark')
+
+    const next = await getSession(event(sessionCookie(e)), config)
+    expect(next.data.admin).toBeUndefined()
+    expect(next.data.theme).toBe('dark')
+  })
+
+  it('names the session whose data cannot be sealed', async () => {
+    await expect(updateSession(event(), config, { at: new Date() })).rejects.toMatchObject({
+      status: 500,
+      message: expect.stringMatching(/`nuxt-session`.*JSON/),
+    })
+  })
+
+  it('reports the size of a session far over the limit', async () => {
+    await expect(updateSession(event(), config, { blob: 'x'.repeat(100_000) })).rejects.toMatchObject({
+      status: 500,
+      message: expect.stringContaining('over the 4096 byte limit'),
+    })
+  })
+})
+
+describe('the `vary` header', () => {
+  it('includes `cookie` for a response that read a session', async () => {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+    const e = event(sessionCookie(first))
+    e.res.headers.set('vary', 'accept-language')
+    await getSession(e, config)
+    await updateSession(e, config, { visits: 1 })
+    expect(e.res.headers.get('vary')).toBe('accept-language, cookie')
   })
 })
 

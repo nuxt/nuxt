@@ -1,9 +1,13 @@
 import { useRuntimeConfig } from 'nuxt/internal/server-runtime-config'
 
 import { createError } from '../app/error'
+import { createAsyncCache } from './cache'
 
 const MIN_LENGTH = 32
-const SALT = new TextEncoder().encode('nuxt')
+const encoder = new TextEncoder()
+const SALT = encoder.encode('nuxt')
+
+const cachedSecret = createAsyncCache<string>(32)
 
 let warnedGenerated = false
 
@@ -35,7 +39,11 @@ export async function deriveSecret (purpose: string): Promise<string> {
     console.warn('[nuxt] [NUXT_B5028] A generated development `appSecret` is being used. Set `NUXT_APP_SECRET` in your `.env` to the output of `openssl rand -base64 32`. Builds do not generate a secret.')
   }
 
-  const encoder = new TextEncoder()
+  const secret = await cachedSecret(JSON.stringify([root, purpose]), () => derive(root, purpose))
+  return secret
+}
+
+async function derive (root: string, purpose: string): Promise<string> {
   const key = await globalThis.crypto.subtle.importKey('raw', encoder.encode(root), 'HKDF', false, ['deriveBits'])
   const bits = await globalThis.crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: SALT, info: encoder.encode(purpose) }, key, 256)
   return [...new Uint8Array(bits)].map(byte => byte.toString(16).padStart(2, '0')).join('')
