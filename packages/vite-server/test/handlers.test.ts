@@ -22,6 +22,7 @@ const handlerFiles = {
   'missing.mjs': `export default () => new Response('not here', { status: 404 })`,
   'missing-stream.mjs': `export default () => new Response(new ReadableStream({ cancel () { globalThis.__cancelledBody = true } }), { status: 404 })`,
   'status.mjs': `export default event => { event.res.status = 202; event.res.headers.set('x-handler', 'from the handler'); return 'accepted' }`,
+  'vary.mjs': `export default event => { event.res.headers.append('vary', 'cookie'); event.res.headers.set('cache-control', 'private'); if (event.url.search) { event[Symbol.for('nuxt:sessions')] = {} } return new Response('ok', { headers: { vary: 'origin', 'cache-control': 'no-cache' } }) }`,
   'throws.mjs': `export default () => { throw new Error('the handler failed') }`,
   'returns-error.mjs': `export default () => new Error('the handler failed')`,
   'lazy.mjs': `globalThis.__lazyHandlerLoads = (globalThis.__lazyHandlerLoads || 0) + 1\nexport default () => 'loaded'`,
@@ -78,6 +79,18 @@ describe('server handlers on the vite server', () => {
     expect(await (await fetch('/api/hello/')).json()).toEqual({ hello: 'world', params: {} })
     expect(await (await fetch('/api/hello/world')).text()).toBe('rendered /api/hello/world')
     expect(await (await fetch('/api/hellos')).text()).toBe('rendered /api/hellos')
+  })
+
+  it('adds the `vary` and `cache-control` of a returned `Response` to those a session sets', async () => {
+    const fetch = await serve(() => {
+      addServerHandler({ route: '/api/vary', handler: { nuxt: handler('vary.mjs') } })
+    })
+
+    const response = await fetch('/api/vary?session')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('vary')).toBe('origin, cookie')
+    expect(response.headers.get('cache-control')).toBe('private, no-cache')
+    expect((await fetch('/api/vary')).headers.get('cache-control')).toBe('private')
   })
 
   it('matches the method a handler is registered for, and every method for one registered without', async () => {

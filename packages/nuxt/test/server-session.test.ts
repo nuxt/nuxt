@@ -267,3 +267,78 @@ describe('without a `password`', () => {
     await expect(getSession(event(sessionCookie(first)))).rejects.toMatchObject({ status: 500 })
   })
 })
+
+describe('the `vary` and `cache-control` headers', () => {
+  it('includes `cookie` for a response that read a session without duplicating existing entries', async () => {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+    const e = event(sessionCookie(first))
+    e.res.headers.set('vary', 'accept-language')
+    await getSession(e, config)
+    await updateSession(e, config, { visits: 1 })
+    expect(e.res.headers.get('vary')).toBe('accept-language, cookie')
+
+    const already = event(sessionCookie(first))
+    already.res.headers.set('vary', 'Accept-Encoding, Cookie')
+    await getSession(already, config)
+    expect(already.res.headers.get('vary')).toBe('Accept-Encoding, Cookie')
+
+    const similar = event(sessionCookie(first))
+    similar.res.headers.set('vary', 'x-cookie-consent')
+    await getSession(similar, config)
+    expect(similar.res.headers.get('vary')).toBe('x-cookie-consent, cookie')
+
+    const star = event(sessionCookie(first))
+    star.res.headers.set('vary', '*')
+    await getSession(star, config)
+    expect(star.res.headers.get('vary')).toBe('*')
+  })
+
+  it('sets `Vary: cookie` and `Cache-Control: private` on clear and mirrors them onto `res.errHeaders`', async () => {
+    const e = event()
+    const errHeaders = new Headers()
+    ;(e.res as { errHeaders?: Headers }).errHeaders = errHeaders
+
+    await clearSession(e, config)
+    expect(e.res.headers.get('vary')).toBe('cookie')
+    expect(e.res.headers.get('cache-control')).toBe('private')
+    expect(errHeaders.get('vary')).toBe('cookie')
+    expect(errHeaders.get('cache-control')).toBe('private')
+  })
+
+  it('keeps shared caches from storing a response that uses a session without overwriting an existing `Cache-Control`', async () => {
+    const e = event()
+    await getSession(e, config)
+    expect(e.res.headers.get('cache-control')).toBe('private')
+
+    const custom = event()
+    const errHeaders = new Headers()
+    ;(custom.res as { errHeaders?: Headers }).errHeaders = errHeaders
+    custom.res.headers.set('cache-control', 'no-store')
+    await getSession(custom, config)
+    expect(custom.res.headers.get('cache-control')).toBe('no-store')
+    expect(errHeaders.get('cache-control')).toBe('no-store')
+
+    const shared = event()
+    const sharedErrHeaders = new Headers()
+    ;(shared.res as { errHeaders?: Headers }).errHeaders = sharedErrHeaders
+    shared.res.headers.set('cache-control', 'public, max-age=60')
+    await getSession(shared, config)
+    expect(shared.res.headers.get('cache-control')).toBe('public, max-age=60')
+    expect(sharedErrHeaders.get('cache-control')).toBe('private')
+  })
+
+  it('keeps the sessions of two events for the same request apart', async () => {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+
+    for (const request of [event(sessionCookie(first)), event()]) {
+      // read without an effect on the response
+      await getSession({ req: request.req, res: { headers: new Headers() } }, config)
+      await getSession(request, config)
+      expect(request.res.headers.get('cache-control')).toBe('private')
+      expect(request.res.headers.get('vary')).toBe('cookie')
+      expect(request.res.headers.getSetCookie()).toHaveLength(request.req.headers.has('cookie') ? 0 : 1)
+    }
+  })
+})

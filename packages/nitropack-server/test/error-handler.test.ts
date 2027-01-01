@@ -34,14 +34,19 @@ vi.mock('h3', async importOriginal => ({
 
 const { default: errorHandler } = await import('../src/runtime/handlers/error.ts')
 const { SSR_ERROR_PARAM, decodeSSRError } = await import('nuxt/internal/renderer/error')
+const { SESSIONS } = await import('nuxt/internal/renderer/headers')
 
-function handle (error: Error, accept: string, defaults: { status?: number, statusText?: string, body?: unknown, headers?: Record<string, string> } = {}, path = '/unknown') {
+function handle (error: Error, accept: string, defaults: { status?: number, statusText?: string, body?: unknown, headers?: Record<string, string> } = {}, path = '/unknown', session = false) {
   const req = new IncomingMessage(new Socket())
   req.method = 'GET'
   req.url = path
   req.headers = { host: 'localhost', accept }
   const res = new ServerResponse(req)
-  const body = errorHandler(error as any, createEvent(req, res), {
+  const event = createEvent(req, res)
+  if (session) {
+    Object.assign(event, { [SESSIONS]: {} })
+  }
+  const body = errorHandler(error as any, event, {
     defaultHandler: () => Promise.resolve({
       status: defaults.status ?? 404,
       statusText: defaults.statusText ?? 'Not Found',
@@ -154,9 +159,9 @@ describe('error handler headers', () => {
 })
 
 describe('error handler cache-control', () => {
-  function respond (error: Error, accept: string, sent?: string) {
+  function respond (error: Error, accept: string, sent?: string, session = false) {
     localFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'cache-control': 'no-cache' } }))
-    const { res, body } = handle(error, accept, { status: 500, body: { url: 'http://localhost/page' }, headers: { 'cache-control': 'no-cache' } }, '/page')
+    const { res, body } = handle(error, accept, { status: 500, body: { url: 'http://localhost/page' }, headers: { 'cache-control': 'no-cache' } }, '/page', session)
     if (sent) {
       res.setHeader('cache-control', sent)
     }
@@ -184,6 +189,10 @@ describe('error handler cache-control', () => {
     const error = Object.assign(createError({ statusCode: 404 }), { headers: { 'cache-control': 'public, max-age=30' } })
 
     expect(await respond(error, 'application/json', 'public, max-age=60')).toBe('public, max-age=30')
+    expect(await respond(error, 'application/json', 'private')).toBe('public, max-age=30')
+    expect(await respond(error, 'application/json', 'private', true)).toBe('private, max-age=30')
+    expect(await respond(error, 'text/html', 'private', true)).toBe('private, max-age=30')
+    expect(await respond(error, 'application/json', 'no-store', true)).toBe('no-store')
     expect(await respond(new Error('boom'), 'application/json', 'private, max-age=5')).toBe('private, max-age=5')
     expect(await respond(new Error('boom'), 'application/json', 'public, max-age=5')).toBe('no-cache')
   })

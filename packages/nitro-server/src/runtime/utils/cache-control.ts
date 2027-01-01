@@ -1,7 +1,44 @@
 import type { H3Event } from 'nitro/h3'
+import { SESSIONS, mergeCacheControl } from 'nuxt/internal/renderer/headers'
 
 const DIRECTIVE_RE = /[\s,]*([^\s=,"]+)(?:=("(?:[^"\\]|\\.)*"|[^\s,]*))?\s*(?:,[\s,]*|$)/y
 const ZERO_RE = /^0+$/
+
+const handling = new WeakSet<H3Event>()
+
+/**
+ * Add the `cache-control` of the `Response`, or h3 `HTTPResponse`, that `handle` returns to the
+ * `private` a session has set on the event, which h3 would send in its place.
+ */
+export function keepResponseCacheControl<T> (event: H3Event, handle: () => T): T {
+  // what a handler returns to another handler may not be what is sent
+  if (handling.has(event)) { return handle() }
+  handling.add(event)
+  const finish = <R>(result: R): R => {
+    handling.delete(event)
+    // the error handler does this for an error
+    const headers = (event as { [SESSIONS]?: unknown })[SESSIONS] && !(result instanceof Error) && (result as { headers?: unknown } | null | undefined)?.headers
+    if (headers instanceof Headers) {
+      mergeCacheControl(event.res.headers, headers)
+      mergeCacheControl(event.res.errHeaders, headers)
+    }
+    return result
+  }
+  let result: T
+  try {
+    result = handle()
+  } catch (error) {
+    handling.delete(event)
+    throw error
+  }
+  if (result && typeof (result as unknown as PromiseLike<unknown>).then === 'function') {
+    return (result as unknown as PromiseLike<unknown>).then(finish, (error) => {
+      handling.delete(event)
+      throw error
+    }) as T
+  }
+  return finish(result)
+}
 
 /** The `cache-control` of the `headers` route rule matched for the request. */
 export function ruleCacheControl (event: H3Event): string | undefined {

@@ -4,7 +4,7 @@ import { STATIC_ERROR_CSP } from './csp'
 import { NUXT_ERROR_SIGNATURE, describeError, isExpectedError, withLegacyStatus } from './error'
 import type { DescribedError, SSRError } from './error'
 import type { DevErrorReport } from '../dev-error'
-import { keepDocumentDirectives, mergeHeaders } from './headers'
+import { keepDocumentDirectives, mergeCacheControl, mergeHeaders } from './headers'
 import { isRenderingError, runInErrorRender } from './render-context'
 import type { NuxtRendererOptions, RendererEvent } from './runtime'
 
@@ -39,7 +39,10 @@ export async function renderErrorResponse (runtime: NuxtRendererOptions, event: 
     return staticErrorResponse(runtime, event, described, devError)
   }
 
-  const headers = mergeHeaders(new Headers(rendered.headers), described.headers)
+  const headers = new Headers(rendered.headers)
+  const own = new Headers(described.headers)
+  if (mergeCacheControl(headers, own)) { own.delete('cache-control') }
+  mergeHeaders(headers, own)
   headers.set('content-type', 'text/html;charset=utf-8')
 
   let body: BodyInit | null = rendered.body
@@ -73,7 +76,10 @@ export function toPayloadError (error: unknown, event: RendererEvent): Promise<S
 
 /** The error page of last resort, for when the app's own error page cannot render either. */
 async function staticErrorResponse (runtime: NuxtRendererOptions, event: RendererEvent, described: DescribedError, devError: DevErrorReport | undefined): Promise<Response> {
-  const headers = mergeHeaders(new Headers(event.res.headers), described.headers)
+  const headers = new Headers(event.res.headers)
+  const own = new Headers(described.headers)
+  if (mergeCacheControl(headers, own)) { own.delete('cache-control') }
+  mergeHeaders(headers, own)
   headers.set('content-type', 'text/html;charset=utf-8')
   const init = { status: described.status, statusText: described.statusText, headers }
 

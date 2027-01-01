@@ -9,13 +9,13 @@ import type { SerializedErrorCause } from '#app/types'
 import { useNitroApp, useRuntimeConfig } from 'nitropack/runtime'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 import { SSR_ERROR_PARAM, encodeSSRError } from 'nuxt/internal/renderer/error'
-import { keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
+import { hasCacheDirective, keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
 import type { SSRErrorInput } from 'nuxt/internal/renderer/error'
 import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
-import { errorCacheControl, ruleCacheControl, setErrorCacheControl } from '../utils/cache-control'
+import { errorCacheControl, ruleCacheControl, setErrorCacheControl, withSessionCacheControl } from '../utils/cache-control'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, { defaultHandler }) {
   if (event.handled) {
@@ -161,11 +161,21 @@ export default <NitroErrorHandler> async function errorhandler (error, event, { 
   let html = await res.text()
   for (const [header, value] of res.headers.entries()) {
     if (header === ERROR_PAGE_HEADER) { continue }
-    // the error page's `cache-control` applies when neither the response nor its route rule has one
+    // the error page's `cache-control` applies when neither the response nor its route rule has one,
+    // or when the error page itself rules out caching more strictly (such as `no-store` or a session)
     if (header === 'cache-control') {
-      if (sentCacheControl === undefined) {
+      const current = sentCacheControl === undefined ? undefined : String(sentCacheControl)
+      if (
+        sentCacheControl === undefined
+        || (hasCacheDirective(value, 'no-store') && !hasCacheDirective(current, 'no-store'))
+        || (hasCacheDirective(value, 'private') && !hasCacheDirective(current, 'no-store') && !hasCacheDirective(current, 'private'))
+      ) {
         setResponseHeader(event, header, errorCacheControl(value))
       }
+      continue
+    }
+    if (header === 'vary') {
+      appendVary(event, value)
       continue
     }
     // the error render's own prerender hints add to the ones already on this response
@@ -230,7 +240,8 @@ function toJSONErrorBody (error: { message: string, data?: unknown, unhandled?: 
 /** Send the headers of an error the app raised. */
 function setErrorHeaders (event: H3Event, error: { headers?: unknown, unhandled?: boolean }): void {
   if (error.unhandled || !error.headers) { return }
-  for (const [name, value] of new Headers(error.headers as HeadersInit)) {
+  const headers = new Headers(error.headers as HeadersInit)
+  for (const [name, value] of withSessionCacheControl(event, headers) || headers) {
     if (name === 'set-cookie') {
       appendResponseHeader(event, name, value)
     } else {
