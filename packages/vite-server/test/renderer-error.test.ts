@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createError } from 'nuxt/server'
 import { rethrowWithResponseHeaders } from 'nuxt/internal/renderer/app'
 import { SSR_ERROR_PARAM, decodeSSRError } from 'nuxt/internal/renderer/error'
@@ -184,5 +184,22 @@ describe('error response for a JSON client', () => {
 
     expect(response).toMatchObject({ status: 500, cookies: cleared })
     expect(JSON.parse(response.body)).toEqual({ error: true, status: 500, statusText: 'Internal Server Error', message: 'Internal Server Error' })
+  })
+
+  it('logs unhandled 5xx errors in production without logging expected client errors', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const unhandled = createError({ status: 500, unhandled: true, message: 'appSecret is not set' })
+      await render(rendererFailingWith(unhandled, []), { headers: { accept: 'application/json' } })
+      expect(consoleError).toHaveBeenCalledTimes(1)
+      expect(consoleError).toHaveBeenCalledWith(unhandled)
+
+      consoleError.mockClear()
+      await render(rendererFailingWith(createError({ status: 401, statusText: 'Unauthorized' }), []), { headers: { accept: 'application/json' } })
+      await render(rendererFailingWith(createError({ status: 500, unhandled: false, message: 'handled' }), []), { headers: { accept: 'application/json' } })
+      expect(consoleError).not.toHaveBeenCalled()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 })

@@ -233,6 +233,7 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
   const described = describeError(error)
   const { status, statusText, message } = described
   const url = new URL(request.url)
+  if (!import.meta.dev && (error as { unhandled?: boolean } | null)?.unhandled !== false && status >= 500) { console.error(error) }
 
   const devErrors = import.meta.dev ? await import('./dev-error.ts') : undefined
   const report = devErrors ? await devErrors.observeDevError(error, request, { expected: isExpectedError(error, described) }).catch(() => undefined) : undefined

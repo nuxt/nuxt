@@ -72,11 +72,6 @@ const MAX_COOKIE_BYTES = 4096
 /** Tags a sealed payload as a Nuxt session, so values sealed by other libraries with the same password are rejected. */
 const PAYLOAD_VERSION = 1
 
-const MAX_DIAGNOSTIC_DEPTH = 16
-const MAX_DIAGNOSTIC_NODES = 1024
-
-const isRawJSON = (JSON as { isRawJSON?: (value: unknown) => value is { rawJSON: string } }).isRawJSON
-
 interface SealedSession<T extends SessionData> extends Session<T> {
   nuxt: typeof PAYLOAD_VERSION
 }
@@ -88,9 +83,7 @@ interface SessionEntry {
   session?: Session<any>
   /** Whether the session was created for the request and no cookie carries it yet. */
   unsaved: boolean
-  /** The initial write of an empty session started by `getSession`. */
-  initialSave?: Promise<void>
-  /** Tail of the serialized `updateSession` queue for this entry. */
+  /** The last write started, which the next one waits for. It never rejects. */
   writing: Promise<void>
 }
 
@@ -114,10 +107,9 @@ const requestSessions = new WeakMap<object, Map<string, SessionEntry>>()
  * @since 4.6.0
  */
 export async function useSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<SessionManager<T>> {
-  const name = sessionName(config)
   const initial = await getSession<T>(event, config)
   // read on each access, as `clearSession` replaces the session
-  const current = () => (sessionsOf(event).get(name)?.session ?? initial) as Session<T>
+  const current = () => (sessionsOf(event).get(sessionName(config))?.session ?? initial) as Session<T>
 
   const manager: SessionManager<T> = {
     get id () {
@@ -146,27 +138,14 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
  * @since 4.6.0
  */
 export async function getSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<Session<T>> {
-  const name = sessionName(config)
   const entry = getEntry(event, config)
-  const session = await entry.loading
-  // wait for any queued `updateSession` so a concurrent first write seals once
-  while (true) {
-    const pending = entry.writing
-    await pending
-    if (entry.writing === pending) {
-      break
-    }
-  }
-  if (sessionsOf(event).get(name) !== entry) {
-    return (sessionsOf(event).get(name)?.session ?? session) as Session<T>
-  }
+  await entry.loading
+  // an update that has started saves the session too
+  await entry.writing
   if (entry.unsaved) {
-    entry.initialSave ??= saveInitialSession(event, config, name, entry, session).finally(() => {
-      entry.initialSave = undefined
-    })
-    await entry.initialSave
+    await writeSession(event, config, entry)
   }
-  return (sessionsOf(event).get(name)?.session ?? session) as Session<T>
+  return getEntry(event, config).loading as Promise<Session<T>>
 }
 
 /**
@@ -174,52 +153,45 @@ export async function getSession<T extends SessionData = SessionData> (event: Se
  *
  * @since 4.6.0
  */
-export async function updateSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}, update?: SessionUpdate<T>): Promise<Session<T>> {
-  const name = sessionName(config)
+export async function updateSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}, update: SessionUpdate<T> = {}): Promise<Session<T>> {
   const entry = getEntry(event, config)
-  const session: Session<T> = await entry.loading
-  if (sessionsOf(event).get(name) !== entry) {
-    return (sessionsOf(event).get(name)?.session ?? session) as Session<T>
-  }
+  await entry.loading
+  await writeSession(event, config, entry, update as SessionUpdate)
+  return getEntry(event, config).loading as Promise<Session<T>>
+}
 
-  const run = async (): Promise<Session<T>> => {
-    if (sessionsOf(event).get(name) !== entry) {
-      return (sessionsOf(event).get(name)?.session ?? session) as Session<T>
+/** Write the session once the writes before it are done, unless it is cleared by then. Without an `update`, it is only written if it is unsaved. */
+function writeSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, update?: SessionUpdate): Promise<void> {
+  const name = sessionName(config)
+  const isCurrent = () => sessionsOf(event).get(name) === entry
+  const write = entry.writing.then(async () => {
+    if (!isCurrent() || (update === undefined && !entry.unsaved)) {
+      return
     }
-    // compute and seal against a shallow draft so a failed update never mutates `session.data`
-    const draft: SessionData = Object.assign(Object.create(null), session.data)
-    const patch = typeof update === 'function' ? update(draft as T) : update
-    if (patch !== undefined && patch !== null) {
-      if (typeof patch !== 'object' || Array.isArray(patch)) {
-        throw new TypeError(`Session \`${name}\` update must be a plain object.`)
+    const { id, data } = entry.session!
+    // updated on a shallow copy, so top-level `data` stays as it was when the write fails
+    const before = createSession(id, data).data
+    const draft = createSession(id, data).data
+    const patch = typeof update === 'function' ? update(draft) : update
+    if (patch != null && (typeof patch !== 'object' || Array.isArray(patch) || typeof (patch as { then?: unknown }).then === 'function')) {
+      throw new TypeError(`Session \`${name}\` update must be a plain object.`)
+    }
+    const cookie = await buildSessionCookie(config, name, id, Object.assign(draft, patch))
+    if (isCurrent()) {
+      // only what the update changed, as `data` can be edited while the cookie is sealed
+      for (const key of Object.keys({ ...before, ...draft })) {
+        if (!Object.hasOwn(draft, key)) {
+          delete data[key]
+        } else if (!Object.hasOwn(before, key) || draft[key] !== before[key]) {
+          data[key] = draft[key]
+        }
       }
-      const proto = Object.getPrototypeOf(patch)
-      if (proto !== null && !isPlainObjectProto(proto)) {
-        throw new TypeError(`Session \`${name}\` update must be a plain object.`)
-      }
-      Object.assign(draft, patch)
+      entry.unsaved = false
+      setSessionCookie(event, name, cookie)
     }
-
-    const cookie = await buildSessionCookie(config, name, session.id, draft)
-    if (sessionsOf(event).get(name) !== entry) {
-      return (sessionsOf(event).get(name)?.session ?? session) as Session<T>
-    }
-
-    const target = session.data as Record<PropertyKey, unknown>
-    for (const key of Reflect.ownKeys(target)) {
-      if (!Object.hasOwn(draft, key)) {
-        delete target[key]
-      }
-    }
-    Object.assign(target, draft)
-    entry.unsaved = false
-    setSessionCookie(event, name, cookie)
-    return session
-  }
-
-  const next = entry.writing.then(run, run)
-  entry.writing = next.then(() => {}, () => {})
-  return next
+  })
+  entry.writing = write.catch(() => {})
+  return write
 }
 
 /**
@@ -288,199 +260,51 @@ async function readSession (event: SessionEvent, config: SessionConfig): Promise
   }
 }
 
-/** Seal a newly created empty session unless an explicit `updateSession` or `clearSession` superseded it. */
-async function saveInitialSession (event: SessionEvent, config: SessionConfig, name: string, entry: SessionEntry, session: Session<any>): Promise<void> {
-  const cookie = await buildSessionCookie(config, name, session.id, Object.create(null))
-  if (entry.unsaved && sessionsOf(event).get(name) === entry) {
-    entry.unsaved = false
-    setSessionCookie(event, name, cookie)
-  }
-}
-
 async function buildSessionCookie (config: SessionConfig, name: string, id: string, data: SessionData): Promise<string> {
-  const ttl = validateWriteConfig(config, name)
+  const fail = (message: string, cause?: unknown) => createError({ status: 500, unhandled: true, message, cause })
+  const tooLarge = (size: string) => `Session cookie \`${name}\` is ${size}over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`
+
   const payload: SealedSession<SessionData> = { nuxt: PAYLOAD_VERSION, id, data }
-  const sealed = await seal(payload, await resolvePassword(config, name), sealContext(name), ttl).catch((cause) => {
-    if (cause?.code === 'ENCODE') {
-      if (Object.hasOwn(cause, 'cause')) {
-        let detail: string | undefined
-        try {
-          detail = describeUnserializable(data)
-        } catch {
-          // fall back to the generic message if inspecting the data itself throws
-        }
-        throw createError({
-          status: 500,
-          unhandled: true,
-          message: detail
-            ? `Session \`${name}\` cannot be stored: ${detail} (session data must be JSON-serializable).`
-            : `Session \`${name}\` cannot be stored: its data must be JSON-serializable, without values such as a \`Date\` or a class instance.`,
-          cause,
-        })
-      }
-      throw createError({
-        status: 500,
-        unhandled: true,
-        message: `Session cookie \`${name}\` is over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`,
-        cause,
-      })
+  const sealed = await seal(payload, await resolvePassword(config, name), sealContext(name), (config.maxAge || 0) * 1000).catch((error) => {
+    if (error?.code !== 'ENCODE') {
+      throw error
     }
-    throw cause
+    // without a cause, the data was encoded and is too long
+    throw fail(error.cause ? `Session \`${name}\` cannot be stored: ${describeUnserializable(data)}` : tooLarge(''), error)
   })
 
   const cookie = serialize(name, sealed, cookieOptions(config))
   if (cookie.length > MAX_COOKIE_BYTES) {
-    throw createError({
-      status: 500,
-      unhandled: true,
-      message: `Session cookie \`${name}\` is ${cookie.length} bytes, over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`,
-    })
+    throw fail(tooLarge(`${cookie.length} bytes, `))
   }
   return cookie
 }
 
-function validateWriteConfig (config: SessionConfig, name: string): number {
-  let ttl = 0
-  if (config.maxAge !== undefined) {
-    if (
-      typeof config.maxAge !== 'number'
-      || !Number.isInteger(config.maxAge)
-      || config.maxAge < 0
-      || !Number.isSafeInteger(Date.now() + config.maxAge * 1000)
-    ) {
-      throw new RangeError(`Session \`${name}\` \`maxAge\` must be a non-negative integer number of seconds.`)
+/** What to say about data that is not JSON, naming the first value at fault when it can be found. */
+function describeUnserializable (data: unknown): string {
+  const ancestors: unknown[] = []
+  const find = (value: unknown, path: string): string | undefined => {
+    if (value === null || ['string', 'boolean'].includes(typeof value) || Number.isFinite(value)) {
+      return
     }
-    ttl = config.maxAge * 1000
-  }
-  const cookieMaxAge = config.cookie?.maxAge
-  if (cookieMaxAge !== undefined && (typeof cookieMaxAge !== 'number' || !Number.isFinite(cookieMaxAge) || cookieMaxAge <= 0)) {
-    throw createError({
-      status: 500,
-      unhandled: true,
-      message: `Session \`${name}\` has a non-positive \`cookie.maxAge\`. Use \`clearSession\` to expire a session.`,
-    })
-  }
-  const expires = config.cookie?.expires
-  if (Object.prototype.toString.call(expires) === '[object Date]') {
-    const time = (expires as Date).getTime()
-    if (Number.isNaN(time) || time <= Date.now()) {
-      throw createError({
-        status: 500,
-        unhandled: true,
-        message: `Session \`${name}\` has a \`cookie.expires\` date in the past. Use \`maxAge\` instead of a fixed \`expires\` date.`,
-      })
+    const type = Object.prototype.toString.call(value).slice(8, -1)
+    if (ancestors.includes(value) || !['Object', 'Array'].includes(type)) {
+      return `\`${path}\` is ${ancestors.includes(value) ? 'a circular reference' : `of type \`${type}\``}`
     }
-  }
-  return ttl
-}
-
-function isPlainObjectProto (proto: object | null): boolean {
-  if (proto === Object.prototype) {
-    return true
-  }
-  if (proto === null || Object.getPrototypeOf(proto) !== null) {
-    return false
-  }
-  const ctor = Object.getOwnPropertyDescriptor(proto, 'constructor')?.value
-  return typeof ctor === 'function' && ctor.prototype === proto && ctor instanceof ctor
-}
-
-function isPlainArrayProto (proto: object | null): boolean {
-  return proto === Array.prototype || (Array.isArray(proto) && isPlainObjectProto(Object.getPrototypeOf(proto)))
-}
-
-/** Point at the first value `iron-webcrypto`'s strict JSON codec refuses, for actionable error messages. */
-function describeUnserializable (
-  value: unknown,
-  path = 'session',
-  seen = new Set<object>(),
-  depth = 0,
-  budget = { remaining: MAX_DIAGNOSTIC_NODES },
-): string | undefined {
-  if (budget.remaining-- <= 0) {
-    return
-  }
-  if (value === null || typeof value === 'boolean' || typeof value === 'string') {
-    return
-  }
-  if (typeof value === 'number') {
-    return Number.isFinite(value) ? undefined : `\`${path}\` is \`${value}\``
-  }
-  if (typeof value !== 'object') {
-    return value === undefined ? `\`${path}\` is \`undefined\`` : `\`${path}\` is a \`${typeof value}\``
-  }
-  const proto = Object.getPrototypeOf(value)
-  if (proto === null && isRawJSON?.(value)) {
-    return (value.rawJSON as string & { isWellFormed?: () => boolean }).isWellFormed?.() === false
-      ? `\`${path}\` is an ill-formed \`JSON.rawJSON\` value`
-      : undefined
-  }
-  if (seen.has(value)) {
-    return `\`${path}\` is a circular reference`
-  }
-  if (depth >= MAX_DIAGNOSTIC_DEPTH) {
-    return
-  }
-  if (Array.isArray(value)) {
-    if (!isPlainArrayProto(proto)) {
-      return `\`${path}\` is an \`${value.constructor?.name || 'Array'}\` subclass`
+    ancestors.push(value)
+    for (const [key, child] of Object.entries(value as object)) {
+      const found = child !== undefined && find(child, `${path}.${key}`)
+      if (found) { return found }
     }
-    if (Object.hasOwn(value, 'toJSON')) {
-      return `\`${path}\` has a \`toJSON\` property`
-    }
-    if (Object.getOwnPropertySymbols(value).length > 0) {
-      return `\`${path}\` has a symbol key`
-    }
-    const ownNames = Object.getOwnPropertyNames(value)
-    if (ownNames.length > value.length + 1) {
-      return `\`${path}\` has extra properties`
-    }
-    if (ownNames.length < value.length + 1) {
-      return `\`${path}\` is a sparse array`
-    }
-    seen.add(value)
-    try {
-      for (let i = 0; i < value.length; i++) {
-        if (!Object.hasOwn(value, i)) {
-          return `\`${path}\` is a sparse array`
-        }
-        const issue = describeUnserializable(value[i], `${path}[${i}]`, seen, depth + 1, budget)
-        if (issue) {
-          return issue
-        }
-      }
-    } finally {
-      seen.delete(value)
-    }
-    return
+    ancestors.pop()
   }
-  if (proto !== null && !isPlainObjectProto(proto)) {
-    return `\`${path}\` is a \`${(value as { constructor?: { name?: string } }).constructor?.name || 'class'}\` instance`
-  }
-  if (Object.hasOwn(value, 'toJSON') && typeof (value as { toJSON?: unknown }).toJSON === 'function') {
-    return `\`${path}\` has a \`toJSON\` method`
-  }
-  if (Object.getOwnPropertySymbols(value).length > 0) {
-    return `\`${path}\` has a symbol key`
-  }
-  seen.add(value)
+  let found: string | undefined
   try {
-    for (const key of Object.getOwnPropertyNames(value)) {
-      if (!Object.prototype.propertyIsEnumerable.call(value, key)) {
-        return `\`${path}.${key}\` is not enumerable`
-      }
-      const entry = (value as Record<string, unknown>)[key]
-      if (entry === undefined) {
-        continue
-      }
-      const issue = describeUnserializable(entry, `${path}.${key}`, seen, depth + 1, budget)
-      if (issue) {
-        return issue
-      }
-    }
-  } finally {
-    seen.delete(value)
+    found = find(data, 'session')
+  } catch {
+    // fall back to the generic message if inspecting the data throws
   }
+  return found ? `${found} (session data must be JSON-serializable).` : 'its data must be JSON-serializable.'
 }
 
 /** Response headers that survive error responses (such as h3 v2's `errHeaders`) alongside `event.res.headers`. */
@@ -504,9 +328,13 @@ function setSessionCookie (event: SessionEvent, name: string, cookie: string): v
 
 /** Keep a shared cache from serving a response that depends on the session to someone else. */
 function varyOnCookie (event: SessionEvent): void {
+  const hasCacheControl = event.res.headers.has('cache-control')
   for (const headers of responseHeaders(event)) {
     if (!/(?:^|,)\s*(?:\*|cookie)\s*(?:,|$)/i.test(headers.get('vary') || '')) {
       headers.append('vary', 'cookie')
+    }
+    if (!hasCacheControl && !headers.has('cache-control')) {
+      headers.set('cache-control', 'private')
     }
   }
 }

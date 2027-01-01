@@ -1,3 +1,4 @@
+import { appendVary } from './error'
 /**
  * `policy` with the directives of `previous` that do not restrict what a page loads, such as
  * `frame-ancestors`, as further policies: browsers enforce every policy in a list.
@@ -19,7 +20,13 @@ export function keepDocumentDirectives (policy: string, previous: string | null 
 export function mergeHeaders (base: Headers, overlay: Headers): Headers {
   for (const [name, value] of overlay) {
     if (name === 'set-cookie') { continue }
-    base.set(name, value)
+    if (name === 'vary') {
+      appendVary(base, value)
+    } else if (name === 'cache-control' && value === 'private' && /(?:^|,)\s*(?:no-store|private)(?:\s*,|\s*$)/i.test(base.get('cache-control') || '')) {
+      continue
+    } else {
+      base.set(name, value)
+    }
   }
   const cookies = overlay.getSetCookie()
   if (cookies.length) {

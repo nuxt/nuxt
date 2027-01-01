@@ -248,4 +248,41 @@ describe('session helpers given an h3 v1 event', () => {
     const second = new H3Event(new Request('http://127.0.0.1/', { headers: { cookie } }))
     await expect(delegate.getSession(second, config)).resolves.toMatchObject({ data: { visits: 1 } })
   })
+
+  it('stores the query and cookies h3 parses', async () => {
+    const delegate = await import('../src/runtime/server')
+    const config = { password: 'x'.repeat(32) }
+    const e = new H3Event(new Request('http://127.0.0.1/?user=daniel', { headers: { cookie: 'theme=dark' } }))
+
+    await delegate.updateSession(e, config, delegate.getQuery<Record<string, string>>(e))
+    await delegate.updateSession(e, config, delegate.parseCookies(e))
+
+    const cookie = e.res.headers.getSetCookie()[0]!.split(';')[0]!
+    const next = new H3Event(new Request('http://127.0.0.1/', { headers: { cookie } }))
+    expect((await delegate.getSession(next, config)).data).toEqual({ user: 'daniel', theme: 'dark' })
+  })
+
+  it('sends the session cookie and `vary` when the handler throws after writing the session', async () => {
+    const delegate = await import('../src/runtime/server')
+    const config = { password: 'x'.repeat(32) }
+    const app = new h3.H3()
+    app.get('/login', delegate.defineHandler(async (event) => {
+      await delegate.updateSession(event, config, { attempts: 1 })
+      throw new h3.HTTPError({ status: 401 })
+    }) as never)
+    app.get('/logout', delegate.defineHandler(async (event) => {
+      await delegate.clearSession(event, config)
+      throw new h3.HTTPError({ status: 403 })
+    }) as never)
+
+    const failed = await app.request('/login')
+    expect(failed.status).toBe(401)
+    expect(failed.headers.get('vary')).toBe('cookie')
+    expect(failed.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=Fe26\.3\*/)])
+
+    const cookie = failed.headers.getSetCookie()[0]!.split(';')[0]!
+    const cleared = await app.request('/logout', { headers: { cookie } })
+    expect(cleared.status).toBe(403)
+    expect(cleared.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
+  })
 })

@@ -21,12 +21,22 @@ describe('`deriveSecret`', () => {
     expect(a).not.toBe(c)
   })
 
-  it.for([[''], ['short'], [undefined], [42]])('rejects an unusable `appSecret`: %j', async ([value]) => {
+  it('pins the derived secret output so existing sessions stay valid across releases', async () => {
+    runtimeConfig.appSecret = '0123456789abcdef'.repeat(4)
+    expect(await deriveSecret('nuxt-session:nuxt-session')).toBe('34378ca612371522f50a03de264e2bd9c1a0c2a3c28b12542de0a4f468bdc7ff')
+  })
+
+  it.for([[''], ['short'], ['a'.repeat(31)], [undefined], [42]])('rejects an unusable `appSecret`: %j', async ([value]) => {
     runtimeConfig.appSecret = value
     await expect(deriveSecret('purpose')).rejects.toMatchObject({
       status: 500,
       message: expect.stringContaining('NUXT_APP_SECRET'),
     })
+  })
+
+  it('accepts an `appSecret` of exactly 32 characters', async () => {
+    runtimeConfig.appSecret = 'a'.repeat(32)
+    await expect(deriveSecret('boundary')).resolves.toMatch(/^[\da-f]{64}$/)
   })
 
   it('rejects a non-string `purpose`', async () => {
