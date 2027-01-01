@@ -211,8 +211,8 @@ catalogs:
       specifier: ^6.1.2
       version: 6.1.2
     iron-webcrypto:
-      specifier: ^3.0.0
-      version: 3.0.0
+      specifier: ^3.0.2
+      version: 3.0.2
     klona:
       specifier: ^2.0.6
       version: 2.0.6
@@ -1590,7 +1590,7 @@ importers:
         version: 1.2.1(@rsbuild/core@2.3.10)(@rspack/core@2.3.7(@swc/helpers@0.5.24))(esbuild@0.28.2)(rolldown@1.5.1)(rollup@4.71.1)(vite@8.4.5)(webpack@5.114.2(cssnano@10.2.0(postcss@8.5.35))(csso@5.0.5)(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.35)(sharp@0.35.5(@types/node@24.19.5))(svgo@4.1.0))
       iron-webcrypto:
         specifier: catalog:app-runtime
-        version: 3.0.0
+        version: 3.0.2
       klona:
         specifier: catalog:app-runtime
         version: 2.0.6
@@ -9223,8 +9223,8 @@ packages:
   iron-webcrypto@1.2.1:
     resolution: {integrity: sha512-feOM6FaSr6rEABp/eDfVseKyTMDt+KGpeB35SkVn9Tyn0CqvVsY3EwI0v5i8nMHyJnzCIQf7nsy3p41TPkJZhg==}
 
-  iron-webcrypto@3.0.0:
-    resolution: {integrity: sha512-tyqp6xC/suXLtvJNo8JznExxrz16wpMakVG5Vr4p1teVy6amzC4DG0QCFpC/KyjpgfGNuqCbeBGCuO55i1yk2Q==}
+  iron-webcrypto@3.0.2:
+    resolution: {integrity: sha512-DHpwEraZLmxH8J5QJzbq4RuIZkEaOxyBaS7SFERCDo0DBE9pcdL1S0x4hb04ckTExdYY7YxyEGIVT1wAOabD9g==}
 
   is-absolute-url@4.0.1:
     resolution: {integrity: sha512-/51/TKE88Lmm7Gc4/8btclNXWS+g50wXhYJq8HWIBAGUBnoAdRu1aXeh364t/O7wXDAcTJDP8PNuNKWUDWie+A==}
@@ -19375,7 +19375,7 @@ snapshots:
 
   iron-webcrypto@1.2.1: {}
 
-  iron-webcrypto@3.0.0: {}
+  iron-webcrypto@3.0.2: {}
 
   is-absolute-url@4.0.1: {}
 
