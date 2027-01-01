@@ -56,7 +56,6 @@ export const dataDiagnostics = !import.meta.dev
         NUXT_E3010: {
           why: '`useFetch` no longer accepts `params`, so it was dropped from the request.',
           fix: 'Rename the option to `query`, which is what `params` was an alias for.',
-          docs: false,
         },
       },
     })
