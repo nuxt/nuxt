@@ -11317,8 +11317,8 @@ packages:
     resolution: {integrity: sha512-7hN0aj0p45FTJG2r0zaOurWLtpxhkG299MmtQ3xxpW4Lw9TGnM89PJU2aADQPB/lNUfgF2Qatoon2+acSedQnA==}
     peerDependencies:
       '@rspack/core': ^1.0.0 || ^2.0.0
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.48
+      vue: 3.5.48
     peerDependenciesMeta:
       '@rspack/core':
         optional: true
@@ -11440,7 +11440,7 @@ packages:
     resolution: {integrity: sha512-Ywn4OnzGukp7CDMrp08RQ50YKmuwG47brZgIVPTvBaaAfQlRlygrRqSrxdCiL9M+LlzLBiJ68IR1QqvzHyjC7g==}
     engines: {node: '>=20.9.0'}
     peerDependencies:
-      '@types/node': '*'
+      '@types/node': 24.19.5
     peerDependenciesMeta:
       '@types/node':
         optional: true
@@ -12521,8 +12521,8 @@ packages:
   vue-loader@17.4.2:
     resolution: {integrity: sha512-yTKOA4R/VN4jqjw4y5HrynFL8AK0Z3/Jt7eOJXEitsm0GMRHDBjCfCiuTiLP7OESvsZYo2pATCWhDqxC5ZrM6w==}
     peerDependencies:
-      '@vue/compiler-sfc': '*'
-      vue: '*'
+      '@vue/compiler-sfc': 3.5.48
+      vue: 3.5.48
       webpack: ^4.1.0 || ^5.0.0-0
     peerDependenciesMeta:
       '@vue/compiler-sfc':

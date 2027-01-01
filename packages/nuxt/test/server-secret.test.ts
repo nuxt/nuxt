@@ -33,6 +33,24 @@ describe('`deriveSecret`', () => {
     await expect(deriveSecret(undefined as unknown as string)).rejects.toThrow(TypeError)
     await expect(deriveSecret(null as unknown as string)).rejects.toThrow(TypeError)
   })
+
+  it('caches derived secrets per `appSecret` and `purpose`', async () => {
+    const purpose = `cached-purpose-${Math.random()}`
+    const deriveBits = vi.spyOn(globalThis.crypto.subtle, 'deriveBits')
+    try {
+      const first = await deriveSecret(purpose)
+      deriveBits.mockClear()
+      expect(await deriveSecret(purpose)).toBe(first)
+      expect(deriveBits).not.toHaveBeenCalled()
+
+      runtimeConfig.appSecret = 'b'.repeat(32)
+      const rotated = await deriveSecret(purpose)
+      expect(rotated).not.toBe(first)
+      expect(deriveBits).toHaveBeenCalledTimes(1)
+    } finally {
+      deriveBits.mockRestore()
+    }
+  })
 })
 
 describe('`deriveSecret` in development', () => {

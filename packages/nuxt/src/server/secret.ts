@@ -32,6 +32,7 @@ export async function deriveSecret (purpose: string): Promise<string> {
   if (typeof root !== 'string' || root.length < MIN_LENGTH) {
     throw createError({
       status: 500,
+      unhandled: true,
       message: `\`appSecret\` is not set. Set \`NUXT_APP_SECRET\` to at least ${MIN_LENGTH} characters, or pass a secret explicitly.`,
     })
   }
