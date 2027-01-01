@@ -157,5 +157,20 @@ export const kitDiagnostics = /* #__PURE__ */ defineDiagnostics({
       fix: 'Use `tryUseNitro()` and skip the Nitro-specific work when it returns nothing, or configure a `server.builder` backed by Nitro.',
       docs: false,
     },
+    NUXT_B8030: {
+      why: '`client` is the app\'s browser environment, so it cannot be declared as an app server environment.',
+      fix: 'Pass the name of a server environment to `addAppServerEnvironment()`. Report it to the module author if the module is not your own.',
+      docs: false,
+    },
+    NUXT_B8031: {
+      why: 'Import protection cannot be turned off for `ssr`, the app\'s own server environment.',
+      fix: 'Remove `importProtection: false`, or declare a separate environment for the code that needs it. Report it to the module author if the module is not your own.',
+      docs: false,
+    },
+    NUXT_B8032: {
+      why: (p: { environments: string }) => `\`addVitePlugin()\` was given environments that only exist with the Vite Environment API (${p.environments}), so the plugin is not installed in them.`,
+      fix: 'Only pass `client` and `ssr` to `env` when the Vite Environment API is disabled. Report it to the module author if the module is not your own.',
+      docs: false,
+    },
   },
 })

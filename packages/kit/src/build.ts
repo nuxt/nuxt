@@ -1,8 +1,9 @@
-import type { Nuxt, NuxtBuildOutputs, RsbuildConfig, RsbuildPlugin, ViteConfig, VitePlugin, WebpackConfig, WebpackPluginInstance } from '@nuxt/schema'
+import type { AppServerEnvironmentOptions, Nuxt, NuxtBuildOutputs, RsbuildConfig, RsbuildPlugin, ViteConfig, VitePlugin, WebpackConfig, WebpackPluginInstance } from '@nuxt/schema'
 import { useNuxt } from './context.ts'
 import { toArray } from './utils.ts'
 import { resolveAlias } from './resolve.ts'
 import { getUserCaller, warn } from './internal/trace.ts'
+import { kitDiagnostics } from './diagnostics/kit-api.ts'
 
 type Arrayable<T> = T | T[]
 type Thenable<T> = T | Promise<T>
@@ -11,6 +12,9 @@ type RspackCompatiblePluginInstance = {
   [k: string]: any
 }
 type PluginOrGetter<T> = Arrayable<T> | (() => Thenable<Arrayable<T>>)
+type ScopedEnvironment = Parameters<NonNullable<VitePlugin['applyToEnvironment']>>[0]
+
+export type { AppServerEnvironmentOptions }
 
 async function resolvePlugins<T> (pluginOrGetter: PluginOrGetter<T>): Promise<T[]> {
   return toArray(typeof pluginOrGetter === 'function' ? await (pluginOrGetter as () => Thenable<Arrayable<T>>)() : pluginOrGetter)
@@ -43,15 +47,22 @@ export interface ExtendConfigOptions {
    * Prepends the plugin to the array with `unshift()` instead of `push()`.
    */
   prepend?: boolean
+  /**
+   * Install the plugin only in these environments, instead of the app's default ones.
+   * `server` and `client` still apply on top, as does the plugin's own environment scoping.
+   * @remarks With Vite, hooks shared by all environments, such as `config` and `configureServer`, still run.
+   * @remarks This is not used for builders like webpac that only have `client` and `ssr` builds.
+   */
+  env?: string | string[]
 }
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
 export interface ExtendWebpackConfigOptions extends ExtendConfigOptions {}
 
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-export interface ExtendRsbuildConfigOptions extends Omit<ExtendConfigOptions, 'server' | 'client' | 'prepend'> {}
+export interface ExtendRsbuildConfigOptions extends Omit<ExtendConfigOptions, 'server' | 'client' | 'prepend' | 'env'> {}
 
-export interface ExtendViteConfigOptions extends Omit<ExtendConfigOptions, 'server' | 'client'> {
+export interface ExtendViteConfigOptions extends Omit<ExtendConfigOptions, 'server' | 'client' | 'env'> {
   /**
    * Extend server Vite configuration
    * @default true
@@ -80,19 +91,15 @@ const extendWebpackCompatibleConfig = (builder: 'rspack' | 'webpack') => (fn: ((
     return
   }
 
+  const allows = createEnvironmentFilter(options, nuxt)
   nuxt.hook(`${builder}:config`, async (configs) => {
-    if (options.server !== false) {
-      // the server environment of the Rsbuild builder is named `ssr`
-      const config = configs.find(i => i.name === 'server' || (builder === 'rspack' && i.name === 'ssr'))
-      if (config) {
-        await fn(config)
-      }
-    }
-    if (options.client !== false) {
-      const config = configs.find(i => i.name === 'client')
-      if (config) {
-        await fn(config)
-      }
+    // webpack and rspack name their server build `server`, other builders record theirs
+    const serverBuildName = nuxt._appServerBuildName ?? 'server'
+    const environmentName = (name: string) => name === serverBuildName ? 'ssr' : name
+    const selected = configs.filter(config => config.name && allows(environmentName(config.name), !isNodeTarget(config.target)))
+    const client = selected.filter(config => config.name === 'client')
+    for (const config of [...selected.filter(config => config.name !== 'client'), ...client]) {
+      await fn(config)
     }
   })
 }
@@ -180,39 +187,43 @@ export function addRspackPlugin (pluginOrGetter: PluginOrGetter<RspackCompatible
 /**
  * Append Rsbuild plugin to the config.
  *
- * The plugin is registered for both the client and server environments,
- * unless `client: false` or `server: false` is passed.
+ * The plugin is registered for all environments, unless `client: false`, `server: false` or `env` is passed.
+ * Server plugins also go to environments declared with `addAppServerEnvironment()`.
+ * Only environments that already exist in `config.environments` when the plugin is added receive it.
  */
 export function addRsbuildPlugin (pluginOrGetter: PluginOrGetter<RsbuildPlugin>, options: ExtendConfigOptions = {}): void {
   if (options.server === false && options.client === false) {
     return
   }
 
+  const allows = createEnvironmentFilter(options, useNuxt())
+
   extendRsbuildConfig(async (config) => {
     const method = insertMethod(options)
     const plugins = await resolvePlugins(pluginOrGetter)
 
-    if (options.server !== false && options.client !== false) {
+    // Rsbuild applies plugins scoped to an environment after the global ones, so these stay global
+    if (options.env === undefined && options.server !== false && options.client !== false) {
       config.plugins ||= []
       config.plugins[method](...plugins)
       return
     }
 
-    const environmentConfig = config.environments?.[options.server === false ? 'client' : 'ssr']
-    if (!environmentConfig) {
-      return
+    for (const [name, environmentConfig] of Object.entries(config.environments ?? {})) {
+      // Rsbuild merges the root options into each environment after this hook runs
+      const target = environmentConfig.output?.target ?? config.output?.target
+      if (allows(name, target !== 'node')) {
+        environmentConfig.plugins ||= []
+        environmentConfig.plugins[method](...plugins)
+      }
     }
-    environmentConfig.plugins ||= []
-    environmentConfig.plugins[method](...plugins)
   }, options)
 }
 
 /**
  * Append Vite plugin to the config.
  *
- * The plugin applies to the app's environments (`client` and `ssr`), not to the `nitro`
- * environment. For server code, add the plugin to `nuxt.options.vite.plugins` with
- * `applyToEnvironment: environment => environment.name === 'nitro'`.
+ * The plugin applies to the app's environments (`client`, `ssr` and those declared with `addAppServerEnvironment()`), unless `env` names others.
  */
 export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, options: ExtendConfigOptions = {}): void {
   const nuxt = useNuxt()
@@ -224,8 +235,13 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
     return
   }
 
-  let needsEnvInjection = false
+  const allows = createEnvironmentFilter(options, nuxt)
   const isIsomorphic = options.server !== false && options.client !== false
+  // per-build injection without the environment API
+  const inject = options.env === undefined
+    ? { client: options.server === false, server: options.client === false }
+    : { client: allows('client', true), server: allows('ssr', false) }
+  let needsEnvInjection = false
 
   nuxt.hook('vite:extend', async ({ config }) => {
     config.plugins ||= []
@@ -236,7 +252,13 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
     // Without the environment API `applyToEnvironment` is ignored, so an isomorphic
     // plugin can be added as-is and anything else has to be injected per environment.
     if (!config.environments?.ssr || !config.environments.client) {
-      if (isIsomorphic) {
+      if (options.env !== undefined) {
+        const unsupported = toArray(options.env).filter(name => name !== 'client' && name !== 'ssr')
+        if (unsupported.length) {
+          kitDiagnostics.NUXT_B8032({ environments: unsupported.map(name => `\`${name}\``).join(', ') })
+        }
+        needsEnvInjection = inject.client || inject.server
+      } else if (isIsomorphic) {
         config.plugins[method](...plugin)
       } else {
         needsEnvInjection = true
@@ -244,14 +266,7 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
       return
     }
 
-    // a server environment a deploy target owns builds the app too, when the server builder
-    // says so; anything else a builder contributes (Nitro's own, one per service) does not
-    const isAppServer = (name: string) => name === 'ssr' || !!nuxt._appServerEnvironments?.has(name)
-    const isAllowed = isIsomorphic
-      ? (name: string) => name === 'client' || isAppServer(name)
-      : options.server === false
-        ? (name: string) => name === 'client'
-        : isAppServer
+    const isAllowed = ({ name, config }: ScopedEnvironment) => allows(name, config.consumer === 'client')
     // isomorphic plugins are normally just added to plugins, so only force when `prepend` is set
     const defaultEnforce = isIsomorphic ? (options?.prepend ? 'pre' : undefined) : (options?.prepend ? 'pre' : 'post')
 
@@ -264,13 +279,28 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
     }
     const plugin = await resolvePlugins(pluginOrGetter)
     const method = insertMethod(options)
-    if (env.isClient && options.server === false) {
-      config.plugins![method](...plugin)
-    }
-    if (env.isServer && options.client === false) {
+    if ((env.isClient && inject.client) || (env.isServer && inject.server)) {
       config.plugins![method](...plugin)
     }
   })
+}
+
+/**
+ * Declare a Vite environment as one that renders the Nuxt app on the server, so that plugins registered with `addVitePlugin()` for the server (auto-imports, components, `#build`) apply to it.
+ * Call it before Vite resolves its config, for instance in a module's `setup`.
+ */
+export function addAppServerEnvironment (name: string, options: AppServerEnvironmentOptions = {}, nuxt: Nuxt = useNuxt()): void {
+  if (name === 'client') {
+    throw kitDiagnostics.NUXT_B8030({}, { method: 'error' })
+  }
+  if (name === 'ssr' && options.importProtection === false) {
+    throw kitDiagnostics.NUXT_B8031({}, { method: 'error' })
+  }
+  (nuxt._appServerEnvironments ??= new Set()).add(name)
+  // options left unset keep the value of an earlier declaration
+  const declared = (nuxt._appServerEnvironmentOptions ??= new Map())
+  const importProtection = options.importProtection ?? declared.get(name)?.importProtection
+  declared.set(name, importProtection === undefined ? {} : { importProtection })
 }
 
 /**
@@ -278,7 +308,7 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
  * further environments (Nitro adds `nitro`, and one per service), so a plugin registered
  * here has to opt out of any environment it wasn't registered for. The check runs per
  * environment as Vite resolves them, so environments added after the plugin was
- * registered are still excluded, unless the server builder has named them as app server
+ * registered are still excluded, unless they have been declared as app server
  * environments by then.
  *
  * The plugin is returned as a top-level plugin rather than nested behind a wrapper
@@ -286,18 +316,35 @@ export function addVitePlugin (pluginOrGetter: PluginOrGetter<VitePlugin>, optio
  * like `configureServer`, and exposes any extra properties the plugin declares
  * (`api`, and whatever tooling scanning `config.plugins` looks for) as usual.
  */
-function scopeToEnvironments (plugin: VitePlugin, defaultEnforce: VitePlugin['enforce'], isAllowed: (name: string) => boolean): VitePlugin {
+function scopeToEnvironments (plugin: VitePlugin, defaultEnforce: VitePlugin['enforce'], isAllowed: (environment: ScopedEnvironment) => boolean): VitePlugin {
   const { applyToEnvironment } = plugin
   return {
     ...plugin,
     enforce: plugin.enforce ?? defaultEnforce,
     applyToEnvironment (environment) {
-      if (!isAllowed(environment.name)) {
+      if (!isAllowed(environment)) {
         return false
       }
       return applyToEnvironment ? applyToEnvironment(environment) : true
     },
   }
+}
+
+function createEnvironmentFilter (options: ExtendConfigOptions, nuxt: Nuxt): (name: string, isClient: boolean) => boolean {
+  const named = options.env === undefined ? undefined : new Set(toArray(options.env))
+  return (name, isClient) => {
+    // Nitro's own environments, one per service, are never app server environments
+    const isAppServer = name === 'ssr' || !!nuxt._appServerEnvironments?.has(name)
+    if (named ? !named.has(name) : name !== 'client' && !isAppServer) {
+      return false
+    }
+    const onClient = name === 'client' || (!isAppServer && isClient)
+    return onClient ? options.client !== false : options.server !== false
+  }
+}
+
+function isNodeTarget (target: WebpackConfig['target']): boolean {
+  return toArray(target ?? []).some(value => typeof value === 'string' && /^(?:async-)?node/.test(value))
 }
 
 interface AddBuildPluginFactory {
