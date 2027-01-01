@@ -210,22 +210,32 @@ describe.skipIf(!oncePerEnv)('server auto-imports', () => {
   })
 })
 
-describe.skipIf(!once)('server sessions', () => {
+describe.skipIf(!oncePerEnv)('server sessions', () => {
   const sessionCookie = (response: Response) => response.headers.getSetCookie().find(cookie => cookie.startsWith('nuxt-session='))?.split(';')[0]
 
   it('should seal, read back and clear a session cookie', async () => {
     const updated = await fetch('/api/session/update?user=daniel')
+    expect(updated.status).toBe(200)
     const cookie = sessionCookie(updated)!
     expect(cookie).toMatch(/^nuxt-session=Fe26\.2\*/)
 
     const read = await fetch('/api/session/read', { headers: { cookie } })
+    expect(read.status).toBe(200)
     expect(await read.json()).toEqual({ user: 'daniel' })
 
     const cleared = await fetch('/api/session/clear', { headers: { cookie } })
+    expect(cleared.status).toBe(200)
     expect(cleared.headers.getSetCookie().find(c => c.startsWith('nuxt-session='))).toMatch(/^nuxt-session=;.*Max-Age=0/)
 
     const afterClear = await fetch('/api/session/read', { headers: { cookie: sessionCookie(cleared)! } })
+    expect(afterClear.status).toBe(200)
     expect(await afterClear.json()).toEqual({})
+  })
+
+  it('should keep shared caches from storing a response that uses a session', async () => {
+    const response = await fetch('/api/session/response')
+    expect(sessionCookie(response)).toBeTruthy()
+    expect(response.headers.get('cache-control')).toBe('private, max-age=60')
   })
 })
 

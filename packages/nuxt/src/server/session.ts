@@ -3,6 +3,7 @@ import { serialize } from 'cookie-es'
 import type { RequestEvent } from 'nuxt/schema'
 
 import { createError } from '../app/error'
+import { hasCacheDirective } from '../runtime/server/renderer/headers'
 import { getCookie, setCookie } from './index'
 import { seal, unseal } from './iron'
 import { deriveSecret } from './secret'
@@ -71,7 +72,22 @@ interface SessionEntry {
   session?: Session<any>
 }
 
-const sessionCache = new WeakMap<object, Map<string, SessionEntry>>()
+/**
+ * Where an event holds its sessions, which the event a page renders with takes over. On Nitro,
+ * pages are in a bundle that has its own copy of this module.
+ *
+ * A request holds an object here that identifies it, which a proxy of the request has as well.
+ */
+const SESSIONS = Symbol.for('nuxt:sessions')
+
+interface EventSessions {
+  request: object
+  entries: Map<string, SessionEntry>
+  /** The event had sessions for another request, whose cookies this one can lack. */
+  replaced: boolean
+  /** The names of the sessions that were cleared, whose cookies are not read again. */
+  cleared: Set<string>
+}
 
 /** Tags a sealed payload as a Nuxt session, so values sealed by other libraries with the same password are rejected. */
 const PAYLOAD_VERSION = 1
@@ -100,9 +116,13 @@ interface SealedSession<T extends SessionData> extends Session<T> {
  * @since 4.6.0
  */
 export async function useSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<SessionManager<T>> {
-  await getSession<T>(event, config)
+  const req = event.req
+  const sessions = sessionsOf(event)
+  const initial = await getSession<T>(event, config)
+  // keeps the request, which a cached route replaces on the event while middleware waits for it
+  const own = { req, get res () { return event.res }, [SESSIONS]: sessions }
   const name = config.name ?? DEFAULT_NAME
-  const current = () => sessionsOf(event).get(name)!.session as Session<T>
+  const current = () => (sessions.entries.get(name)?.session ?? initial) as Session<T>
 
   const manager: SessionManager<T> = {
     get id () {
@@ -112,11 +132,11 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
       return current().data
     },
     async update (update) {
-      await updateSession<T>(event, config, update)
+      await updateSession<T>(own, config, update)
       return manager
     },
     async clear () {
-      await clearSession(event, config)
+      await clearSession(own, config)
       return manager
     },
   }
@@ -134,24 +154,37 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
 export function getSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<Session<T>> {
   const name = config.name ?? DEFAULT_NAME
   const sessions = sessionsOf(event)
-  let entry = sessions.get(name)
+  let entry = sessions.entries.get(name)
   if (!entry) {
-    const loading = loadSession(event, config)
+    const loading = loadSession<T>(event, config, sessions)
     entry = { loading }
-    sessions.set(name, entry)
-    loading.then((session) => { entry!.session = session }, () => sessions.delete(name))
+    sessions.entries.set(name, entry)
+    loading.then((session) => { entry!.session = session }, () => {
+      if (sessions.entries.get(name) === entry) {
+        sessions.entries.delete(name)
+      }
+    })
   }
   return entry.loading as Promise<Session<T>>
 }
 
-async function loadSession<T extends SessionData> (event: SessionEvent, config: SessionConfig): Promise<Session<T>> {
-  const sealed = getCookie(event, config.name ?? DEFAULT_NAME)
+async function loadSession<T extends SessionData> (event: SessionEvent, config: SessionConfig, sessions: EventSessions): Promise<Session<T>> {
+  try {
+    varyOnCookie(event)
+  } catch {
+    // the response has already started, which does not stop the session from being read
+  }
+  const name = config.name ?? DEFAULT_NAME
+  const sealed = !sessions.cleared.has(name) && getCookie(event, name)
   const unsealed = sealed ? await unsealSession<T>(sealed, config) : undefined
   if (unsealed) {
     return unsealed
   }
   const session: Session<T> = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  await sealSession(event, config, session)
+  // saving an empty session would replace the one of a visitor whose cookie is left out
+  if (!sessions.replaced) {
+    await sealSession(event, config, session)
+  }
   return session
 }
 
@@ -167,6 +200,7 @@ export async function updateSession<T extends SessionData = SessionData> (event:
     Object.assign(session.data, patch)
   }
   await sealSession(event, config, session)
+  sessionsOf(event).cleared.delete(config.name ?? DEFAULT_NAME)
   return session
 }
 
@@ -178,18 +212,19 @@ export async function updateSession<T extends SessionData = SessionData> (event:
 export function clearSession (event: SessionEvent, config: SessionConfig = {}): Promise<void> {
   const name = config.name ?? DEFAULT_NAME
   const session: Session = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  sessionsOf(event).set(name, { loading: Promise.resolve(session), session })
+  const { entries, cleared } = sessionsOf(event)
+  cleared.add(name)
+  entries.set(name, { loading: Promise.resolve(session), session })
+  varyOnCookie(event)
   setSessionCookie(event, name, '', { ...cookieOptions(config), maxAge: 0 })
   return Promise.resolve()
 }
 
-function sessionsOf (event: SessionEvent): Map<string, SessionEntry> {
-  let sessions = sessionCache.get(event)
-  if (!sessions) {
-    sessions = new Map()
-    sessionCache.set(event, sessions)
-  }
-  return sessions
+function sessionsOf (event: SessionEvent & { [SESSIONS]?: EventSessions }): EventSessions {
+  const request = (event.req as { [SESSIONS]?: object })[SESSIONS] ??= {}
+  const sessions = event[SESSIONS]
+  // a cached route has a request of its own, so it does not get the sessions of middleware
+  return sessions?.request === request ? sessions : event[SESSIONS] = { request, entries: new Map(), replaced: !!sessions, cleared: sessions?.cleared ?? new Set() }
 }
 
 async function unsealSession<T extends SessionData> (sealed: string, config: SessionConfig): Promise<Session<T> | undefined> {
@@ -219,6 +254,27 @@ async function sealSession (event: SessionEvent, config: SessionConfig, session:
   }
 
   setSessionCookie(event, name, sealed, options)
+}
+
+/** Response headers that survive error responses (such as h3 v2's `errHeaders`) alongside `event.res.headers`. */
+function responseHeaders (event: SessionEvent): Headers[] {
+  const { headers } = event.res
+  const errHeaders = (event.res as { errHeaders?: unknown }).errHeaders
+  return errHeaders instanceof Headers && errHeaders !== headers ? [headers, errHeaders] : [headers]
+}
+
+/** Keep a shared cache from serving a response that depends on the session to someone else. */
+function varyOnCookie (event: SessionEvent): void {
+  const cacheControl = event.res.headers.get('cache-control')
+  for (const headers of responseHeaders(event)) {
+    if (!/(?:^|,)\s*(?:\*|cookie)\s*(?:,|$)/i.test(headers.get('vary') || '')) {
+      headers.append('vary', 'cookie')
+    }
+    if (!headers.has('cache-control')) {
+      // `errHeaders` can lack what the app has set on `headers`
+      headers.set('cache-control', hasCacheDirective(cacheControl, 'no-store') ? cacheControl! : 'private')
+    }
+  }
 }
 
 /** One `Set-Cookie` per session name, however often it is written in a request. */

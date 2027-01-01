@@ -1,6 +1,7 @@
 import { H3Event } from 'nitro/h3'
 import type { ServerRequest } from 'srvx'
 import { withoutTrailingSlash } from 'ufo'
+import { SESSIONS } from 'nuxt/internal/renderer/headers'
 import { urlHash } from 'nuxt/internal/renderer/url'
 
 /**
@@ -41,6 +42,10 @@ export function createEvent (request: ServerRequest, incoming?: H3Event): H3Even
   const event = new H3Event(request, incoming?.context, incoming?.app)
   if (incoming) {
     moveResponse(incoming, event)
+    // the page sees what middleware has done to a session, such as clearing it
+    if (SESSIONS in incoming) {
+      ;(event as { [SESSIONS]?: unknown })[SESSIONS] = (incoming as { [SESSIONS]?: unknown })[SESSIONS]
+    }
   }
   if (!BASE_URL || (event.url.pathname !== BASE_URL && !event.url.pathname.startsWith(BASE_URL_PREFIX))) {
     return event

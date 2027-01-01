@@ -20,6 +20,7 @@ import {
 
 import { withBaseURL } from './utils/base'
 import { bufferRequestBody } from './utils/body'
+import { keepResponseCacheControl } from './utils/cache-control'
 import { serverDiagnostics } from './diagnostics'
 
 export {
@@ -68,7 +69,7 @@ export function defineHandler<Result> (handler: EventHandler<Result>): EventHand
   }
   return defineH3Handler((event) => {
     bufferRequestBody(event)
-    return handler(event)
+    return keepResponseCacheControl(event, () => handler(event))
   }) as unknown as EventHandler<Result>
 }
 
