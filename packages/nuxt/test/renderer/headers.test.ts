@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { mergeHeaders, preferResponseCacheControl } from '../../src/runtime/server/renderer/headers'
+import { mergeCacheControl, mergeHeaders } from '../../src/runtime/server/renderer/headers'
 
 describe('mergeHeaders', () => {
   it('lets a session make a response private that the renderer made public', () => {
@@ -18,14 +18,18 @@ describe('mergeHeaders', () => {
   })
 })
 
-describe('preferResponseCacheControl', () => {
+describe('mergeCacheControl', () => {
   it.each([
-    ['private', 'no-store', null],
+    ['private', 'no-store', 'private, no-store'],
+    ['private', 'public, max-age=60', 'private, max-age=60'],
+    ['private', 's-maxage=60 , Public,stale-while-revalidate=60', 'private, stale-while-revalidate=60'],
+    ['private', 'private="x-user", no-cache', 'private, no-cache'],
+    ['private', 'public', 'private'],
     ['private', undefined, 'private'],
     ['no-store', 'public', 'no-store'],
-  ])('turns %s into the one to add to a response with %s', (pending, own, expected) => {
+  ])('turns %s into the one to send a response that has %s with', (pending, own, expected) => {
     const headers = new Headers({ 'cache-control': pending })
-    preferResponseCacheControl(new Response(null, { headers: own ? { 'cache-control': own } : {} }), headers)
+    mergeCacheControl(headers, new Headers(own ? { 'cache-control': own } : {}))
     expect(headers.get('cache-control')).toBe(expected)
   })
 })

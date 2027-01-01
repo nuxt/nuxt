@@ -174,6 +174,23 @@ describe('error handler cache-control', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
   })
 
+  it('keeps `no-store` from the failed render when the error page uses a session', async () => {
+    serverFetch.mockResolvedValueOnce(new Response('<html></html>', { headers: { 'cache-control': 'private' } }))
+    const failed = event('/unknown', 'text/html')
+    failed.context.nuxt = { '~response-headers': new Headers({ 'cache-control': 'no-store' }) }
+    const res = await errorHandler(new HTTPError({ status: 404 }) as any, failed, {
+      defaultHandler: () => Promise.resolve({ status: 404, statusText: 'Page not found', body: {}, headers: new Headers() }),
+    } as any) as Response
+
+    expect(res.headers.get('cache-control')).toBe('no-store')
+  })
+
+  it.each(['application/json', 'text/html'])('adds the cache-control of a %s error to the `private` of a session', async (accept) => {
+    const res = await handle(new HTTPError({ status: 404, headers: { 'cache-control': 'public, max-age=60' } }), accept, {}, '/unknown', { 'cache-control': 'private' })
+
+    expect(res.headers.get('cache-control')).toBe('private, max-age=60')
+  })
+
   it('keeps a cache-control the error page sets that rules out shared caching', async () => {
     serverFetch.mockResolvedValue(new Response('<html></html>', { headers: { 'cache-control': 'private, no-store' } }))
     const res = await handle(new HTTPError({ status: 404 }), 'text/html')

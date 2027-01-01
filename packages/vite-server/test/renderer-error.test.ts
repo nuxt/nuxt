@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createError } from 'nuxt/server'
+import { clearSession, createError, getSession, updateSession } from 'nuxt/server'
 import { rethrowWithResponseHeaders } from 'nuxt/internal/renderer/app'
 import { SSR_ERROR_PARAM, decodeSSRError } from 'nuxt/internal/renderer/error'
 
@@ -201,6 +201,39 @@ describe('error response for a JSON client', () => {
     }
     const response = await createFetchHandler(renderer, () => ({}))(new Request('http://localhost/account'))
     expect(response.headers.get('cache-control')).toBe(sent)
+  })
+
+  it('adds the `cache-control` of an error to the `private` of a session', async () => {
+    const error = createError({ status: 404, headers: { 'cache-control': 'public, max-age=60' } })
+    const fail = (cacheControl?: string) => createFetchHandler({
+      fetch: (event) => {
+        if (cacheControl) { event.res.headers.set('cache-control', cacheControl) }
+        return Promise.reject(error).catch(error => rethrowWithResponseHeaders(event, error))
+      },
+    }, () => ({}))(new Request('http://localhost/account', { headers: { accept: 'application/json' } }))
+    expect((await fail('private')).headers.get('cache-control')).toBe('private, max-age=60')
+    expect((await fail()).headers.get('cache-control')).toBe('public, max-age=60')
+  })
+
+  it('gives the error page the session as the failed request left it', async () => {
+    const config = { password: 'x'.repeat(32) }
+    const signedIn = { req: new Request('http://localhost/'), res: { headers: new Headers() } }
+    await updateSession(signedIn, config, { user: 'daniel' })
+    const cookie = signedIn.res.headers.getSetCookie()[0]!.split(';')[0]!
+
+    const seen: unknown[] = []
+    await createFetchHandler({
+      async fetch (event) {
+        if (event.url.pathname === '/__nuxt_error') {
+          seen.push((await getSession(event, config)).data)
+          return new Response('error')
+        }
+        seen.push((await getSession(event, config)).data)
+        await clearSession(event, config)
+        throw new Error('boom')
+      },
+    }, () => ({}))(new Request('http://localhost/account', { headers: { cookie } }))
+    expect(seen).toEqual([{ user: 'daniel' }, {}])
   })
 
   it('logs unhandled errors in production, but not the ones the app raises', async () => {

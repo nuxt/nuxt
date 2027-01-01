@@ -1,5 +1,5 @@
 import type { NuxtRequestEvent } from '@nuxt/schema'
-import { mergeHeaders, preferResponseCacheControl } from 'nuxt/internal/renderer/headers'
+import { SESSIONS, mergeCacheControl, mergeHeaders } from 'nuxt/internal/renderer/headers'
 
 import { setEventRouteRules } from './event.ts'
 import type { MatchRouteRules } from './renderer.ts'
@@ -86,7 +86,7 @@ function toResponse (result: unknown, event: NuxtRequestEvent): Response {
     if (event.res.headers.keys().next().done) {
       return result
     }
-    preferResponseCacheControl(result, event.res.headers)
+    if (SESSIONS in event) { mergeCacheControl(event.res.headers, result.headers) }
     return new Response(result.body, {
       status: result.status,
       statusText: result.statusText,

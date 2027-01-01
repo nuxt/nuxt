@@ -2,7 +2,7 @@ import { joinURL, withQuery } from 'ufo'
 import { SSR_ERROR_PARAM, appendVary, describeError, encodeSSRError, isExpectedError, isJsonRequest, isRaisedByApp } from 'nuxt/internal/renderer/error'
 import type { DescribedError } from 'nuxt/internal/renderer/error'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
-import { SESSIONS, keepDocumentDirectives, mergeHeaders } from 'nuxt/internal/renderer/headers'
+import { SESSIONS, keepDocumentDirectives, mergeCacheControl, mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
@@ -326,7 +326,12 @@ function errorResponseHeaders (event: ReturnType<typeof createRequestEvent>, des
       if (policy) { headers.set(name, keepDocumentDirectives(policy, event.res.headers.get(name))) }
     }
   }
-  mergeHeaders(headers, described.headers)
+  const own = new Headers(described.headers)
+  if (headers.get('cache-control') === 'private') {
+    mergeCacheControl(headers, own)
+    own.delete('cache-control')
+  }
+  mergeHeaders(headers, own)
   headers.set('content-type', contentType)
   appendVary(headers, 'accept, sec-fetch-mode')
   return headers

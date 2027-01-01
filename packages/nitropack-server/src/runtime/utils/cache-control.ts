@@ -1,5 +1,6 @@
 import { getResponseHeader, setResponseHeader } from 'h3'
 import type { H3Event } from 'h3'
+import { SESSIONS, mergeCacheControl } from 'nuxt/internal/renderer/headers'
 
 import { isRenderedErrorPage } from './error-page'
 import { getRouteRules } from './route-rules'
@@ -18,6 +19,18 @@ export function ruleCacheControl (event: H3Event): string | undefined {
 }
 
 /**
+ * A copy of `headers` with their `cache-control` added to the `private` that using a session has set
+ * on the event, which h3 v1 would send theirs in place of. `undefined` when there is nothing to add.
+ */
+export function withSessionCacheControl (event: H3Event, headers: Headers): Headers | undefined {
+  if (!(SESSIONS in event) || !headers.has('cache-control') || getResponseHeader(event, 'cache-control') !== 'private') { return }
+  const merged = new Headers(headers)
+  merged.set('cache-control', 'private')
+  mergeCacheControl(merged, headers)
+  return merged
+}
+
+/**
  * Send an error page the renderer rendered itself, when it would go out with the `cache-control`
  * of its `headers` route rule or with none, with the one `errorCacheControl` picks for the rule.
  */
@@ -27,15 +40,11 @@ export function setErrorPageCacheControl (event: H3Event, status: number): void 
 }
 
 /**
- * Send an error response with the `cache-control` of the error, or with the one `errorCacheControl`
- * picks for the one it would go out with, or for its `headers` route rule when it has none.
+ * Send an error response whose error has no `cache-control` with the one `errorCacheControl` picks
+ * for the one it would go out with, or for its `headers` route rule when it has none.
  */
 export function setErrorCacheControl (event: H3Event, error: { headers?: unknown, unhandled?: boolean }): void {
-  const own = error.unhandled ? null : new Headers(error.headers as HeadersInit | undefined).get('cache-control')
-  if (own) {
-    setResponseHeader(event, 'cache-control', own)
-    return
-  }
+  if (!error.unhandled && new Headers(error.headers as HeadersInit | undefined).get('cache-control')) { return }
   const value = getResponseHeader(event, 'cache-control')
   setResponseHeader(event, 'cache-control', errorCacheControl(value === undefined ? ruleCacheControl(event) : String(value)))
 }

@@ -37,13 +37,15 @@ export function mergeHeaders (base: Headers, overlay: Headers): Headers {
 export const SESSIONS: unique symbol = Symbol.for('nuxt:sessions') as never
 
 /**
- * Let the `cache-control` of a `Response` a handler returns replace the `private` that using a
- * session adds to the event's `headers`.
+ * Add the `cache-control` of the `response` a handler returns to the `private` that using a
+ * session sets on the event's `headers`. What lets a shared cache store the response is left
+ * out, as the handler may not know that middleware used a session.
  *
  * @internal
  */
-export function preferResponseCacheControl (response: Response, headers: Headers): void {
-  if (headers.get('cache-control') === 'private' && response.headers.has('cache-control')) {
-    headers.delete('cache-control')
+export function mergeCacheControl (headers: Headers, response: Headers): void {
+  const own = response.get('cache-control')
+  if (own && headers.get('cache-control') === 'private') {
+    headers.set('cache-control', ['private', ...own.split(',').map(directive => directive.trim()).filter(directive => directive && !/^(?:public|private|s-maxage)\b/i.test(directive))].join(', '))
   }
 }

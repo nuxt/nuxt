@@ -17,10 +17,10 @@ import {
   updateSession as updateNuxtSession,
   useSession as useNuxtSession,
 } from 'nuxt/internal/server-default'
-import { preferResponseCacheControl } from 'nuxt/internal/renderer/headers'
 
 import { withBaseURL } from './utils/base'
 import { bufferRequestBody } from './utils/body'
+import { keepResponseCacheControl } from './utils/cache-control'
 import { serverDiagnostics } from './diagnostics'
 
 export {
@@ -67,14 +67,9 @@ export function defineHandler<Result> (handler: EventHandler<Result>): EventHand
   if (typeof handler !== 'function') {
     throw serverDiagnostics.NUXT_E8016({ received: handler === null ? '`null`' : `\`${typeof handler}\`` })
   }
-  return defineH3Handler(async (event) => {
+  return defineH3Handler((event) => {
     bufferRequestBody(event)
-    const result = await handler(event)
-    if (result instanceof Response) {
-      preferResponseCacheControl(result, event.res.headers)
-      preferResponseCacheControl(result, event.res.errHeaders)
-    }
-    return result
+    return keepResponseCacheControl(event, () => handler(event))
   }) as unknown as EventHandler<Result>
 }
 

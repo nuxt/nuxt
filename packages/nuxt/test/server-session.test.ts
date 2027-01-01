@@ -863,7 +863,15 @@ describe('data handling', () => {
     custom.res.headers.set('cache-control', 'no-store')
     await getSession(custom, config)
     expect(custom.res.headers.get('cache-control')).toBe('no-store')
-    expect(errHeaders.has('cache-control')).toBe(false)
+    expect(errHeaders.get('cache-control')).toBe('no-store')
+
+    const shared = event()
+    const sharedErrHeaders = new Headers()
+    ;(shared.res as { errHeaders?: Headers }).errHeaders = sharedErrHeaders
+    shared.res.headers.set('cache-control', 'public, max-age=60')
+    await getSession(shared, config)
+    expect(shared.res.headers.get('cache-control')).toBe('public, max-age=60')
+    expect(sharedErrHeaders.get('cache-control')).toBe('private')
   })
 
   it('keeps the sessions of two events for the same request apart', async () => {

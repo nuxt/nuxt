@@ -8,7 +8,7 @@ import type { SerializedErrorCause } from '#app/types'
 import { serverFetch } from 'nitro'
 
 import { appendVary, isJsonRequest } from 'nuxt/internal/renderer/error'
-import { keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
+import { keepDocumentDirectives, mergeCacheControl } from 'nuxt/internal/renderer/headers'
 import { NUXT_ERROR_SIGNATURE, errorPageQuery, toJSONErrorBody } from '#internal/nuxt/host'
 import type { SSRErrorInput } from '../host/nuxt4'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
@@ -20,8 +20,14 @@ import { legacyCompat, legacyResponseHeaders, toLegacyError } from '#nuxt-compat
 
 export default <NitroErrorHandler> async function errorhandler (error, event, options) {
   const response = await renderError(error, event, options)
-  // a cacheable `cache-control`, such as that of a route rule or a public asset directory, is for what it serves
-  response.headers.set('cache-control', new Headers(error.headers).get('cache-control') || errorCacheControl(response.headers.get('cache-control') ?? ruleCacheControl(event as H3Event)))
+  const headers = new Headers(error.headers)
+  const cacheControl = response.headers.get('cache-control')
+  if (cacheControl === 'private') {
+    mergeCacheControl(response.headers, headers)
+  } else {
+    // a cacheable `cache-control`, such as that of a route rule or a public asset directory, is for what it serves
+    response.headers.set('cache-control', headers.get('cache-control') || errorCacheControl(cacheControl ?? ruleCacheControl(event as H3Event)))
+  }
   return response
 }
 
@@ -185,7 +191,10 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
     }
   }
 
+  const cacheControl = headers.get('cache-control')
   mergeHeaders(headers, res.headers, setCookies, IGNORED_PAGE_HEADERS)
+  // an error page that uses a session is `private`, which would let the browser store the response
+  if (cacheControl && /\bno-store\b/i.test(cacheControl)) { headers.set('cache-control', cacheControl) }
   if ('res' in event) {
     mergeHeaders(headers, (event as H3Event).res.headers, setCookies)
   }

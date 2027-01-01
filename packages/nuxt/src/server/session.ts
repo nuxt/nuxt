@@ -372,13 +372,14 @@ function setSessionCookie (event: SessionEvent, name: string, cookie: string): v
 
 /** Keep a shared cache from serving a response that depends on the session to someone else. */
 function varyOnCookie (event: SessionEvent): void {
-  const hasCacheControl = event.res.headers.has('cache-control')
+  const cacheControl = event.res.headers.get('cache-control')
   for (const headers of responseHeaders(event)) {
     if (!/(?:^|,)\s*(?:\*|cookie)\s*(?:,|$)/i.test(headers.get('vary') || '')) {
       headers.append('vary', 'cookie')
     }
-    if (!hasCacheControl && !headers.has('cache-control')) {
-      headers.set('cache-control', 'private')
+    if (!headers.has('cache-control')) {
+      // `errHeaders` can lack what the app has set on `headers`
+      headers.set('cache-control', /\bno-store\b/i.test(cacheControl || '') ? cacheControl! : 'private')
     }
   }
 }

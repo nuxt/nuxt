@@ -15,7 +15,7 @@ import { getServedBaseURL } from '../utils/base-url'
 import { isJsonRequest } from '../utils/error'
 import { getFetchedRequestContext } from '../utils/event'
 import { applyPrerenderHints } from '../utils/prerender'
-import { errorCacheControl, ruleCacheControl, setErrorCacheControl } from '../utils/cache-control'
+import { errorCacheControl, ruleCacheControl, setErrorCacheControl, withSessionCacheControl } from '../utils/cache-control'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, { defaultHandler }) {
   if (event.handled) {
@@ -230,7 +230,8 @@ function toJSONErrorBody (error: { message: string, data?: unknown, unhandled?: 
 /** Send the headers of an error the app raised. */
 function setErrorHeaders (event: H3Event, error: { headers?: unknown, unhandled?: boolean }): void {
   if (error.unhandled || !error.headers) { return }
-  for (const [name, value] of new Headers(error.headers as HeadersInit)) {
+  const headers = new Headers(error.headers as HeadersInit)
+  for (const [name, value] of withSessionCacheControl(event, headers) || headers) {
     if (name === 'set-cookie') {
       appendResponseHeader(event, name, value)
     } else {

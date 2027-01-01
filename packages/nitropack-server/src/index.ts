@@ -155,7 +155,7 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
   // Resolve aliases in user-provided input - so `~~/server/test` will work
   nuxt.options.nitro.plugins ||= []
   nuxt.options.nitro.plugins = nuxt.options.nitro.plugins.map(plugin => plugin ? resolveAlias(plugin, nuxt.options.alias) : plugin)
-  nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/route-rules'))
+  nuxt.options.nitro.plugins.unshift(resolve(distDir, 'runtime/plugins/route-rules'), resolve(distDir, 'runtime/plugins/response-cache-control'))
 
   for (const asset of [...nuxt.options.nitro.publicAssets || [], ...nuxt.options.nitro.serverAssets || []]) {
     if (asset?.dir) {
