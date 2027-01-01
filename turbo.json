@@ -62,6 +62,7 @@
       "tags": ["ci"]
     },
     "test:types": {
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/packages/**", "!$TURBO_ROOT$/packages/*/{dist,test,.turbo,node_modules}/**"],
       "tags": ["ci"]
     },
     "//#dev:prepare": {
