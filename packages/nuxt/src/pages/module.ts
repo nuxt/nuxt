@@ -3,7 +3,7 @@ import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, 
 import { buildDiagnostics, getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
-import { joinURL } from 'ufo'
+import { joinURL, withTrailingSlash } from 'ufo'
 import { resolveModulePath } from 'exsolve'
 import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
@@ -28,6 +28,8 @@ import type { ScanReporter } from '../core/scan-problems.ts'
 import { getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { NitroInstance, NitroInstanceOptions, NuxtOptions, NuxtPage } from 'nuxt/schema'
 import type { InlinePreset } from 'unimport'
+
+const CONTENT_MAPPER_ROUTER_PLUGIN = 'vue-router/content-mapper/sfc-typed-router'
 
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
 
@@ -307,6 +309,16 @@ export default defineNuxtModule<NuxtOptions['pages']>({
             name: 'vue-router/volar/sfc-typed-router',
             options: { rootDir: nuxt.options.rootDir },
           })
+
+          // the content mapper, if configured, does not read `vueCompilerOptions`
+          const mapper = tsConfig.contentMappers?.find(mapper => mapper.package === '@vue/content-mapper')
+          if (mapper && resolveModulePath(CONTENT_MAPPER_ROUTER_PLUGIN, { try: true, from: withTrailingSlash(nuxt.options.rootDir) })) {
+            mapper.options ||= {}
+            mapper.options.plugins ||= []
+            if (!mapper.options.plugins.some((plugin: string | { name: string }) => (typeof plugin === 'string' ? plugin : plugin.name) === CONTENT_MAPPER_ROUTER_PLUGIN)) {
+              mapper.options.plugins.push({ name: CONTENT_MAPPER_ROUTER_PLUGIN, options: { rootDir: nuxt.options.rootDir } })
+            }
+          }
         }
       })
     }
