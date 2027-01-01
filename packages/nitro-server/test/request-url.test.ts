@@ -19,6 +19,7 @@ vi.mock('nitro', () => ({
 
 const { default: baseURLMiddleware } = await import('../src/runtime/middleware/base-url.ts')
 
+let renderResponse: Response | undefined
 let rendered: { rendererURL: string, app: H3Event } | undefined
 
 const renderer = {
@@ -30,7 +31,7 @@ const renderer = {
 
 async function render (event: H3Event) {
   await nuxt4.renderPage(renderer, event as unknown as RendererEvent)
-  return new Response('ok')
+  return renderResponse ?? new Response('ok')
 }
 
 function request (url: string, headers: Record<string, string> = {}) {
@@ -54,6 +55,23 @@ async function renderWithBuildBase (url: string, headers?: Record<string, string
   await render(event)
   return rendered!
 }
+
+it('sends what middleware set for the request without the base URL', async () => {
+  const event = new H3Event(request('http://example.com/foo/login'))
+  for (const headers of [event.res.headers, event.res.errHeaders]) {
+    headers.append('set-cookie', 'session=old')
+    headers.append('set-cookie', 'theme=dark')
+    headers.set('cache-control', 'private')
+  }
+  const sent = { 'cache-control': 'no-store', 'set-cookie': 'session=new' }
+  rendered = undefined
+  renderResponse = new Response('ok', { headers: sent })
+  await dispatch(event)
+  renderResponse = undefined
+  for (const headers of [event.res.headers, event.res.errHeaders]) {
+    expect([...headers]).toEqual([['set-cookie', 'theme=dark']])
+  }
+})
 
 describe.each([
   ['runtime base URL', renderWithRuntimeBase],

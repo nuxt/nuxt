@@ -54,17 +54,27 @@ export function createEvent (request: ServerRequest, incoming?: H3Event): H3Even
   return event
 }
 
-function moveResponse (from: H3Event, to: H3Event): void {
-  const headers = from.res.headers
-  const names: string[] = []
-  for (const [name, value] of headers) {
-    to.res.headers.append(name, value)
-    names.push(name)
+/** Remove the cookies from `headers` that `sent` sets too, as a browser keeps the last one of a name. */
+export function removeCookies (headers: Headers, sent: Headers): void {
+  const cookieName = (cookie: string) => cookie.split('=', 1)[0]
+  const names = new Set(sent.getSetCookie().map(cookieName))
+  const kept = headers.getSetCookie().filter(cookie => !names.has(cookieName(cookie)))
+  headers.delete('set-cookie')
+  for (const cookie of kept) {
+    headers.append('set-cookie', cookie)
   }
-  for (const name of names) {
+}
+
+function moveResponse (from: H3Event, to: H3Event): void {
+  const { headers, errHeaders } = from.res
+  removeCookies(errHeaders, headers)
+  // h3 adds `errHeaders` to an error response, where what is moved would override what the render sets
+  for (const [name, value] of [...headers]) {
+    to.res.headers.append(name, value)
     headers.delete(name)
-    // h3 adds these to an error response, where they would override what the render sets
-    from.res.errHeaders.delete(name)
+    if (name !== 'set-cookie' && errHeaders.get(name) === value) {
+      errHeaders.delete(name)
+    }
   }
   if (from.res.status !== undefined) {
     to.res.status = from.res.status
