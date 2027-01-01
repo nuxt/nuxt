@@ -1,4 +1,4 @@
-import { appendVary } from './error'
+import { appendVary } from './error.ts'
 /**
  * `policy` with the directives of `previous` that do not restrict what a page loads, such as
  * `frame-ancestors`, as further policies: browsers enforce every policy in a list.
