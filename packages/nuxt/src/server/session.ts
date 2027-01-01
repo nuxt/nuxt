@@ -180,28 +180,24 @@ async function writeSession (event: SessionEvent, config: SessionConfig, entry: 
     const { id, data } = entry.session!
     // updated on a shallow copy, so top-level `data` stays as it was when the write fails
     let draft: SessionData
-    let patch: unknown = update
     if (typeof update === 'function') {
       const snapshot = Object.getOwnPropertyDescriptors(data)
       try {
-        patch = update(data)
+        const patch: unknown = update(data)
         draft = createSession(id, data).data
+        applyPatch(draft, patch, name)
       } finally {
         for (const key of Reflect.ownKeys(data)) {
-          delete data[key as string]
+          if (!Object.hasOwn(snapshot, key)) {
+            Reflect.deleteProperty(data, key)
+          }
         }
         Object.defineProperties(data, snapshot)
       }
     } else {
       draft = createSession(id, data).data
+      applyPatch(draft, update, name)
     }
-    if (
-      (patch !== null && typeof patch === 'object' && Object.prototype.toString.call(patch) !== '[object Object]')
-      || typeof (patch as { then?: unknown } | undefined)?.then === 'function'
-    ) {
-      throw new TypeError(`Session \`${name}\` update must be a plain object.`)
-    }
-    Object.assign(draft, typeof patch === 'object' ? patch : undefined)
     const unsealed = { ...data }
     const cookie = await buildSessionCookie(config, name, id, draft)
     if (isCurrent()) {
@@ -213,6 +209,17 @@ async function writeSession (event: SessionEvent, config: SessionConfig, entry: 
   } finally {
     done()
   }
+}
+
+/** Validate an update value and merge it onto `draft`. */
+function applyPatch (draft: SessionData, patch: unknown, name: string): void {
+  if (
+    (patch !== null && typeof patch === 'object' && Object.prototype.toString.call(patch) !== '[object Object]')
+    || typeof (patch as { then?: unknown } | undefined)?.then === 'function'
+  ) {
+    throw new TypeError(`Session \`${name}\` update must be a plain object.`)
+  }
+  Object.assign(draft, typeof patch === 'object' ? patch : undefined)
 }
 
 /** Make the top-level changes between `from` and `to` in `target` as well. */

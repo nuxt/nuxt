@@ -892,6 +892,17 @@ describe('data handling', () => {
     })
     expect(ref.visits).toBe(4)
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 4, user: 'daniel' })
+
+    await session.update(data => Object.assign(data, { visits: 5 }))
+    expect(session.data).toEqual({ visits: 5, user: 'daniel' })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 5, user: 'daniel' })
+
+    await session.update((data) => {
+      delete data.user
+      return data
+    })
+    expect(session.data).toEqual({ visits: 5 })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 5 })
   })
 
   it('accepts a class instance and plain objects with a non-function `then` property as an update', async () => {
