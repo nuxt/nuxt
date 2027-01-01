@@ -291,6 +291,7 @@ export function TransformCachePlugin (nuxt: Nuxt): Plugin | undefined {
         },
         imports: {
           autoImport: nuxt.options.imports.autoImport,
+          nativeInject: nuxt.options.imports.nativeInject,
           transform: nuxt.options.imports.transform,
         },
         importsVfs: nuxt.vfs['#build/imports.mjs'] ?? '',

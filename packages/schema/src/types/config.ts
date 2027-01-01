@@ -261,7 +261,7 @@ interface ResolvedConfigSchema {
     componentIslands: boolean | 'auto' | Partial<{ remoteIsland: boolean }>
     ssrStreaming: { enabled: boolean, botRegex: RegExp }
   }
-  imports: Required<Pick<ImportsOptions, 'autoImport' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
+  imports: Required<Pick<ImportsOptions, 'autoImport' | 'nativeInject' | 'scan' | 'global' | 'polyfills' | 'dirs' | 'imports' | 'presets' | 'transform'>>
   pages: { enabled?: boolean, pattern?: string[] }
   compiler: Required<NuxtCompilerOptions>
   routeRules: Exclude<ConfigSchema['routeRules'], undefined>
