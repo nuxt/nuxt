@@ -24,9 +24,6 @@ const SERVER_DIRS = ['runtime/server', 'server']
 const UPDATE_EVENT = 'nuxt:native-runtime:update'
 const FAILED_EVENT = 'nuxt:native-runtime:failed'
 
-/** Packages whose files a server builder replaces. Node would load them without that, such as with an empty runtime config. */
-const SERVER_PACKAGES = new Set(['nitro', '@nuxt/nitro-server'])
-
 const QUERY_RE = /\?.*$/
 const VERSION_QUERY_RE = /\?v=[\w.-]+$/
 const ALIAS_RE = /^(?:#|nuxt\/)/
@@ -239,6 +236,8 @@ class NativeRuntime {
   /** Runtime files that are loaded with Vite. */
   #excluded = new Set<string>()
   #dependencies = new Set<string>()
+  /** The module the server reads its runtime config from, which is only set up in the server itself. */
+  #runtimeConfig: string | undefined
   #parse!: typeof import('rolldown/utils').parseSync
 
   constructor (nuxt: Nuxt, environment: DevEnvironment, host: RuntimeHost, writeManifest: NativeRuntimeApi['writeManifest']) {
@@ -252,6 +251,7 @@ class NativeRuntime {
       this.#isRestarting = true
       void nuxt.callHook('restart')
     }
+    this.#runtimeConfig = useServerBuild(nuxt).runtime.runtimeConfig
     this.#nuxtDir = dirname(nuxt.options.appDir)
     this.#serverDirectories = SERVER_DIRS.map(dir => resolve(this.#nuxtDir, dir))
     const featureDirectories = readdirSync(this.#nuxtDir).map(name => join(this.#nuxtDir, name, 'runtime')).filter(directory => existsSync(directory))
@@ -304,7 +304,7 @@ class NativeRuntime {
 
     this.#parse = (await import('rolldown/utils')).parseSync
     const { dependencies, peerDependencies } = JSON.parse(await readFile(resolve(this.#nuxtDir, '../package.json'), 'utf8'))
-    this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }).filter(name => !SERVER_PACKAGES.has(name)))
+    this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }))
 
     const packages = new Set<string>()
     await Promise.all(this.directories.map(async (directory) => {
@@ -507,6 +507,7 @@ class NativeRuntime {
     if (code === undefined) { return }
 
     for (const imported of parseImports(this.#parse, code)) {
+      if (imported.id === this.#runtimeConfig) { node.isSelfContained = false }
       if (ALIAS_RE.test(imported.id)) {
         node.imports.push(imported)
         this.#request(imported.id, imported.names, imported.isDynamic)

@@ -436,7 +436,7 @@ describe('NativeRuntimePlugin', () => {
     const close = vi.fn<() => unknown>()
     const nuxt = {
       options: { dev: true, ssr: true, appDir: join(nuxtSrc, 'app/'), experimental: { nativeDevRuntime: enabled } },
-      serverBuild: { buildsSeparately },
+      serverBuild: { buildsSeparately, runtime: { runtimeConfig: 'nitro/runtime-config' } },
       _nitro: nitro,
       hook: (name: string, callback: () => unknown) => { if (name === 'close') { close.mockImplementation(callback) } },
       callHook,
@@ -525,6 +525,22 @@ describe('NativeRuntimePlugin', () => {
     const [name] = await readdir(api!.manifestsDir)
     const manifest = JSON.parse(await readFile(join(api!.manifestsDir, name!), 'utf8')) as NativeManifest
     expect(manifest.modules['#build/c']).toMatchObject({ code: modules['#build/c'] })
+  })
+
+  it('only leaves the module with the runtime config of the server to Vite, as Node would load another copy', async () => {
+    const modules = {
+      'nuxt/internal/server-runtime-config': 'export { useRuntimeConfig } from "nitro/runtime-config"',
+      '#build/fetch': 'export { fetch as $fetch } from "nitro"',
+    }
+    await expect(fetchRuntimeFile({ id: `/@fs${nuxtSrc}/server/secret.ts`, modules })).resolves.toEqual({ code: 'transformed' })
+
+    const environment = createEnvironment({ modules })
+    const { api } = configure({ ssr: environment })
+    await api!.isEnabled(environment)
+    const [name] = await readdir(api!.manifestsDir)
+    const manifest = JSON.parse(await readFile(join(api!.manifestsDir, name!), 'utf8')) as NativeManifest
+    expect(manifest.modules['nuxt/internal/server-runtime-config']).not.toHaveProperty('code')
+    expect(manifest.modules['#build/fetch']).toHaveProperty('code', modules['#build/fetch'])
   })
 
   it('updates a module that has changed when another cannot be loaded', async () => {
