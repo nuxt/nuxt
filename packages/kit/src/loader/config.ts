@@ -611,18 +611,18 @@ export async function loadNuxtConfig (opts: LoadNuxtConfigOptions): Promise<Nuxt
     reorderLocalLayersByExtends(_layers, extendsLocalLayerOrder, localLayerDirs)
   }
 
-  ;(nuxtConfig as any)._layers = _layers
-
-  // Ensure at least one layer remains (without nuxt.config)
-  if (!_layers.length) {
-    _layers.push({
+  // Without a nuxt.config, c12 can return local layers but omit the project itself.
+  const rootDir = resolve(nuxtConfig.rootDir!)
+  const projectDir = tryRealPath(rootDir)
+  if (!_layers.some(layer => layer.cwd === cwd || (layer.config?.rootDir && tryRealPath(layer.config.rootDir) === projectDir))) {
+    const { srcDir, serverDir, dir, future } = nuxtConfig
+    _layers.unshift({
       cwd,
-      config: {
-        rootDir: cwd,
-        srcDir: cwd,
-      },
+      config: await resolver.resolveLayerOptions({ rootDir, srcDir, serverDir, dir, future }),
     })
   }
+
+  ;(nuxtConfig as any)._layers = _layers
 
   const options = await resolver.resolveNuxtOptions(nuxtConfig)
   options._runtimeConfigSchemas = runtimeConfigSchemas.entries
