@@ -1,12 +1,9 @@
-import { existsSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
 import { basename, resolve } from 'pathe'
-import { resolveModulePath } from 'exsolve'
 // @ts-expect-error missing types
 import TimeFixPlugin from 'time-fix-plugin'
 import type { Configuration } from 'webpack'
-import { directoryToURL, logger } from '@nuxt/kit'
-import { DEFAULT_JS_FILE_EXTENSIONS, parseNodeModulePath, resolveAppEntry, tryGetPackageScope } from '@nuxt/kit/internal'
+import { logger } from '@nuxt/kit'
+import { DEFAULT_JS_FILE_EXTENSIONS, resolveAppEntry } from '@nuxt/kit/internal'
 import { joinURL } from 'ufo'
 import type { NuxtOptions } from '@nuxt/schema'
 import { defu } from 'defu'
@@ -15,6 +12,7 @@ import WarningIgnorePlugin from '../plugins/warning-ignore.ts'
 import { FriendlyErrorsPlugin } from '../plugins/friendly-errors.ts'
 import type { WebpackConfigContext } from '../utils/config.ts'
 import { applyPresets, fileName } from '../utils/config.ts'
+import { resolveModuleDirs } from '../utils/module-dirs.ts'
 import { getNuxtDefines, getTranspilePatterns, resolveVueRouterAlias } from '../utils/options.ts'
 import { RollupCompatDynamicImportPlugin } from '../plugins/rollup-compat-dynamic-import.ts'
 import { StripInvalidPureAnnotationsPlugin } from '../plugins/strip-invalid-pure-annotations.ts'
@@ -148,58 +146,8 @@ function baseAlias (ctx: WebpackConfigContext) {
   }
 }
 
-/**
- * The `node_modules` directories that hold a package's dependencies, given a file
- * resolved inside it. Covers both the isolated pnpm layout (dependencies are symlinked
- * into the package's `.pnpm` group) and the hoisted/workspace layout (dependencies live
- * in the package's own `node_modules`).
- */
-export function packageDependencyDirs (entry: string | undefined) {
-  if (!entry) { return [] }
-
-  const dirs = new Set<string>()
-  const groupDir = parseNodeModulePath(entry).dir
-  if (groupDir) { dirs.add(resolve(groupDir)) }
-
-  const dir = tryGetPackageScope(resolve(entry))?.dir
-  if (dir) { dirs.add(resolve(dir, 'node_modules')) }
-
-  return [...dirs].filter(dir => existsSync(dir))
-}
-
-// This module is bundled into whichever builder package is installed
-// (`@nuxt/webpack-builder` or `@nuxt/rspack-builder`), so its dependency directories are
-// where that builder's loaders (vue-loader, css-loader, ...) live. Searching them lets
-// isolated node_modules layouts (pnpm without shamefully-hoist) find the loaders and
-// client runtime helpers Nuxt ships with. (#31351)
-const builderModulesDirs = packageDependencyDirs(fileURLToPath(import.meta.url))
-
 function baseResolve (ctx: WebpackConfigContext) {
-  // Prioritize nested node_modules in webpack search path (#2558)
-  // TODO: this might be refactored as default modulesDir?
-  const webpackModulesDir = ['node_modules', ...ctx.options.modulesDir]
-
-  // Nuxt's generated virtual modules import runtime dependencies of `nuxt` and
-  // `@nuxt/nitro-server` (e.g. `ofetch`, `ufo`, `nitro`) by bare specifier. Under isolated
-  // node_modules layouts these are not reachable from the app root, so fall back to those
-  // packages' dependency directories. (#31351)
-  const from = ctx.options.modulesDir.map(directoryToURL)
-  const runtimeModulesDirs = ['nuxt/package.json', '@nuxt/nitro-server/package.json']
-    .flatMap(id => packageDependencyDirs(resolveModulePath(id, { from, try: true })))
-
-  const resolveModules = [...webpackModulesDir]
-  for (const dir of [...runtimeModulesDirs, ...builderModulesDirs]) {
-    if (!resolveModules.includes(dir)) {
-      resolveModules.push(dir)
-    }
-  }
-
-  const resolveLoaderModules = [...webpackModulesDir]
-  for (const dir of builderModulesDirs) {
-    if (!resolveLoaderModules.includes(dir)) {
-      resolveLoaderModules.push(dir)
-    }
-  }
+  const { resolveModules, resolveLoaderModules } = resolveModuleDirs(ctx.options.modulesDir, import.meta.url)
 
   ctx.config.resolve = {
     extensions: ['.wasm', ...DEFAULT_JS_FILE_EXTENSIONS, '.json', '.vue'],
