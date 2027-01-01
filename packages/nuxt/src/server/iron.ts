@@ -14,18 +14,13 @@ import type { SessionPassword } from './session'
 const MAX_SEALED_LENGTH = 4096
 
 const cachedSealer = createAsyncCache<Sealer>(32)
-const typedArrayTag = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(Uint8Array.prototype), Symbol.toStringTag)?.get
-
-function isUint8Array (value: unknown): value is Uint8Array {
-  return value instanceof Uint8Array || (ArrayBuffer.isView(value) && typedArrayTag?.call(value) === 'Uint8Array')
-}
 
 function getSealer (password: SessionPassword): Promise<Sealer> {
   const create = () => createSealer(
     { secret: password, kdf: 'hkdf-sha256' },
     { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
   )
-  if (typeof password !== 'string' && !isUint8Array(password)) {
+  if (typeof password !== 'string' && !(password instanceof Uint8Array)) {
     return create()
   }
   // bytes are keyed by their content, since they may be created per request or changed in place

@@ -69,6 +69,9 @@ const DEFAULT_NAME = 'nuxt-session'
 /** Browsers reject a cookie whose serialised form exceeds this. */
 const MAX_COOKIE_BYTES = 4096
 
+/** In milliseconds. Longer than any real lifetime, and low enough to add to the current time. */
+const MAX_LIFETIME = 2 ** 52
+
 /** Tags a sealed payload as a Nuxt session, so values sealed by other libraries with the same password are rejected. */
 const PAYLOAD_VERSION = 1
 
@@ -161,37 +164,50 @@ export async function updateSession<T extends SessionData = SessionData> (event:
 }
 
 /** Write the session once the writes before it are done, unless it is cleared by then. Without an `update`, it is only written if it is unsaved. */
-function writeSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, update?: SessionUpdate): Promise<void> {
+async function writeSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, update?: SessionUpdate): Promise<void> {
   const name = sessionName(config)
   const isCurrent = () => sessionsOf(event).get(name) === entry
-  const write = entry.writing.then(async () => {
+  const previous = entry.writing
+  let done!: () => void
+  entry.writing = new Promise((resolve) => { done = resolve })
+  try {
+    await previous
     if (!isCurrent() || (update === undefined && !entry.unsaved)) {
       return
     }
     const { id, data } = entry.session!
     // updated on a shallow copy, so top-level `data` stays as it was when the write fails
-    const before = createSession(id, data).data
+    const before = { ...data }
     const draft = createSession(id, data).data
-    const patch = typeof update === 'function' ? update(draft) : update
-    if (patch != null && (typeof patch !== 'object' || Array.isArray(patch) || typeof (patch as { then?: unknown }).then === 'function')) {
+    const patch: unknown = typeof update === 'function' ? update(draft) : update
+    if (Array.isArray(patch) || typeof (patch as { then?: unknown } | undefined)?.then === 'function') {
       throw new TypeError(`Session \`${name}\` update must be a plain object.`)
     }
-    const cookie = await buildSessionCookie(config, name, id, Object.assign(draft, patch))
+    // an updater may also have changed `session.data` itself
+    applyChanges(before, data, draft)
+    Object.assign(draft, typeof patch === 'object' ? patch : undefined)
+    const unsealed = { ...data }
+    const cookie = await buildSessionCookie(config, name, id, draft)
     if (isCurrent()) {
       // only what the update changed, as `data` can be edited while the cookie is sealed
-      for (const key of Object.keys({ ...before, ...draft })) {
-        if (!Object.hasOwn(draft, key)) {
-          delete data[key]
-        } else if (!Object.hasOwn(before, key) || draft[key] !== before[key]) {
-          data[key] = draft[key]
-        }
-      }
+      applyChanges(unsealed, draft, data)
       entry.unsaved = false
       setSessionCookie(event, name, cookie)
     }
-  })
-  entry.writing = write.catch(() => {})
-  return write
+  } finally {
+    done()
+  }
+}
+
+/** Make the top-level changes between `from` and `to` in `target` as well. */
+function applyChanges (from: SessionData, to: SessionData, target: SessionData): void {
+  for (const key of Object.keys({ ...from, ...to })) {
+    if (!Object.hasOwn(to, key)) {
+      delete target[key]
+    } else if (!Object.hasOwn(from, key) || to[key] !== from[key]) {
+      target[key] = to[key]
+    }
+  }
 }
 
 /**
@@ -227,15 +243,19 @@ function getEntry (event: SessionEvent, config: SessionConfig): SessionEntry {
     return existing
   }
   const entry = { unsaved: false, writing: Promise.resolve() } as SessionEntry
-  entry.loading = readSession(event, config).then((stored) => {
-    entry.unsaved = !stored
-    return entry.session = stored ?? createSession()
-  })
-  entry.loading.catch(() => {
-    if (sessions.get(name) === entry) {
-      sessions.delete(name)
+  const load = async () => {
+    try {
+      const stored = await readSession(event, config)
+      entry.unsaved = !stored
+      return entry.session = stored ?? createSession()
+    } catch (error) {
+      if (sessions.get(name) === entry) {
+        sessions.delete(name)
+      }
+      throw error
     }
-  })
+  }
+  entry.loading = load()
   sessions.set(name, entry)
   return entry
 }
@@ -247,7 +267,11 @@ function createSession (id: string = globalThis.crypto.randomUUID(), data?: Sess
 
 /** The session the request's cookie carries, if it is valid. */
 async function readSession (event: SessionEvent, config: SessionConfig): Promise<Session | undefined> {
-  varyOnCookie(event)
+  try {
+    varyOnCookie(event)
+  } catch {
+    // the response has already started, which does not stop the session from being read
+  }
   const name = sessionName(config)
   const sealed = getCookie(event, name)
   if (!sealed || sealed.length > MAX_COOKIE_BYTES) {
@@ -265,7 +289,7 @@ async function buildSessionCookie (config: SessionConfig, name: string, id: stri
   const tooLarge = (size: string) => `Session cookie \`${name}\` is ${size}over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`
 
   const payload: SealedSession<SessionData> = { nuxt: PAYLOAD_VERSION, id, data }
-  const sealed = await seal(payload, await resolvePassword(config, name), sealContext(name), (config.maxAge || 0) * 1000).catch((error) => {
+  const sealed = await seal(payload, await resolvePassword(config, name), sealContext(name), sealLifetime(config)).catch((error) => {
     if (error?.code !== 'ENCODE') {
       throw error
     }
@@ -346,6 +370,11 @@ function sessionName (config: SessionConfig): string {
 /** What a sealed session is bound to, so a cookie is not accepted under another session's name. */
 function sealContext (name: string): string[] {
   return ['nuxt-session', name]
+}
+
+/** How long a sealed session is valid in milliseconds, or `0` for no expiry. A negative `maxAge` expires it at once. */
+function sealLifetime ({ maxAge }: SessionConfig): number {
+  return maxAge ? Math.min(Math.max(maxAge * 1000, 1), MAX_LIFETIME) : 0
 }
 
 function resolvePassword (config: SessionConfig, name: string): Promise<SessionPassword> {

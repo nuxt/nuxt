@@ -6,7 +6,7 @@ import { defaults as legacyDefaults, seal as legacyIronSeal } from 'iron-webcryp
 import { createAsyncCache } from '../src/server/cache'
 import { seal as sealIron, unseal as unsealIron } from '../src/server/iron'
 import { clearSession, deriveSecret, getSession, updateSession, useSession } from '../src/server/index'
-import type { RequestEvent, Session, SessionConfig, SessionData, SessionPassword } from '../src/server/index'
+import type { RequestEvent, Session, SessionConfig, SessionData, SessionPassword, SessionUpdate } from '../src/server/index'
 
 const runtimeConfig = vi.hoisted(() => ({ appSecret: '' }))
 
@@ -690,10 +690,6 @@ describe('session data', () => {
       return undefined
     })).rejects.toMatchObject({ status: 500 })
     await expect(updateSession(e, config, { blob: 'x'.repeat(5000) })).rejects.toMatchObject({ status: 500 })
-    await expect(updateSession(e, config, 'not-an-object' as unknown as SessionData)).rejects.toThrow(TypeError)
-    await expect(updateSession(e, config, '' as unknown as SessionData)).rejects.toThrow(TypeError)
-    await expect(updateSession(e, config, 0 as unknown as SessionData)).rejects.toThrow(TypeError)
-    await expect(updateSession(e, config, false as unknown as SessionData)).rejects.toThrow(TypeError)
     await expect(updateSession(e, config, ['a', 'b'] as unknown as SessionData)).rejects.toThrow(TypeError)
     await expect(updateSession(e, config, (() => Promise.resolve({ user: 'async' })) as unknown as SessionData)).rejects.toThrow(TypeError)
 
@@ -705,9 +701,25 @@ describe('session data', () => {
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 1 })
   })
 
-  it('rejects a `maxAge` that is negative or too large', async () => {
-    await expect(updateSession(event(), { ...config, maxAge: -10 }, { user: 'daniel' })).rejects.toThrow(RangeError)
-    await expect(updateSession(event(), { ...config, maxAge: Number.MAX_SAFE_INTEGER }, { user: 'daniel' })).rejects.toThrow(RangeError)
+  it('expires a session with a negative `maxAge` at once', async () => {
+    vi.useFakeTimers()
+    try {
+      const expired = { ...config, maxAge: -10 }
+      const e = event()
+      await updateSession(e, expired, { user: 'daniel' })
+      expect(e.res.headers.getSetCookie()[0]).toContain('Max-Age=0')
+      vi.advanceTimersByTime(61_000) // past the clock skew that is tolerated
+      expect((await getSession(event(sessionCookie(e)), expired)).data).toEqual({})
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('accepts a `maxAge` longer than any real lifetime', async () => {
+    const forever = { ...config, maxAge: Number.MAX_SAFE_INTEGER }
+    const e = event()
+    await updateSession(e, forever, { user: 'daniel' })
+    expect((await getSession(event(sessionCookie(e)), forever)).data).toEqual({ user: 'daniel' })
   })
 
   it('keeps a session for `maxAge` seconds after its last write, in the cookie and in the seal', async () => {
@@ -836,6 +848,29 @@ describe('data handling', () => {
     expect((await getSession(event(sessionCookie(first)), { password: Buffer.alloc(32, 0xFF) })).data).toEqual({})
   })
 
+  it.each<[string, (data: SessionData) => unknown]>([
+    ['a number', data => (data.visits as number)++],
+    ['`false`', (data) => { data.visits = 2; return false }],
+  ])('saves what an updater changed when it returns %s', async (_, update) => {
+    const e = event()
+    await updateSession(e, config, { visits: 1 })
+    await updateSession(e, config, update as SessionUpdate)
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 2 })
+  })
+
+  it('saves what an updater changes on `session.data` itself', async () => {
+    const e = event()
+    const session = await useSession(e, config)
+    await session.update({ visits: 1, draft: true })
+    await session.update(() => {
+      session.data.visits = 2
+      delete session.data.draft
+      return { user: 'daniel' }
+    })
+    expect(session.data).toEqual({ visits: 2, user: 'daniel' })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 2, user: 'daniel' })
+  })
+
   it('accepts a class instance and plain objects with a non-function `then` property as an update', async () => {
     class Q { [k: string]: unknown }
     const q = new Q(); q.user = 'daniel'
@@ -924,6 +959,13 @@ describe('without a `password`', () => {
     const e = event()
     await expect(getSession(e)).rejects.toMatchObject({ status: 500, message: expect.stringContaining('NUXT_APP_SECRET') })
     expect(e.res.headers.getSetCookie()).toEqual([])
+  })
+
+  it('has the code that used the session in the stack of an error', async () => {
+    runtimeConfig.appSecret = ''
+    const readInHandler = async () => { await getSession(event()) }
+    const error = await readInHandler().catch((error: Error) => error)
+    expect((error as Error).stack).toContain('readInHandler')
   })
 
   it('rejects a request carrying a cookie when `appSecret` is unset, and retries cleanly once configured', async () => {

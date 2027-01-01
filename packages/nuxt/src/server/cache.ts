@@ -14,7 +14,7 @@ export function createAsyncCache<T> (max: number): (key: string, create: () => P
     } else {
       entry = create()
       entry.then(() => {
-        if (entries.get(key) === entry && entries.size > max) {
+        while (entries.get(key) === entry && entries.size > max) {
           entries.delete(entries.keys().next().value!)
         }
       }, () => {
