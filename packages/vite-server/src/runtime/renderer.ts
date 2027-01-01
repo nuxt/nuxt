@@ -2,7 +2,7 @@ import { joinURL, withQuery } from 'ufo'
 import { SSR_ERROR_PARAM, appendVary, describeError, encodeSSRError, isExpectedError, isJsonRequest, isRaisedByApp } from 'nuxt/internal/renderer/error'
 import type { DescribedError } from 'nuxt/internal/renderer/error'
 import { encodeDocument } from 'nuxt/internal/renderer/encode'
-import { keepDocumentDirectives, mergeHeaders } from 'nuxt/internal/renderer/headers'
+import { SESSIONS, keepDocumentDirectives, mergeHeaders } from 'nuxt/internal/renderer/headers'
 import { claimServerHooks } from 'nuxt/internal/server-default'
 import { createError } from 'nuxt/server'
 import type { NuxtRendererOptions } from 'nuxt/internal/renderer/runtime'
@@ -264,6 +264,10 @@ async function renderError (renderer: NuxtRenderer, request: Request, error: unk
         ...(import.meta.dev && { stack: (error as { stack?: string })?.stack }),
       }),
     }), { headers: request.headers }), context)
+    // the error page sees what the failed request has done to a session, such as clearing it
+    for (const [target, source] of [[errorEvent, event], [errorEvent.req, event.req]] as { [SESSIONS]?: unknown }[][]) {
+      target![SESSIONS] = source![SESSIONS]
+    }
     // while prerendering the two renders share one state, so routes the error page asks
     // for are reported alongside those the failed render collected before it threw
     const state = (import.meta.prerender ? (event.context as { nuxt?: Record<string, unknown> }).nuxt : undefined) || {}

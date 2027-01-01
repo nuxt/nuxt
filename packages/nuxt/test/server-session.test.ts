@@ -866,6 +866,20 @@ describe('data handling', () => {
     expect(errHeaders.has('cache-control')).toBe(false)
   })
 
+  it('keeps the sessions of two events for the same request apart', async () => {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+
+    for (const request of [event(sessionCookie(first)), event()]) {
+      // read without an effect on the response
+      await getSession({ req: request.req, res: { headers: new Headers() } }, config)
+      await getSession(request, config)
+      expect(request.res.headers.get('cache-control')).toBe('private')
+      expect(request.res.headers.get('vary')).toBe('cookie')
+      expect(request.res.headers.getSetCookie()).toHaveLength(request.req.headers.has('cookie') ? 0 : 1)
+    }
+  })
+
   it('tells Buffer passwords that are not UTF-8 apart', async () => {
     const first = event()
     await updateSession(first, { password: Buffer.alloc(32, 0xFE) }, { user: 'daniel' })

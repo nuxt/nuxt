@@ -90,7 +90,22 @@ interface SessionEntry {
   writing: Promise<void>
 }
 
-const requestSessions = new WeakMap<object, Map<string, SessionEntry>>()
+/**
+ * Where an event holds its sessions, which the event a page renders with takes over. On Nitro,
+ * pages are in a bundle that has its own copy of this module.
+ *
+ * A request holds an object here that identifies it, which a proxy of the request has as well.
+ */
+const SESSIONS = Symbol.for('nuxt:sessions')
+
+interface EventSessions {
+  request: object
+  entries: Map<string, SessionEntry>
+  /** The event had sessions for another request, whose cookies this one can lack. */
+  replaced: boolean
+  /** The names of the sessions that were cleared, whose cookies are not read again. */
+  cleared: Set<string>
+}
 
 /**
  * The session for the request, with the operations that write it back.
@@ -111,8 +126,11 @@ const requestSessions = new WeakMap<object, Map<string, SessionEntry>>()
  */
 export async function useSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<SessionManager<T>> {
   const initial = await getSession<T>(event, config)
+  const sessions = sessionsOf(event)
+  // keeps the request, which a cached route replaces on the event while middleware waits for it
+  const own = { req: event.req, get res () { return event.res }, [SESSIONS]: sessions }
   // read on each access, as `clearSession` replaces the session
-  const current = () => (sessionsOf(event).get(sessionName(config))?.session ?? initial) as Session<T>
+  const current = () => (sessions.entries.get(sessionName(config))?.session ?? initial) as Session<T>
 
   const manager: SessionManager<T> = {
     get id () {
@@ -122,11 +140,11 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
       return current().data
     },
     async update (update) {
-      await updateSession<T>(event, config, update)
+      await updateSession<T>(own, config, update)
       return manager
     },
     async clear () {
-      await clearSession(event, config)
+      await clearSession(own, config)
       return manager
     },
   }
@@ -166,7 +184,8 @@ export async function updateSession<T extends SessionData = SessionData> (event:
 /** Write the session once the writes before it are done, unless it is cleared by then. Without an `update`, it is only written if it is unsaved. */
 async function writeSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, update?: SessionUpdate): Promise<void> {
   const name = sessionName(config)
-  const isCurrent = () => sessionsOf(event).get(name) === entry
+  const { entries } = sessionsOf(event)
+  const isCurrent = () => entries.get(name) === entry
   const previous = entry.writing
   let done!: () => void
   entry.writing = new Promise((resolve) => { done = resolve })
@@ -220,25 +239,25 @@ export async function clearSession (event: SessionEvent, config: SessionConfig =
   const name = sessionName(config)
   const cookie = serialize(name, '', { ...cookieOptions(config), maxAge: 0, expires: undefined })
   const session = createSession()
-  sessionsOf(event).set(name, { loading: Promise.resolve(session), session, unsaved: false, writing: Promise.resolve() })
+  const { entries, cleared } = sessionsOf(event)
+  cleared.add(name)
+  entries.set(name, { loading: Promise.resolve(session), session, unsaved: false, writing: Promise.resolve() })
   varyOnCookie(event)
   setSessionCookie(event, name, cookie)
 }
 
-function sessionsOf (event: SessionEvent): Map<string, SessionEntry> {
-  let sessions = requestSessions.get(event)
-  if (!sessions) {
-    sessions = new Map()
-    requestSessions.set(event, sessions)
-  }
-  return sessions
+function sessionsOf (event: SessionEvent & { [SESSIONS]?: EventSessions }): EventSessions {
+  const request = (event.req as { [SESSIONS]?: object })[SESSIONS] ??= {}
+  const sessions = event[SESSIONS]
+  // a cached route has a request of its own, so it does not get the sessions of middleware
+  return sessions?.request === request ? sessions : event[SESSIONS] = { request, entries: new Map(), replaced: !!sessions, cleared: sessions?.cleared ?? new Set() }
 }
 
 /** The entry of the session, which starts to load when it is first asked for. */
 function getEntry (event: SessionEvent, config: SessionConfig): SessionEntry {
   const name = sessionName(config)
-  const sessions = sessionsOf(event)
-  const existing = sessions.get(name)
+  const { entries, replaced } = sessionsOf(event)
+  const existing = entries.get(name)
   if (existing) {
     return existing
   }
@@ -246,17 +265,18 @@ function getEntry (event: SessionEvent, config: SessionConfig): SessionEntry {
   const load = async () => {
     try {
       const stored = await readSession(event, config)
-      entry.unsaved = !stored
+      // saving an empty session would replace the one of a visitor whose cookie is left out
+      entry.unsaved = !stored && !replaced
       return entry.session = stored ?? createSession()
     } catch (error) {
-      if (sessions.get(name) === entry) {
-        sessions.delete(name)
+      if (entries.get(name) === entry) {
+        entries.delete(name)
       }
       throw error
     }
   }
   entry.loading = load()
-  sessions.set(name, entry)
+  entries.set(name, entry)
   return entry
 }
 
@@ -273,7 +293,7 @@ async function readSession (event: SessionEvent, config: SessionConfig): Promise
     // the response has already started, which does not stop the session from being read
   }
   const name = sessionName(config)
-  const sealed = getCookie(event, name)
+  const sealed = !sessionsOf(event).cleared.has(name) && getCookie(event, name)
   if (!sealed || sealed.length > MAX_COOKIE_BYTES) {
     return
   }

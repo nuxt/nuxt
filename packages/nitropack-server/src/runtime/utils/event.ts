@@ -340,6 +340,8 @@ export interface EventViewOptions {
  * built on first access.
  */
 export function toPortableEvent (event: H3Event, options: EventViewOptions = {}): RequestEvent {
+  // a handler passes the event it was given to another handler
+  if ((event as { [PORTABLE_EVENT]?: boolean })[PORTABLE_EVENT]) { return event as unknown as RequestEvent }
   const cached = portableEvents.get(event)
   if (cached) { return cached }
 

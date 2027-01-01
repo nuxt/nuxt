@@ -33,6 +33,9 @@ export function mergeHeaders (base: Headers, overlay: Headers): Headers {
   return base
 }
 
+/** Where `nuxt/server` holds the sessions of an event, and what identifies a request to them. */
+export const SESSIONS: unique symbol = Symbol.for('nuxt:sessions') as never
+
 /**
  * Let the `cache-control` of a `Response` a handler returns replace the `private` that using a
  * session adds to the event's `headers`.
