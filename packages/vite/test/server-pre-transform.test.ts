@@ -18,6 +18,8 @@ await writeFiles(root, {
   'nested.js': 'export {}',
   'dynamic.js': 'export {}',
   'broken.js': 'export {{',
+  'styled.js': 'import "./style.css"\nimport "./nested.js"',
+  'style.css': 'a { color: red }',
 })
 
 async function start (config: InlineConfig = {}) {
@@ -59,6 +61,14 @@ describe('ServerPreTransformPlugin', () => {
     await ssr.warmupRequest('/nested.js')
     await expect(isTransformed('/static.js')).resolves.toBe(false)
     await expect(isTransformed('/nested.js')).resolves.toBe(false)
+  })
+
+  it('leaves styles until they are requested', async () => {
+    const { ssr, isTransformed } = await start()
+    await ssr.transformRequest('/styled.js')
+    await expect.poll(() => isTransformed('/nested.js')).toBe(true)
+    await ssr.warmupRequest('/style.css')
+    await expect(isTransformed('/style.css')).resolves.toBe(false)
   })
 
   it('can be disabled', async () => {
