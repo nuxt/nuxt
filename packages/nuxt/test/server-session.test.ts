@@ -110,6 +110,29 @@ describe('`clearSession`', () => {
     expect(e.res.headers.getSetCookie()).toEqual(['nuxt-session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'])
     await expect(getSession(e, config)).resolves.toMatchObject({ data: {} })
   })
+
+  it('clears a configured `cookie.expires` and sets `Vary: cookie`', async () => {
+    const e = event()
+    await clearSession(e, { ...config, cookie: { expires: new Date('2099-01-01T00:00:00Z') } })
+
+    const [cookie] = e.res.headers.getSetCookie()
+    expect(cookie).toContain('Max-Age=0')
+    expect(cookie).not.toContain('Expires=')
+    expect(e.res.headers.get('vary')).toBe('cookie')
+  })
+
+  it('mirrors session cookies and `Vary: cookie` onto `res.errHeaders` when present', async () => {
+    const e = event()
+    const errHeaders = new Headers()
+    ;(e.res as { errHeaders?: Headers }).errHeaders = errHeaders
+
+    await updateSession(e, config, { user: 'daniel' })
+    expect(errHeaders.get('vary')).toBe('cookie')
+    expect(errHeaders.getSetCookie()).toEqual(e.res.headers.getSetCookie())
+
+    await clearSession(e, config)
+    expect(errHeaders.getSetCookie()).toEqual(['nuxt-session=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax'])
+  })
 })
 
 describe('`useSession`', () => {
@@ -205,6 +228,13 @@ describe('a cookie that cannot be unsealed', () => {
       const session = await getSession(event(`nuxt-session=${sealed}`), config)
       expect(session.data).toEqual({})
     }
+  })
+
+  it('does not crash on a legacy Fe26.2 cookie when using a byte password longer than 32 bytes', async () => {
+    const legacySealed = await legacyIronSeal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data: { user: 'daniel' } }, password, legacyDefaults)
+    const longer = { password: new TextEncoder().encode('d'.repeat(64)) }
+    const session = await getSession(event(`nuxt-session=${legacySealed}`), longer)
+    expect(session.data).toEqual({})
   })
 
   it('rejects a cookie replayed under a different cookie name with the same password', async () => {
@@ -306,6 +336,26 @@ describe('writes that overlap', () => {
     expect(written.status).toBe('fulfilled')
     expect(failed.status).toBe('rejected')
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 1 })
+  })
+
+  it('does not let a concurrent failing update break `getSession` on a new request', async () => {
+    const e = event()
+    const [failed, loaded] = await Promise.allSettled([
+      updateSession(e, config, { at: new Date() }),
+      getSession(e, config),
+    ])
+    expect(failed.status).toBe('rejected')
+    expect(loaded.status).toBe('fulfilled')
+    expect(sessionCookie(e)).toMatch(/^nuxt-session=Fe26\.3\*/)
+  })
+
+  it('returns the cleared session when `clearSession` races with `getSession` loading', async () => {
+    const e = await signedIn()
+    const loading = getSession(e, config)
+    await clearSession(e, config)
+    const session = await loading
+    expect(session.data).toEqual({})
+    expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
   })
 
   it('does not bring a session back when it is cleared during an update', async () => {
@@ -412,10 +462,14 @@ describe('session data', () => {
     expect(next.data.theme).toBe('dark')
   })
 
-  it('names the session whose data cannot be sealed', async () => {
-    await expect(updateSession(event(), config, { at: new Date() })).rejects.toMatchObject({
+  it('names the session and offending path whose data cannot be sealed', async () => {
+    await expect(updateSession(event(), config, { user: { at: new Date() } })).rejects.toMatchObject({
       status: 500,
-      message: expect.stringMatching(/`nuxt-session`.*JSON/),
+      message: expect.stringMatching(/`nuxt-session`.*`session\.user\.at` is a `Date` instance.*JSON/),
+    })
+    await expect(updateSession(event(), config, { items: [1, 2n] })).rejects.toMatchObject({
+      status: 500,
+      message: expect.stringMatching(/`session\.items\[1\]` is a `bigint`/),
     })
   })
 
@@ -434,24 +488,33 @@ describe('session data', () => {
     }
   })
 
-  it('does not leave rejected data in memory after a failed update', async () => {
+  it('does not leave rejected data (including symbols and getters) in memory after a failed update', async () => {
     const e = event()
     await updateSession(e, config, { user: 'daniel' })
 
+    const sym = Symbol('bad')
     await expect(updateSession(e, config, { user: 'other', at: new Date() })).rejects.toMatchObject({ status: 500 })
     await expect(updateSession(e, config, { score: Number.NaN })).rejects.toMatchObject({ status: 500 })
+    await expect(updateSession(e, config, { [sym]: 'nope' } as Record<string, unknown>)).rejects.toMatchObject({ status: 500 })
+    await expect(updateSession(e, config, { get at () { return new Date() } })).rejects.toMatchObject({ status: 500 })
     await expect(updateSession(e, config, { blob: 'x'.repeat(5000) })).rejects.toMatchObject({ status: 500 })
 
     const current = await getSession(e, config)
     expect(current.data).toEqual({ user: 'daniel' })
+    expect(Object.getOwnPropertySymbols(current.data)).toEqual([])
 
     await updateSession(e, config, { visits: 1 })
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 1 })
   })
 
-  it('rejects an invalid `maxAge` rather than sealing a non-expiring session', async () => {
+  it('rejects an invalid `maxAge` or past `cookie.expires` before sealing', async () => {
     await expect(updateSession(event(), { ...config, maxAge: Number.NaN }, { user: 'daniel' })).rejects.toThrow(RangeError)
     await expect(updateSession(event(), { ...config, maxAge: -10 }, { user: 'daniel' })).rejects.toThrow(RangeError)
+    await expect(updateSession(event(), { ...config, maxAge: 1.5 }, { user: 'daniel' })).rejects.toThrow(RangeError)
+    await expect(updateSession(event(), { ...config, cookie: { expires: new Date(Date.now() - 1000) } }, { user: 'daniel' })).rejects.toMatchObject({
+      status: 500,
+      message: expect.stringContaining('cookie.expires'),
+    })
   })
 })
 

@@ -28,6 +28,11 @@ describe('`deriveSecret`', () => {
       message: expect.stringContaining('NUXT_APP_SECRET'),
     })
   })
+
+  it('rejects a non-string `purpose`', async () => {
+    await expect(deriveSecret(undefined as unknown as string)).rejects.toThrow(TypeError)
+    await expect(deriveSecret(null as unknown as string)).rejects.toThrow(TypeError)
+  })
 })
 
 describe('`deriveSecret` in development', () => {

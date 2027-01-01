@@ -25,6 +25,9 @@ let warnedGenerated = false
  * @since 4.6.0
  */
 export async function deriveSecret (purpose: string): Promise<string> {
+  if (typeof purpose !== 'string') {
+    throw new TypeError('`purpose` must be a string.')
+  }
   const root = useRuntimeConfig().appSecret
   if (typeof root !== 'string' || root.length < MIN_LENGTH) {
     throw createError({
