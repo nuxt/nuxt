@@ -24,6 +24,9 @@ const SERVER_DIRS = ['runtime/server', 'server']
 const UPDATE_EVENT = 'nuxt:native-runtime:update'
 const FAILED_EVENT = 'nuxt:native-runtime:failed'
 
+/** Packages whose files a server builder replaces. Node would load them without that, such as with an empty runtime config. */
+const SERVER_PACKAGES = new Set(['nitro', '@nuxt/nitro-server'])
+
 const QUERY_RE = /\?.*$/
 const VERSION_QUERY_RE = /\?v=[\w.-]+$/
 const ALIAS_RE = /^(?:#|nuxt\/)/
@@ -301,7 +304,7 @@ class NativeRuntime {
 
     this.#parse = (await import('rolldown/utils')).parseSync
     const { dependencies, peerDependencies } = JSON.parse(await readFile(resolve(this.#nuxtDir, '../package.json'), 'utf8'))
-    this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }))
+    this.#dependencies = new Set(Object.keys({ ...dependencies, ...peerDependencies }).filter(name => !SERVER_PACKAGES.has(name)))
 
     const packages = new Set<string>()
     await Promise.all(this.directories.map(async (directory) => {
