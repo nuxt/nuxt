@@ -186,7 +186,7 @@ describe('error response for a JSON client', () => {
     expect(JSON.parse(response.body)).toEqual({ error: true, status: 500, statusText: 'Internal Server Error', message: 'Internal Server Error' })
   })
 
-  it('logs unhandled 5xx errors in production without logging expected client errors', async () => {
+  it('logs unhandled errors in production, but not the ones the app raises', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
       const unhandled = createError({ status: 500, unhandled: true, message: 'appSecret is not set' })
@@ -196,7 +196,7 @@ describe('error response for a JSON client', () => {
 
       consoleError.mockClear()
       await render(rendererFailingWith(createError({ status: 401, statusText: 'Unauthorized' }), []), { headers: { accept: 'application/json' } })
-      await render(rendererFailingWith(createError({ status: 500, unhandled: false, message: 'handled' }), []), { headers: { accept: 'application/json' } })
+      await render(rendererFailingWith(createError({ status: 503, message: 'down for maintenance' }), []), { headers: { accept: 'application/json' } })
       expect(consoleError).not.toHaveBeenCalled()
     } finally {
       consoleError.mockRestore()
