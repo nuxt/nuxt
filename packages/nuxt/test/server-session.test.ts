@@ -199,6 +199,14 @@ describe('a cookie that cannot be unsealed', () => {
     expect(session.data).toEqual({})
   })
 
+  it('starts an empty session for a legacy payload whose `data` is not a plain object', async () => {
+    for (const badData of ['hello', [1, 2], 42]) {
+      const sealed = await legacyIronSeal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data: badData }, password, legacyDefaults)
+      const session = await getSession(event(`nuxt-session=${sealed}`), config)
+      expect(session.data).toEqual({})
+    }
+  })
+
   it('rejects a cookie replayed under a different cookie name with the same password', async () => {
     const first = event()
     await updateSession(first, { ...config, name: 'a' }, { user: 'daniel' })
@@ -317,10 +325,12 @@ describe('writes that overlap', () => {
 
   it('does not bring a session back when it is cleared while it loads', async () => {
     const e = await signedIn()
-    const update = updateSession(e, config, { visits: 1 })
+    const updater = vi.fn(() => ({ visits: 1 }))
+    const update = updateSession(e, config, updater)
     await clearSession(e, config)
     await update
 
+    expect(updater).not.toHaveBeenCalled()
     expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
     expect((await getSession(e, config)).data).toEqual({})
   })
@@ -409,11 +419,39 @@ describe('session data', () => {
     })
   })
 
-  it('reports the size of a session far over the limit', async () => {
-    await expect(updateSession(event(), config, { blob: 'x'.repeat(100_000) })).rejects.toMatchObject({
-      status: 500,
-      message: expect.stringContaining('over the 4096 byte limit'),
-    })
+  it('reports the size of a session far over the limit without encrypting it', async () => {
+    const encrypt = vi.spyOn(globalThis.crypto.subtle, 'encrypt')
+    try {
+      await getSession(event(), config)
+      encrypt.mockClear()
+      await expect(updateSession(event(), config, { blob: 'x'.repeat(100_000) })).rejects.toMatchObject({
+        status: 500,
+        message: expect.stringContaining('over the 4096 byte limit'),
+      })
+      expect(encrypt).not.toHaveBeenCalled()
+    } finally {
+      encrypt.mockRestore()
+    }
+  })
+
+  it('does not leave rejected data in memory after a failed update', async () => {
+    const e = event()
+    await updateSession(e, config, { user: 'daniel' })
+
+    await expect(updateSession(e, config, { user: 'other', at: new Date() })).rejects.toMatchObject({ status: 500 })
+    await expect(updateSession(e, config, { score: Number.NaN })).rejects.toMatchObject({ status: 500 })
+    await expect(updateSession(e, config, { blob: 'x'.repeat(5000) })).rejects.toMatchObject({ status: 500 })
+
+    const current = await getSession(e, config)
+    expect(current.data).toEqual({ user: 'daniel' })
+
+    await updateSession(e, config, { visits: 1 })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', visits: 1 })
+  })
+
+  it('rejects an invalid `maxAge` rather than sealing a non-expiring session', async () => {
+    await expect(updateSession(event(), { ...config, maxAge: Number.NaN }, { user: 'daniel' })).rejects.toThrow(RangeError)
+    await expect(updateSession(event(), { ...config, maxAge: -10 }, { user: 'daniel' })).rejects.toThrow(RangeError)
   })
 })
 

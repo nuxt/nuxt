@@ -94,7 +94,6 @@ minimumReleaseAgeExclude:
   - '@unocss/transformer-variant-group@66.15.0'
   - '@unocss/vite@66.15.0'
   - unocss@66.15.0
-  - iron-webcrypto@3.0.2
 
 include:
   ./pnpm-catalog.yaml: [catalog, catalog.unused]

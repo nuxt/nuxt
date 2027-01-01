@@ -145,8 +145,7 @@ export async function getSession<T extends SessionData = SessionData> (event: Se
   const entry = getEntry(event, config)
   const session = await entry.loading
   if (entry.unsaved) {
-    entry.saving ??= saveSession(event, config, entry, session).finally(() => { entry.saving = undefined })
-    await entry.saving
+    await (entry.saving ?? saveSession(event, config, entry, session))
   }
   return session
 }
@@ -159,11 +158,30 @@ export async function getSession<T extends SessionData = SessionData> (event: Se
 export async function updateSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}, update?: SessionUpdate<T>): Promise<Session<T>> {
   const entry = getEntry(event, config)
   const session: Session<T> = await entry.loading
+  if (sessionsOf(event).get(sessionName(config)) !== entry) {
+    return session
+  }
   const patch = typeof update === 'function' ? update(session.data) : update
+  const rollback = patch ? Object.keys(patch).map(key => [key, Object.hasOwn(session.data, key), session.data[key]] as const) : undefined
   if (patch) {
     Object.assign(session.data, patch)
   }
-  await saveSession(event, config, entry, session)
+  try {
+    await saveSession(event, config, entry, session)
+  } catch (error) {
+    if (rollback && patch) {
+      for (const [key, had, previous] of rollback) {
+        if (Object.is(session.data[key], patch[key])) {
+          if (had) {
+            (session.data as SessionData)[key] = previous
+          } else {
+            delete session.data[key]
+          }
+        }
+      }
+    }
+    throw error
+  }
   return session
 }
 
@@ -202,7 +220,11 @@ function getEntry (event: SessionEvent, config: SessionConfig): SessionEntry {
     entry.unsaved = !stored
     return entry.session = stored ?? createSession()
   })
-  entry.loading.catch(() => sessions.delete(name))
+  entry.loading.catch(() => {
+    if (sessions.get(name) === entry) {
+      sessions.delete(name)
+    }
+  })
   sessions.set(name, entry)
   return entry
 }
@@ -222,20 +244,34 @@ async function readSession (event: SessionEvent, config: SessionConfig): Promise
   const password = await resolvePassword(config)
   // an unusable password is reported when the session that replaces this one is written
   const payload = await unseal(sealed, password, sealContext(config)).catch(() => undefined) as SealedSession<SessionData> | undefined
-  if (payload?.nuxt === PAYLOAD_VERSION && typeof payload.id === 'string' && payload.data) {
+  if (payload?.nuxt === PAYLOAD_VERSION && typeof payload.id === 'string' && payload.data && typeof payload.data === 'object' && !Array.isArray(payload.data)) {
     return createSession(payload.id, payload.data)
   }
 }
 
 /** Seal the session into the response cookie, unless a newer write or `clearSession` got there first. */
-async function saveSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, session: Session<any>): Promise<void> {
+function saveSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, session: Session<any>): Promise<void> {
+  const saving = writeSession(event, config, entry, session).finally(() => {
+    if (entry.saving === saving) {
+      entry.saving = undefined
+    }
+  })
+  entry.saving = saving
+  return saving
+}
+
+async function writeSession (event: SessionEvent, config: SessionConfig, entry: SessionEntry, session: Session<any>): Promise<void> {
   const name = sessionName(config)
   const write = ++entry.writes
   const payload: SealedSession<any> = { nuxt: PAYLOAD_VERSION, id: session.id, data: session.data }
-  const sealed = await seal(payload, await resolvePassword(config), sealContext(config), (config.maxAge || 0) * 1000).catch((cause) => {
-    throw cause?.code === 'ENCODE'
-      ? createError({ status: 500, message: `Session \`${name}\` cannot be stored: its data must be JSON-serializable, without values such as a \`Date\` or a class instance.`, cause })
-      : cause
+  const ttl = config.maxAge === undefined ? 0 : config.maxAge * 1000
+  const sealed = await seal(payload, await resolvePassword(config), sealContext(config), ttl).catch((cause) => {
+    if (cause?.code === 'ENCODE') {
+      throw cause.cause
+        ? createError({ status: 500, message: `Session \`${name}\` cannot be stored: its data must be JSON-serializable, without values such as a \`Date\` or a class instance.`, cause })
+        : createError({ status: 500, message: `Session cookie \`${name}\` is over the ${MAX_COOKIE_BYTES} byte limit browsers accept. Store less in the session, or keep the data server-side and reference it by id.`, cause })
+    }
+    throw cause
   })
 
   const cookie = serialize(name, sealed, cookieOptions(config))

@@ -10,16 +10,25 @@ import { defaults as legacyDefaults, unseal as unsealLegacy } from 'iron-webcryp
 import { createAsyncCache } from './cache'
 import type { SessionPassword } from './session'
 
+/** Browsers reject a cookie whose serialised form exceeds this, so a sealed value can never be longer. */
+const MAX_SEALED_LENGTH = 4096
+
 const cachedSealer = createAsyncCache<Sealer>(32)
 
 function getSealer (password: SessionPassword): Promise<Sealer> {
-  // bytes are keyed by their content, since they may be created per request or changed in place
-  const key = typeof password === 'string' ? `text:${password}` : `bytes:${password.join()}`
-  return cachedSealer(key, () => createSealer(
+  const create = () => createSealer(
     { secret: password, kdf: 'hkdf-sha256' },
-    // the length is limited by the cookie, which the session helpers check
-    { algorithm: 'aes-256-gcm', maxLength: Number.MAX_SAFE_INTEGER },
-  ))
+    { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
+  )
+  if (typeof password === 'string') {
+    return cachedSealer(`text:${password}`, create)
+  }
+  if (Object.prototype.toString.call(password) === '[object Uint8Array]') {
+    // bytes are keyed by their content, since they may be created per request or changed in place
+    return cachedSealer(`bytes:${password.join()}`, create)
+  }
+  // let iron-webcrypto report an invalid password type without caching it
+  return create()
 }
 
 /** Seal `value` for `ttl` milliseconds, or without expiry for `0`. It only unseals with the same `context`. */
