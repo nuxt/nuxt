@@ -314,6 +314,9 @@ function errorResponseHeaders (event: ReturnType<typeof createRequestEvent>, des
   const headers = new Headers(event.res.headers)
   if (page) {
     mergeHeaders(headers, page)
+    // an error page that uses a session is `private`, which would let the browser store the response
+    const cacheControl = event.res.headers.get('cache-control')
+    if (cacheControl && /\bno-store\b/i.test(cacheControl)) { headers.set('cache-control', cacheControl) }
     for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
       const policy = page.get(name)
       if (policy) { headers.set(name, keepDocumentDirectives(policy, event.res.headers.get(name))) }

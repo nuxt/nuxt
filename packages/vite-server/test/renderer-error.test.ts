@@ -186,6 +186,23 @@ describe('error response for a JSON client', () => {
     expect(JSON.parse(response.body)).toEqual({ error: true, status: 500, statusText: 'Internal Server Error', message: 'Internal Server Error' })
   })
 
+  it.each([
+    ['no-store', 'no-store'],
+    ['public, max-age=60', 'private'],
+  ])('sends a failed response with `cache-control: %s` as `%s` when the error page reads a session', async (own, sent) => {
+    const renderer: NuxtRenderer = {
+      fetch: (event) => {
+        if (event.url.pathname === '/__nuxt_error') {
+          return Promise.resolve(new Response('error', { headers: { 'content-type': 'text/html', 'cache-control': 'private' } }))
+        }
+        event.res.headers.set('cache-control', own)
+        return Promise.reject(new Error('boom')).catch(error => rethrowWithResponseHeaders(event, error))
+      },
+    }
+    const response = await createFetchHandler(renderer, () => ({}))(new Request('http://localhost/account'))
+    expect(response.headers.get('cache-control')).toBe(sent)
+  })
+
   it('logs unhandled errors in production, but not the ones the app raises', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
