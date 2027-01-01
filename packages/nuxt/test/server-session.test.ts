@@ -884,6 +884,14 @@ describe('data handling', () => {
       return undefined
     })).rejects.toMatchObject({ status: 500 })
     expect(session.data).toEqual({ visits: 3, user: 'daniel' })
+
+    const ref = session.data
+    await session.update(() => {
+      ref.visits = 4
+      return undefined
+    })
+    expect(ref.visits).toBe(4)
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 4, user: 'daniel' })
   })
 
   it('accepts a class instance and plain objects with a non-function `then` property as an update', async () => {

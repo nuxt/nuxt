@@ -177,18 +177,23 @@ async function writeSession (event: SessionEvent, config: SessionConfig, entry: 
     if (!isCurrent() || (update === undefined && !entry.unsaved)) {
       return
     }
-    const session = entry.session!
-    const { id, data } = session
+    const { id, data } = entry.session!
     // updated on a shallow copy, so top-level `data` stays as it was when the write fails
-    const draft = createSession(id, data).data
+    let draft: SessionData
     let patch: unknown = update
     if (typeof update === 'function') {
-      session.data = draft
+      const snapshot = Object.getOwnPropertyDescriptors(data)
       try {
-        patch = update(draft)
+        patch = update(data)
+        draft = createSession(id, data).data
       } finally {
-        session.data = data
+        for (const key of Reflect.ownKeys(data)) {
+          delete data[key as string]
+        }
+        Object.defineProperties(data, snapshot)
       }
+    } else {
+      draft = createSession(id, data).data
     }
     if (
       (patch !== null && typeof patch === 'object' && Object.prototype.toString.call(patch) !== '[object Object]')
