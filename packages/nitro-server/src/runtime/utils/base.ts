@@ -51,15 +51,78 @@ export function createEvent (request: ServerRequest, incoming?: H3Event): H3Even
   return event
 }
 
-function moveResponse (from: H3Event, to: H3Event): void {
-  const headers = from.res.headers
-  const names: string[] = []
-  for (const [name, value] of headers) {
-    to.res.headers.append(name, value)
-    names.push(name)
+/** Remove the cookies from `headers` that `sent` sets for the same scope, as a browser keeps the last one. */
+export function removeCookies (headers: Headers, sent: Headers): void {
+  const existing = headers.getSetCookie()
+  const sentCookies = sent.getSetCookie()
+  if (!existing.length || !sentCookies.length) { return }
+  const keys = new Set(sentCookies.map(cookieKey))
+  const kept = existing.filter(cookie => !keys.has(cookieKey(cookie)))
+  headers.delete('set-cookie')
+  for (const cookie of kept) {
+    headers.append('set-cookie', cookie)
   }
-  for (const name of names) {
+}
+
+function cookieKey (cookie: string): string {
+  const [pair, ...attrs] = cookie.split(';')
+  let domain = ''
+  let path = ''
+  let partitioned = ''
+  for (const attr of attrs) {
+    const eq = attr.indexOf('=')
+    if (eq === -1) {
+      if (attr.trim().toLowerCase() === 'partitioned') { partitioned = '1' }
+      continue
+    }
+    const key = attr.slice(0, eq).trim().toLowerCase()
+    const value = attr.slice(eq + 1).trim()
+    if (key === 'domain' && value) {
+      domain = value.replace(/^\./, '').toLowerCase()
+    } else if (key === 'path' && value.startsWith('/')) {
+      path = value
+    }
+  }
+  return `${pair!.split('=', 1)[0]!.trim()}\0${domain}\0${path}\0${partitioned}`
+}
+
+/** Remove `vary` tokens from `headers` that `sent` already covers. */
+export function removeVary (headers: Headers, sent: Headers): void {
+  const existing = headers.get('vary')
+  const sentVary = sent.get('vary')
+  if (!existing || !sentVary) { return }
+  const covered = new Set(sentVary.split(',').map(token => token.trim().toLowerCase()).filter(Boolean))
+  if (covered.has('*')) {
+    headers.delete('vary')
+    return
+  }
+  const kept = existing.split(',').map(token => token.trim()).filter(token => token && !covered.has(token.toLowerCase()))
+  if (kept.length) {
+    headers.set('vary', kept.join(', '))
+  } else {
+    headers.delete('vary')
+  }
+}
+
+function keepsPrivate (value: string): boolean {
+  const unquoted = value.replace(/"(?:[^"\\]|\\.)*"/g, '""')
+  return /(?:^|,)\s*private\s*(?:,|$)/i.test(unquoted)
+    || (/(?:^|,)\s*no-store\s*(?:,|$)/i.test(unquoted) && !/(?:^|,)\s*must-understand\s*(?:,|$)/i.test(unquoted))
+}
+
+function moveResponse (from: H3Event, to: H3Event): void {
+  const { headers, errHeaders } = from.res
+  removeCookies(errHeaders, headers)
+  removeVary(errHeaders, headers)
+  // h3 adds `errHeaders` to an error response, where what is moved would override what the render sets
+  for (const [name, value] of [...headers]) {
+    to.res.headers.append(name, value)
     headers.delete(name)
+    if (name === 'set-cookie' || name === 'vary') { continue }
+    const errValue = errHeaders.get(name)
+    if (errValue !== null && (errValue === value || (name === 'cache-control' && errValue === 'private' && keepsPrivate(value)))) {
+      errHeaders.delete(name)
+    }
   }
   if (from.res.status !== undefined) {
     to.res.status = from.res.status

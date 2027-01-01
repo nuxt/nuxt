@@ -19,6 +19,7 @@ vi.mock('nitro', () => ({
 
 const { default: baseURLMiddleware } = await import('../src/runtime/middleware/base-url.ts')
 
+let renderResponse: Response | undefined
 let rendered: { rendererURL: string, app: H3Event } | undefined
 
 const renderer = {
@@ -30,7 +31,7 @@ const renderer = {
 
 async function render (event: H3Event) {
   await nuxt4.renderPage(renderer, event as unknown as RendererEvent)
-  return new Response('ok')
+  return renderResponse ?? new Response('ok')
 }
 
 function request (url: string, headers: Record<string, string> = {}) {
@@ -54,6 +55,44 @@ async function renderWithBuildBase (url: string, headers?: Record<string, string
   await render(event)
   return rendered!
 }
+
+it('sends what middleware set for the request without the base URL', async () => {
+  const event = new H3Event(request('http://example.com/foo/login'))
+  for (const headers of [event.res.headers, event.res.errHeaders]) {
+    headers.append('set-cookie', 'session=old; Domain=.Example.com; Path=/')
+    headers.append('set-cookie', 'session=; Max-Age=0; Path=/foo')
+    headers.append('set-cookie', 'preference=; Max-Age=0; Path=/; Secure; Partitioned')
+    headers.append('set-cookie', 'theme=dark')
+    headers.set('cache-control', 'private')
+    headers.set('vary', 'cookie, accept-language')
+    headers.set('x-frame-options', 'SAMEORIGIN')
+    headers.set('x-outer-only', '1')
+  }
+  const sent = new Headers({
+    'cache-control': 'no-store',
+    'vary': 'cookie',
+    'x-frame-options': 'DENY',
+  })
+  sent.append('set-cookie', 'session=new; Domain=example.com; Path=/')
+  sent.append('set-cookie', 'session=bar; Path=/bar')
+  sent.append('set-cookie', 'preference=light; Path=/; Secure')
+  rendered = undefined
+  renderResponse = new Response('ok', { headers: sent })
+  try {
+    await dispatch(event)
+  } finally {
+    renderResponse = undefined
+  }
+  for (const headers of [event.res.headers, event.res.errHeaders]) {
+    expect([...headers]).toEqual([
+      ['set-cookie', 'session=; Max-Age=0; Path=/foo'],
+      ['set-cookie', 'preference=; Max-Age=0; Path=/; Secure; Partitioned'],
+      ['set-cookie', 'theme=dark'],
+      ['vary', 'accept-language'],
+      ['x-outer-only', '1'],
+    ])
+  }
+})
 
 describe.each([
   ['runtime base URL', renderWithRuntimeBase],
