@@ -58,6 +58,8 @@
       "tags": ["ci"]
     },
     "test:types": {
+      "env": ["TEST_*"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/test/matrix.ts", "$TURBO_ROOT$/packages/**", "!$TURBO_ROOT$/packages/*/{dist,test,.turbo,node_modules}/**"],
       "tags": ["ci"]
     },
     "//#dev:prepare": {
