@@ -30,6 +30,7 @@ describe('`deriveSecret`', () => {
     runtimeConfig.appSecret = value
     await expect(deriveSecret('purpose')).rejects.toMatchObject({
       status: 500,
+      unhandled: true,
       message: expect.stringContaining('NUXT_APP_SECRET'),
     })
   })

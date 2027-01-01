@@ -189,10 +189,12 @@ describe('error response for a JSON client', () => {
   it('logs unhandled errors in production, but not the ones the app raises', async () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
-      const unhandled = createError({ status: 500, unhandled: true, message: 'appSecret is not set' })
-      await render(rendererFailingWith(unhandled, []), { headers: { accept: 'application/json' } })
-      expect(consoleError).toHaveBeenCalledTimes(1)
-      expect(consoleError).toHaveBeenCalledWith(unhandled)
+      for (const unhandled of [createError({ status: 500, unhandled: true, message: 'appSecret is not set' }), new Error('boom'), null]) {
+        consoleError.mockClear()
+        const response = await render(rendererFailingWith(unhandled, []), { headers: { accept: 'application/json' } })
+        expect(response.status).toBe(500)
+        expect(consoleError).toHaveBeenCalledTimes(1)
+      }
 
       consoleError.mockClear()
       await render(rendererFailingWith(createError({ status: 401, statusText: 'Unauthorized' }), []), { headers: { accept: 'application/json' } })

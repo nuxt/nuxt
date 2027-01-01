@@ -381,6 +381,13 @@ describe('a session read from a cookie', () => {
     expect((await getSession(event(resealed), config)).data).toEqual({ user: 'daniel', visits: 2 })
   })
 
+  it.each([
+    ['nuxt-session', 'Fe26.3**A256GCM**4DB9JIhZvbSXXS1zjvfiOqsfnfR3DSBW*nWb6N26bz1dEJ9hxqxif1G6r1i-YEv6IRTmLpeS2lt_pdZqXzdVjLXOg2gT76XpUpM9rT9EfKtUO7PthQ0lI6g0oanyed5vjQVeVYGgFAVjCe1vV_dqj-hF27WNlrD2lNslntAboIvVEpOzMwnjDAW48TKgfd8L2QI6jjYIqkQ'],
+    ['account', 'Fe26.3**A256GCM**6TIyIXmVeaDQ6PnqCZY-nYG4WLBAmWME*0wPXiluSDEvvk1tekZTS5NOTxdymGyTwSIPRzMLoLwFuz9KOWkJ0i49v4mENEV36257X0O2etnrJQBzZmUqY_gWYFcVNfsGBmX9NopFemq47klnPFg-FDaI6DZN7LZZafi5R5X-YEyVT42cSOjwSlHhbBtZqEX8LA2vhLSLKbA'],
+  ])('reads a fixed `%s` cookie, so sessions stay valid across releases', async (name, sealed) => {
+    expect((await getSession(event(`${name}=${sealed}`), { ...config, name })).data).toEqual({ user: 'daniel' })
+  })
+
   it('round-trips with a custom password', async () => {
     const custom = { password: new TextEncoder().encode('c'.repeat(32)) }
     const first = event()
@@ -499,8 +506,8 @@ describe('writes that overlap', () => {
     await vi.waitFor(() => expect(started()).toBe(1))
     await clearSession(e, config)
     release()
-    await update
 
+    expect((await update).data).toEqual({})
     expect(e.res.headers.getSetCookie()).toEqual([expect.stringMatching(/^nuxt-session=;.*Max-Age=0/)])
     expect((await getSession(e, config)).data).toEqual({})
   })
@@ -602,6 +609,9 @@ describe('what a request costs', () => {
     const data = { blob: 'x'.repeat(4096) }
     const sealed = await sealer.seal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data }, { aad: ['nuxt-session', 'nuxt-session'] })
     expect((await getSession(event(`nuxt-session=${sealed}`), config)).data).toEqual({})
+
+    const legacy = await legacyIronSeal({ nuxt: 1, id: globalThis.crypto.randomUUID(), data }, password, legacyDefaults)
+    expect((await getSession(event(`nuxt-session=${legacy}`), config)).data).toEqual({})
   })
 })
 
@@ -639,6 +649,11 @@ describe('session data', () => {
     await expect(updateSession(event(), config, { cycle })).rejects.toMatchObject({
       status: 500,
       message: expect.stringMatching(/`session\.cycle\.self` is a circular reference/),
+    })
+
+    const shared = { ok: true }
+    await expect(updateSession(event(), config, { first: shared, second: shared, at: new Date() })).rejects.toMatchObject({
+      message: expect.stringMatching(/`session\.at` is of type `Date`/),
     })
 
     // eslint-disable-next-line no-sparse-arrays
@@ -767,6 +782,10 @@ describe('session data', () => {
     await updateSession(withZero, { ...config, cookie: { maxAge: 0 } }, { user: 'daniel' })
     expect(withZero.res.headers.getSetCookie()[0]).toContain('Max-Age=0')
 
+    const withBoth = event()
+    await updateSession(withBoth, { ...config, maxAge: 3600, cookie: { maxAge: 60 } }, { user: 'daniel' })
+    expect(withBoth.res.headers.getSetCookie()[0]).toContain('Max-Age=60;')
+
     const past = new Date('2020-01-01T00:00:00Z')
     const withPast = event()
     await updateSession(withPast, { ...config, maxAge: 60, cookie: { expires: past } }, { user: 'daniel' })
@@ -789,6 +808,11 @@ describe('the `vary` header', () => {
     await getSession(already, config)
     expect(already.res.headers.get('vary')).toBe('Accept-Encoding, Cookie')
 
+    const similar = event(sessionCookie(first))
+    similar.res.headers.set('vary', 'x-cookie-consent')
+    await getSession(similar, config)
+    expect(similar.res.headers.get('vary')).toBe('x-cookie-consent, cookie')
+
     const star = event(sessionCookie(first))
     star.res.headers.set('vary', '*')
     await getSession(star, config)
@@ -808,10 +832,11 @@ describe('data handling', () => {
     const saving = session.update({ seen: true })
     await vi.waitFor(() => expect(started()).toBe(1))
     session.data.cart = ['sku']
+    session.data.user = 'sam'
     release()
     await saving
     await session.update({})
-    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'daniel', seen: true, cart: ['sku'] })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ user: 'sam', seen: true, cart: ['sku'] })
   })
 
   it('does not expire a session whose `maxAge` is not set to a number', async () => {
@@ -913,6 +938,7 @@ describe('`createAsyncCache`', () => {
 
     // async rejection does not evict existing entries (including LRU `a`) and is not cached
     await expect(cache('async-bad', () => Promise.reject(new Error('async boom')))).rejects.toThrow('async boom')
+    await expect(cache('async-bad', () => Promise.reject(new Error('still down')))).rejects.toThrow('still down')
     expect(await cache('a', () => Promise.resolve(`a${++callsA}`))).toBe('a1')
     expect(await cache('c', () => Promise.resolve(`c${++callsC}`))).toBe('c1')
     expect(callsA).toBe(1)
