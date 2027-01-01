@@ -236,6 +236,8 @@ class NativeRuntime {
   /** Runtime files that are loaded with Vite. */
   #excluded = new Set<string>()
   #dependencies = new Set<string>()
+  /** The module the server reads its runtime config from, which is only set up in the server itself. */
+  #runtimeConfig: string | undefined
   #parse!: typeof import('rolldown/utils').parseSync
 
   constructor (nuxt: Nuxt, environment: DevEnvironment, host: RuntimeHost, writeManifest: NativeRuntimeApi['writeManifest']) {
@@ -249,6 +251,7 @@ class NativeRuntime {
       this.#isRestarting = true
       void nuxt.callHook('restart')
     }
+    this.#runtimeConfig = useServerBuild(nuxt).runtime?.runtimeConfig
     this.#nuxtDir = dirname(nuxt.options.appDir)
     this.#serverDirectories = SERVER_DIRS.map(dir => resolve(this.#nuxtDir, dir))
     const featureDirectories = readdirSync(this.#nuxtDir).map(name => join(this.#nuxtDir, name, 'runtime')).filter(directory => existsSync(directory))
@@ -504,6 +507,7 @@ class NativeRuntime {
     if (code === undefined) { return }
 
     for (const imported of parseImports(this.#parse, code)) {
+      if (imported.id === this.#runtimeConfig) { node.isSelfContained = false }
       if (ALIAS_RE.test(imported.id)) {
         node.imports.push(imported)
         this.#request(imported.id, imported.names, imported.isDynamic)

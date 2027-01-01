@@ -40,6 +40,11 @@ describe.skipIf(!runs).each<[string, NuxtConfig, { isNative: boolean, isNitro: b
     expect(await getServer()).toBe(id)
   })
 
+  it.runIf(isNitro)('reads the runtime config of the app in the files of Nuxt', async () => {
+    // the session is sealed with a secret derived from `appSecret`
+    expect(await $fetch('/api/session')).toEqual({ user: 'daniel' })
+  })
+
   it.runIf(isNitro)(`${isNative ? 'only transforms' : 'transforms'} the files of Nitro${isNative ? ' that can reach a server route' : ''}`, async () => {
     expect(await $fetch<string>('/api/hello')).toBe('hello')
     expect(await isTransformed('/nitro/dist/runtime/internal/app.mjs')).toBe(true)
