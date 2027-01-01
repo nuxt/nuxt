@@ -41,8 +41,8 @@ export interface SessionConfig {
   /** Cookie name. Defaults to `nuxt-session`. */
   name?: string
   /**
-   * Lifetime in non-negative whole seconds, counted from the last time the session was written.
-   * Applies to both the cookie and the data sealed in it. `0` or omitting it produces a non-expiring session.
+   * Lifetime in whole seconds, counted from the last write. Applies to both the cookie and the
+   * sealed data. `0` or omitting it does not expire; a negative value expires it at once.
    */
   maxAge?: number
   /** Merged over `httpOnly`, `secure`, `sameSite: 'lax'` and `path: '/'`. */
@@ -177,15 +177,18 @@ async function writeSession (event: SessionEvent, config: SessionConfig, entry: 
     if (!isCurrent() || (update === undefined && !entry.unsaved)) {
       return
     }
-    const { id, data } = entry.session!
+    const session = entry.session!
+    const { id, data } = session
     // updated on a shallow copy, so top-level `data` stays as it was when the write fails
     const draft = createSession(id, data).data
     let patch: unknown = update
     if (typeof update === 'function') {
-      const before = { ...data }
-      patch = update(draft)
-      // an updater may also have changed `session.data` itself
-      applyChanges(before, data, draft)
+      session.data = draft
+      try {
+        patch = update(draft)
+      } finally {
+        session.data = data
+      }
     }
     if (
       (patch !== null && typeof patch === 'object' && Object.prototype.toString.call(patch) !== '[object Object]')

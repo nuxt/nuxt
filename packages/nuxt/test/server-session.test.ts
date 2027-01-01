@@ -866,17 +866,24 @@ describe('data handling', () => {
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 2 })
   })
 
-  it('saves what an updater changes on `session.data` itself', async () => {
+  it('saves what an updater changes on `session.data` itself in assignment order and rolls back on failure', async () => {
     const e = event()
     const session = await useSession(e, config)
     await session.update({ visits: 1, draft: true })
-    await session.update(() => {
+    await session.update((data) => {
       session.data.visits = 2
+      data.visits = 3
       delete session.data.draft
       return { user: 'daniel' }
     })
-    expect(session.data).toEqual({ visits: 2, user: 'daniel' })
-    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 2, user: 'daniel' })
+    expect(session.data).toEqual({ visits: 3, user: 'daniel' })
+    expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 3, user: 'daniel' })
+
+    await expect(session.update(() => {
+      session.data.bad = new Date()
+      return undefined
+    })).rejects.toMatchObject({ status: 500 })
+    expect(session.data).toEqual({ visits: 3, user: 'daniel' })
   })
 
   it('accepts a class instance and plain objects with a non-function `then` property as an update', async () => {
