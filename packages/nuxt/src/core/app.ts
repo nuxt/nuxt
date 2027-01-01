@@ -51,6 +51,9 @@ const postTemplates = new Set([
   defaultTemplates.nuxtConfigTemplate.filename,
 ])
 
+// some of these report problems with the app as they render, so `nuxt prepare` still renders them all
+const defaultFilenames = new Set(Object.values(defaultTemplates).map(template => template.filename))
+
 interface GenerateOptions {
   filter?: (template: ResolvedNuxtTemplate<any>) => boolean
   /** Compile the templates the app already has without resolving it again, and throw if one cannot be compiled. */
@@ -101,17 +104,24 @@ async function generateAppInContext (nuxt: Nuxt, app: NuxtApp, { recompile = fal
   const debug = nuxt.options.debug && nuxt.options.debug.templates
   const writeTemplates = debug === 'write'
   const debugTemplates = !!debug && !writeTemplates
+  const skipUnusedTemplates = nuxt.options._prepare && !nuxt.options.dev && !writeTemplates
+  // metadata is extracted from the contents of templated plugins
+  const pluginSources = new Set(app.plugins.map(plugin => plugin.src))
   async function processTemplate (template: ResolvedNuxtTemplate) {
     const fullPath = template.dst || resolve(nuxt.options.buildDir, template.filename!)
     const start = performance.now()
     const oldContents = nuxt.vfs[fullPath]
-    const contents = await trackPendingTemplate(template.filename!, () => compileTemplate(template, templateContext)).catch((e) => {
-      // already-coded template failures (e.g. B1002/B1003) were reported in `compileTemplate`
-      if (!(e instanceof Diagnostic)) {
-        buildDiagnostics.NUXT_B1001({ filename: template.filename!, src: template.src, cause: e })
-      }
-      throw e
-    })
+    // `nuxt prepare` never bundles; an empty entry still lets path resolution find the virtual file
+    const isUnused = skipUnusedTemplates && !template.write && !defaultFilenames.has(template.filename) && !pluginSources.has(fullPath)
+    const contents = isUnused
+      ? ''
+      : await trackPendingTemplate(template.filename!, () => compileTemplate(template, templateContext)).catch((e) => {
+          // already-coded template failures (e.g. B1002/B1003) were reported in `compileTemplate`
+          if (!(e instanceof Diagnostic)) {
+            buildDiagnostics.NUXT_B1001({ filename: template.filename!, src: template.src, cause: e })
+          }
+          throw e
+        })
 
     template.modified = oldContents !== contents
     if (template.modified) {
