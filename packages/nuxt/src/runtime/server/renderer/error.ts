@@ -113,8 +113,10 @@ export interface DescribedError {
  * Whether the error is one the app raised deliberately, as h3 recognises its own: by name and
  * status rather than by shape. Anything else reached the response by accident, so its message,
  * data and headers are the server's own and are not exposed.
+ *
+ * @internal
  */
-function isRaisedByApp (error: unknown): boolean {
+export function isRaisedByApp (error: unknown): boolean {
   const candidate = error as { name?: unknown, status?: unknown, unhandled?: boolean } | null
   return error instanceof Error
     && candidate!.name === 'HTTPError'
