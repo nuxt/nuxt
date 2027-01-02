@@ -3,6 +3,7 @@ import { useRuntimeConfig } from 'nitro/runtime-config'
 
 import { urlHash } from 'nuxt/internal/renderer/url'
 import { baseURLDispatchState } from '#internal/nuxt/host'
+import { removeCookies, removeVary } from '../utils/base'
 
 import '../context'
 import { serverFetch } from 'nitro'
@@ -26,7 +27,19 @@ const handler: ReturnType<typeof defineEventHandler> = defineEventHandler((event
   if (event.url.pathname === baseURL || event.url.pathname.startsWith(baseURL + '/')) {
     const newURL = (event.url.pathname.slice(baseURL.length) || '/') + event.url.search + urlHash(event.url)
 
-    return serverFetch(newURL, event.req, { nuxt: baseURLDispatchState(event) })
+    return serverFetch(newURL, event.req, { nuxt: baseURLDispatchState(event) }).then((response) => {
+      // the app's middleware runs for both requests, and h3 would send what it has set for this one last
+      for (const headers of [event.res.headers, event.res.errHeaders]) {
+        removeCookies(headers, response.headers)
+        removeVary(headers, response.headers)
+        for (const name of [...headers.keys()]) {
+          if (name !== 'set-cookie' && name !== 'vary' && response.headers.has(name)) {
+            headers.delete(name)
+          }
+        }
+      }
+      return response
+    })
   }
 
   throw new HTTPError({ status: 404, statusText: `Page not found.` })
