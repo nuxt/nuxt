@@ -11,7 +11,10 @@ const middleware: RouteMiddleware = defineNuxtRouteMiddleware((to) => {
   if (!hasRedirects) { return }
   const rules = getRouteRules({ path: to.path })
   if (rules.redirect) {
-    const path = rules.redirect.includes('#') ? rules.redirect : (rules.redirect + to.hash)
+    // append the query as it is, like the server does
+    const search = to.fullPath.match(/^[^?#]*(\?[^#]*)/)?.[1] || ''
+    const [, target = '', hash = to.hash] = rules.redirect.match(/^([^#]*)(#.*)?$/) || []
+    const path = target + (target.includes('?') ? search.replace('?', '&') : search) + hash
     if (import.meta.server) {
       return navigateTo(path, { external: isAbsoluteHref(path) })
     }
