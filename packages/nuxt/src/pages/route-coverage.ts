@@ -16,8 +16,11 @@ export function markPagesForRouteRules (nuxt: Nuxt, pages: NuxtPage[], nitro: Ni
   if (!nitro) { return restrictedPages }
 
   const matching = getRouteRulesMatching(nuxt)
+  const fold = !nuxt.options.router.options.sensitive
   markPagesCoveredByRouteRule(pages, nitro, {
     matching,
+    fold,
+    rule: 'noScripts',
     isCovered: rules => !!rules.noScripts,
     mark: (page, covered) => {
       if (covered) { restrictedPages.set(page, 'noScripts') }
@@ -28,6 +31,8 @@ export function markPagesForRouteRules (nuxt: Nuxt, pages: NuxtPage[], nitro: Ni
   const conflicting: string[] = []
   markPagesCoveredByRouteRule(pages, nitro, {
     matching,
+    fold,
+    rule: 'ssr',
     isCovered: rules => rules.ssr === false,
     filter: page => page.mode !== 'server',
     mark: (page, covered, resolvedPath) => {
@@ -70,24 +75,15 @@ export function markPagesForRouteRules (nuxt: Nuxt, pages: NuxtPage[], nitro: Ni
   return restrictedPages
 }
 
-const UNESCAPE_RE = /\\(.)/g
-
 /**
- * Derive a segment no literal rule can match, by extending a base until it collides with none of
- * the static segments in the rule set. Matching the probe then surfaces only the wildcard rules
- * that apply across a whole glob region.
+ * Derive a segment that only a dynamic token can match, from a character no route rule contains.
+ * Any longer text could satisfy the literal part of a rule segment, such as the `_` in `/_:id`.
  */
 function createProbeSegment (routes: readonly { route: string }[]): string {
-  const literals = new Set<string>()
-  for (const { route } of routes) {
-    for (const segment of route.split('/')) {
-      literals.add(segment)
-      literals.add(segment.replace(UNESCAPE_RE, '$1'))
-    }
-  }
-  let probe = '__nuxt_route_rule_probe__'
-  while (literals.has(probe)) { probe += '_' }
-  return probe
+  // start of the Unicode private use area
+  let code = 0xE000
+  while (routes.some(({ route }) => route.includes(String.fromCharCode(code)))) { code++ }
+  return String.fromCharCode(code)
 }
 
 const ROU3_MODIFIER_RE = /^[?+*]/
@@ -124,6 +120,8 @@ function segmentToProbe (segment: string, probeSegment: string, paramRE: RegExp)
     if (char === '*') {
       length = segment.startsWith('**', index) ? 2 : 1
       length += paramRE.exec(segment.slice(index + length))?.[0].length ?? 0
+      // beside literal text a wildcard may match nothing, which a single probe cannot represent
+      if (length < segment.length) { constrained = true }
     } else if (char === ':') {
       length = paramRE.exec(segment.slice(index))?.[0].length ?? 0
     } else if (char === '(') {
@@ -140,19 +138,22 @@ function segmentToProbe (segment: string, probeSegment: string, paramRE: RegExp)
     if (constraintLength > 2 || (char === '(' && length > 2)) { constrained = true }
     index += length
     index += constraintLength
-    index += ROU3_MODIFIER_RE.exec(segment.slice(index))?.[0].length ?? 0
+    if (ROU3_MODIFIER_RE.test(segment.slice(index))) {
+      constrained = true
+      index++
+    }
   }
   return { probe, dynamic, constrained }
 }
 
-function patternToProbePath (pattern: string, probeSegment: string, paramRE: RegExp): string {
-  return pattern.split('/').map(segment => segmentToProbe(segment, probeSegment, paramRE).probe).join('/')
-}
-
 const TRAILING_SLASH_RE = /\/$/
+const ENCODED_SLASH_RE = /%2f/i
 
 export interface RouteRuleCoverageOptions {
   matching: RouteRulesMatching
+  fold?: boolean
+  /** The route rule that decides coverage. Rules that do not set it are ignored. */
+  rule: 'noScripts' | 'ssr'
   isCovered: (rules: RouteRuleConfig) => boolean
   /** `resolvedPath` is the full route the page is reachable by, unlike the possibly relative `page.path`. */
   mark: (page: NuxtPage, covered: boolean, resolvedPath: string) => void
@@ -169,38 +170,98 @@ export interface RouteRuleCoverageOptions {
  * cannot be proven statically counts as uncovered.
  */
 export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInstance, options: RouteRuleCoverageOptions): boolean {
-  const { matching } = options
+  const { matching, fold = false } = options
   const { paramRE } = matching
   const routes = matching.resolveServerRoutes(nitro)
   if (!routes) { return false }
 
-  const routeRules = matching.createRawRouter(routes)
+  // Put the rules and pages in the same form before inserting the probe.
+  // Encoding the probe itself would let a literal `%` match the start of its escape.
+  const routeRules = matching.createRawRouter(routes.map((entry) => {
+    const { method, path } = matching.parseRoute(entry)
+    return { method, route: matching.encodeRoutePattern(path, fold), data: entry.data }
+  }))
   const PROBE_SEGMENT = createProbeSegment(routeRules.routes)
   const isPathCovered = (path: string) =>
     options.isCovered(defu({} as RouteRuleConfig, ...routeRules.matchAll('', path).reverse()))
 
-  // A dynamic pattern serves a subset of the region below its first dynamic
-  // segment (`/products/*` and `/products/*/reviews` both live under
-  // `/products`), so it only counts when that whole region is covered with no
-  // more specific rule carving out an exception.
+  const toProbe = (segment: string) => segmentToProbe(segment, PROBE_SEGMENT, paramRE)
+  let longestRule = 0
+  const rules = routeRules.routes.filter(({ data }) => data[options.rule] !== undefined).map(({ route, data }) => {
+    const parts = route.replace(TRAILING_SLASH_RE, '').split('/')
+    longestRule = Math.max(longestRule, parts.length)
+    const segments = parts.map(toProbe)
+    // Constraints and param modifiers can change how many segments a rule
+    // consumes. Only its literal prefix can safely rule out an overlap.
+    const prefix = segments.some(segment => segment.constrained)
+      ? segments.slice(0, segments.findIndex(segment => segment.dynamic))
+      : undefined
+    const wildcard = parts.findIndex(part => part.startsWith('**'))
+    // Unlike SSR, scripts can be re-enabled by a different reading of the same URL.
+    const alternate = options.rule === 'noScripts' && data.noScripts === false
+    return { segments, prefix, alternate, wildcard: wildcard === -1 ? parts.indexOf('*') : wildcard }
+  })
+
+  function depthIsCovered (page: string[]): boolean {
+    if (!isPathCovered(page.join('/') || '/')) { return false }
+    const firstParam = page.indexOf(PROBE_SEGMENT)
+    for (const { segments, wildcard, prefix, alternate } of rules) {
+      const extra = page.length - segments.length
+      // Reading %2F as a separator and collapsing repeated slashes can change
+      // a param's depth. Compare the fixed parts on either side. A wildcard
+      // covering the whole tail already participated in the lookup above.
+      if (alternate && firstParam !== -1 && (wildcard === -1 || wildcard > firstParam)) {
+        const lastParam = wildcard === -1 ? page.lastIndexOf(PROBE_SEGMENT) : page.length - 1
+        if (page.every((part, i) => {
+          if (i >= firstParam && i <= lastParam) { return true }
+          const segment = segments[i < firstParam ? i : i - extra]
+          return segment?.dynamic || segment?.probe === part
+        })) { return false }
+      }
+      if (prefix) {
+        if (prefix.every((segment, i) => page[i] === PROBE_SEGMENT || page[i] === segment.probe)) { return false }
+        continue
+      }
+      // Align both sides of a wildcard with the page. The router decides whether
+      // a single `*` can actually span this many segments on the current server.
+      if (wildcard === -1 ? extra !== 0 : extra < -1) { continue }
+      // Keep the page's literals and fill its dynamic slots with the rule's
+      // literals, e.g. /blog/:slug and /:section/edit intersect at /blog/edit.
+      let probe: string[] | undefined
+      let overlaps = true
+      for (const [i, segment] of segments.entries()) {
+        if (i === wildcard) { continue }
+        const index = wildcard !== -1 && i > wildcard ? i + extra : i
+        if (page[index] === PROBE_SEGMENT && segment.probe !== PROBE_SEGMENT) {
+          probe ||= page.slice()
+          probe[index] = segment.probe
+        } else if (!segment.dynamic && segment.probe !== page[index]) {
+          overlaps = false
+          break
+        }
+      }
+      if (overlaps && probe && !isPathCovered(probe.join('/') || '/')) { return false }
+    }
+    return true
+  }
+
   function patternIsCovered (pattern: string): boolean {
-    const segments = pattern.split('/').map(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE))
-    const dynamicAt = segments.findIndex(segment => segment.dynamic)
-    if (dynamicAt === -1) {
-      const path = segments.map(segment => segment.probe).join('/')
-      return isPathCovered(path.length > 1 ? path.replace(TRAILING_SLASH_RE, '') : path)
+    // A literal %2F can also be read as a separator, so any exception might apply.
+    if (ENCODED_SLASH_RE.test(pattern) && rules.some(rule => rule.alternate)) { return false }
+    const parts = pattern.replace(TRAILING_SLASH_RE, '').split('/')
+    const catchAll = parts.at(-1) === '**'
+    if (catchAll) { parts.pop() }
+    const segments = parts.map(toProbe)
+    const page = segments.map(segment => segment.probe)
+    if (!catchAll) {
+      return segments.some(segment => segment.dynamic) ? depthIsCovered(page) : isPathCovered(page.join('/') || '/')
     }
-    const prefix = segments.slice(0, dynamicAt).map(segment => segment.probe).join('/') || '/'
-    const probe = (prefix === '/' ? '' : prefix) + '/' + PROBE_SEGMENT
-    if (!isPathCovered(probe)) { return false }
-    // rule keys are raw rou3 patterns, so the region filter compares them against the raw prefix
-    const rawPrefix = pattern.split('/').slice(0, dynamicAt).join('/') || '/'
-    const within = rawPrefix === '/' ? '/' : rawPrefix + '/'
-    for (const { route } of routeRules.routes) {
-      if (route !== rawPrefix && !route.startsWith(within)) { continue }
-      if (route.split('/').some(segment => segmentToProbe(segment, PROBE_SEGMENT, paramRE).constrained)) { return false }
-      if (!isPathCovered(patternToProbePath(route, PROBE_SEGMENT, paramRE))) { return false }
-    }
+    // A catch-all includes its base. Fixed-length rules can cover consecutive
+    // depths, so also check one level beyond the longest rule.
+    do {
+      if (!depthIsCovered(page)) { return false }
+      page.push(PROBE_SEGMENT)
+    } while (page.length <= longestRule + 1)
     return true
   }
 
@@ -208,7 +269,7 @@ export function markPagesCoveredByRouteRule (pages: NuxtPage[], nitro: NitroInst
   // alternations, and all of them have to be covered.
   function pathIsCovered (path: string): boolean {
     const { patterns } = vueRouterToRou3(path, { collapse: true })
-    return patterns.length > 0 && patterns.every(pattern => patternIsCovered(matching.encodeRoutePattern(pattern)))
+    return patterns.length > 0 && patterns.every(pattern => patternIsCovered(matching.encodeRoutePattern(pattern, fold)))
   }
 
   function markPages (pages: NuxtPage[], prefixes: string[]): boolean {

@@ -8,9 +8,9 @@ import type { RouteRulesMatching, RouteRulesRoute } from '@nuxt/kit/internal'
 import {
   createNormalizedRouteRulesRouter,
   createRouteRulesRouter,
-  encodeRoutePattern,
   findCaseDependentRouteRuleKeyPart,
   isWildcardRedirect,
+  normalizeRouteRuleKey,
   normalizeRouteRulePath,
   resolveRoutePathDotSegments,
   resolveRouteRules,
@@ -157,7 +157,7 @@ export const routeRulesMatching: RouteRulesMatching = {
     return path => !!findRoute(router, '', normalizeRouteRulePath(path, fold))
   },
   normalizeRouteRulePath,
-  encodeRoutePattern,
+  encodeRoutePattern: normalizeRouteRuleKey,
   paramRE: NITROPACK_PARAM_RE,
   // lookups match the decoded path, so a constraint cannot depend on percent-encoding
   assertEncodingIndependentRouteRuleKey: () => {},

@@ -9,6 +9,7 @@ import type { Nitro } from 'nitropack/types'
 
 import '../../nuxt/src/core/app.ts'
 import { routeRulesTemplate } from '../../nuxt/src/core/templates.ts'
+import { markPagesCoveredByRouteRule, markPagesForRouteRules } from '../../nuxt/src/pages/route-coverage.ts'
 import { getRouteRulesModule, resolveServerHandlerRoutes, routeRulesMatching } from '../src/route-rules-matching.ts'
 
 const nitroV3Matching = getRouteRulesMatching(undefined)
@@ -196,5 +197,79 @@ describe('nitropack route rule matching', () => {
       ['/__nuxt_error', 'all', true],
       ['/**', 'all', true],
     ])
+  })
+})
+
+describe('page coverage', () => {
+  const isCovered = (path: string, routeRules: Record<string, { ssr: boolean }>) =>
+    markPagesCoveredByRouteRule([{ path, file: 'page.vue' }], { options: { routeRules } } as unknown as NitroInstance, {
+      matching: routeRulesMatching,
+      rule: 'ssr',
+      isCovered: rules => rules.ssr === false,
+      mark: () => {},
+    })
+
+  it.each(['/shop', '/shop/:slug?', '/shop/:slug(.*)*', '/shop/:category()/:slug()'])('should not cover %s with a `*` that matches exactly one segment', (path) => {
+    expect(isCovered(path, { '/shop/*': { ssr: false } })).toBe(false)
+  })
+
+  it.each([
+    ['/shop/:slug()', '/shop/_:x'],
+    ['/shop/:category()/:slug()', '/shop/_:x/:y'],
+  ])('should not cover %s with the partly literal rule %s', (path, route) => {
+    expect(isCovered(path, { [route]: { ssr: false } })).toBe(false)
+  })
+
+  it.each([
+    ['/blog/:category()/café', '/blog/:a/:b', '/blog/:a/café'],
+    ['/blog/:category()/caf%c3%a9', '/blog/:a/:b', '/blog/:a/café'],
+    ['/blog/a/café', '/blog/:a/:b', '/blog/:a/:slug(caf[é])'],
+    ['/caf%C3%A9/:category()/:slug()', '/caf%C3%A9/:a/:b', '/café/:a/preview'],
+    ['/blog/:category()/:slug()', '/blog/:a/:b', '/%62log/:a/preview'],
+  ])('keeps the page at %s when %s has an exception at %s', (path, rule, exception) => {
+    expect(isCovered(path, { [rule]: { ssr: false }, [exception]: { ssr: true } })).toBe(false)
+  })
+
+  it('keeps client scripts for a mixed-case, percent-encoded exception', () => {
+    const nuxt = {
+      options: { srcDir: '/', router: { options: { sensitive: false } } },
+      _serverBuilder: { routeRulesMatching },
+    } as unknown as Nuxt
+    const routeRules = {
+      '/docs/:a/:b': { noScripts: true },
+      '/Docs/:a/café': { noScripts: false },
+    }
+    const page = { path: '/docs/:category()/caf%C3%A9', file: 'docs.vue' }
+    const nitro = { options: { routeRules } } as unknown as NitroInstance
+    expect(markPagesForRouteRules(nuxt, [page], nitro).has(page)).toBe(false)
+  })
+
+  it.each([
+    ['/docs/tech/preview', '/docs/tech%2Fpreview'],
+    ['/docs', '/docs/%2F'],
+  ])('keeps scripts when %s overrides noScripts on another reading of %s', (exception, url) => {
+    const nuxt = {
+      options: { srcDir: '/', router: { options: { sensitive: true } } },
+      _serverBuilder: { routeRulesMatching },
+    } as unknown as Nuxt
+    const routeRules = {
+      '/docs/:id': { noScripts: true },
+      '/other/**': { noScripts: false },
+      '/other/:id': { noScripts: true },
+      [exception]: { noScripts: false },
+    }
+    const nitro = { options: { routeRules } } as unknown as NitroInstance
+    const router = routeRulesMatching.createRouter(routeRulesMatching.resolveServerRoutes(nitro)!, false)
+    expect(routeRulesMatching.resolveRouteRules(router, url, false).noScripts).toBe(false)
+
+    const docs = { path: '/docs/:id()', file: 'docs.vue' }
+    const other = { path: '/other/:id()', file: 'other.vue' }
+    const restricted = markPagesForRouteRules(nuxt, [docs, other], nitro)
+    expect(restricted.has(docs)).toBe(false)
+    expect(restricted.get(other)).toBe('noScripts')
+  })
+
+  it('should cover a single-segment page with a `*`', () => {
+    expect(isCovered('/shop/:slug()', { '/shop/*': { ssr: false } })).toBe(true)
   })
 })

@@ -357,10 +357,3 @@ export function resolveWildcardRedirect<T extends { redirect?: unknown }> (rules
   rules.redirect = redirect.to.slice(0, -3) + tail || '/'
   return rules
 }
-
-const ROUTE_ENCODE_RE = /[^\w!$%&'()*+,\-./:;=?@[\\\]^{|}~]/gu
-
-/** Percent-encode a route pattern the way h3 normalizes route rule keys, leaving existing escapes intact. */
-export function encodeRoutePattern (pattern: string): string {
-  return pattern.replace(ROUTE_ENCODE_RE, encodeURIComponent)
-}
