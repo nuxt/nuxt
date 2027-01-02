@@ -11,12 +11,13 @@ import { findWorkspaceDir } from 'pkg-types'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { build, loadNuxt } from 'nuxt'
 import { addRendererPlugin, addServerTemplate, addTemplate, addVitePlugin, defineNuxtModule, extendViteConfig, useNuxt } from '@nuxt/kit'
+import { setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import { defu } from 'defu'
 import { packTar } from 'modern-tar'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfig, ViteConfig } from '@nuxt/schema'
 
 import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
-import { cleanupCaches } from '../src/core/cache.ts'
+import { cleanupCaches, getVueHash } from '../src/core/cache.ts'
 
 async function resolveBuildOutputs (nuxt: Nuxt) {
   const resolved: Partial<Record<keyof NuxtBuildOutputs, string>> = {}
@@ -377,6 +378,33 @@ describe('buildCache', { concurrent: false, timeout: 120_000 }, async () => {
       expect(childIndex).toBeGreaterThan(-1)
       expect(parentIndex).toBeGreaterThan(childIndex)
     }
+  })
+
+  it('should restore clientChunks on cache hit when the bundler is skipped', async () => {
+    const rootDir = join(tmpDir, 'project')
+    await mkdir(join(rootDir, 'pages'), { recursive: true })
+    await writeFile(join(rootDir, 'pages/index.vue'), '<template><div>hello</div></template>')
+
+    const overrides = {
+      experimental: { buildCache: true, routeChunkHints: true },
+      dev: false,
+      workspaceDir: tmpDir,
+    }
+
+    const nuxt1 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: 'hints-1' } })
+    await mkdir(nuxt1.options.buildDir, { recursive: true })
+    useServerBuild(nuxt1).buildsSeparately = true
+    setServerBuild({ input: { clientChunks: { module: true, crossOrigin: true } } }, nuxt1)
+    await (await getVueHash(nuxt1)).collectCache()
+    await nuxt1.close()
+
+    const nuxt2 = await loadNuxt({ cwd: rootDir, overrides: { ...overrides, buildId: 'hints-2' } })
+    useServerBuild(nuxt2).buildsSeparately = true
+    expect(nuxt2.options.buildId).toBe('hints-1')
+    expect(useServerBuild(nuxt2).input.clientChunks).toBeUndefined()
+    expect(await (await getVueHash(nuxt2)).restoreCache()).toBe(true)
+    expect(useServerBuild(nuxt2).input.clientChunks).toEqual({ module: true, crossOrigin: true })
+    await nuxt2.close()
   })
 
   it('should build nitro on cache hit', { timeout: 300_000 }, async () => {

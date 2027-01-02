@@ -5,8 +5,9 @@ import { existsSync } from 'node:fs'
 import process from 'node:process'
 import { Buffer } from 'node:buffer'
 import { createIsIgnored, directoryToURL, getLayerDirectories, resolveIgnorePatterns, setBuildOutput, tryUseNitro } from '@nuxt/kit'
-import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, hashBuildValue, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, useServerBuild } from '@nuxt/kit/internal'
+import { addBuildInputs, buildDiagnostics, getBuildCacheDir, getDependencyHash, hashBuildValue, isInsideNodeModules, isWithinDir, resolveBuildId, resolveBuildTimestamp, restoreClientBuildState, saveClientBuildState, setServerBuild, useServerBuild } from '@nuxt/kit/internal'
 import type { Nuxt, NuxtBuildOutputs, NuxtConfigLayer } from '@nuxt/schema'
+import type { NuxtClientChunkLoading } from '@nuxt/schema/internal'
 import { serialize } from 'ohash'
 import { glob } from 'tinyglobby'
 import { consola } from 'consola'
@@ -18,7 +19,7 @@ import { generateApp } from './app.ts'
 
 const VUE_ENVIRONMENTS = ['client', 'ssr']
 
-const CACHE_FORMAT_VERSION = 5
+const CACHE_FORMAT_VERSION = 6
 const BUILD_OUTPUTS_FILE = 'build-outputs.json'
 const BUILD_DIR_PATTERNS = ['**/*', '!analyze/**', '!app-secret']
 
@@ -652,14 +653,19 @@ async function hashExtraPublicAssets (nuxt: Nuxt): Promise<string> {
   return urls.size ? hashValue([...urls].sort()) : ''
 }
 
+interface CachedBuildOutputs {
+  outputs: Partial<Record<keyof NuxtBuildOutputs, string>>
+  clientChunks?: NuxtClientChunkLoading
+}
+
 /**
- * The bundler is skipped entirely on a cache hit, so the `nuxt/*` build outputs
- * it would normally provide are snapshotted into the cached build directory and
- * replayed on restore. References to files in `buildDir` are stored as placeholders,
- * as it moves into `node_modules/.cache` once `.nuxt` exists.
+ * The bundler is skipped entirely on a cache hit, so what it would normally tell the server
+ * build is snapshotted into the cached build directory and replayed on restore: the `nuxt/*`
+ * build outputs, and how the client build requests its chunks. References to files in `buildDir`
+ * are stored as placeholders, as it moves into `node_modules/.cache` once `.nuxt` exists.
  */
 async function persistBuildOutputs (nuxt: Nuxt) {
-  const outputs: Partial<Record<keyof NuxtBuildOutputs, string>> = {}
+  const outputs: CachedBuildOutputs['outputs'] = {}
   const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(nuxt.buildOutputs) as Array<keyof NuxtBuildOutputs>) {
     let code = String(await nuxt.buildOutputs[key]())
@@ -668,20 +674,24 @@ async function persistBuildOutputs (nuxt: Nuxt) {
     }
     outputs[key] = code
   }
-  await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(outputs), 'utf8')
+  const cached: CachedBuildOutputs = { outputs, clientChunks: useServerBuild(nuxt).input.clientChunks }
+  await writeFile(resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE), JSON.stringify(cached), 'utf8')
 }
 
 async function restoreBuildOutputs (nuxt: Nuxt) {
   const file = resolve(nuxt.options.buildDir, BUILD_OUTPUTS_FILE)
   if (!existsSync(file)) { return }
-  const outputs = JSON.parse(await readFile(file, 'utf8')) as Record<keyof NuxtBuildOutputs, string>
+  const { outputs, clientChunks } = JSON.parse(await readFile(file, 'utf8')) as CachedBuildOutputs
   const references = getBuildDirReferences(nuxt)
   for (const key of Object.keys(outputs) as Array<keyof NuxtBuildOutputs>) {
-    let code = outputs[key]
+    let code = outputs[key]!
     for (const [reference, placeholder] of references) {
       code = code.replaceAll(placeholder, () => reference)
     }
     setBuildOutput(key, () => code, nuxt)
+  }
+  if (clientChunks) {
+    setServerBuild({ input: { clientChunks } }, nuxt)
   }
 }
 

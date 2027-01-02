@@ -69,6 +69,7 @@ vi.mock('#build/nuxt.config.mjs', () => {
     hasPluginHooks: true,
     hasIslandOptOutPlugins: true,
     vapor: false,
+    routeChunkHints: false,
   }
 })
 

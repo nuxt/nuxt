@@ -90,7 +90,7 @@ export { getServerAppHead } from './head.ts'
 export { addClientBuildState, buildClientAndServer, restoreClientBuildState, saveClientBuildState, waitForClientBuild } from './client-build-state.ts'
 export type { ClientBuildState } from './client-build-state.ts'
 
-export { SERVER_RUNTIME_VERSION, getServerRuntime } from './renderer.ts'
+export { SERVER_RUNTIME_VERSION, getPreloadModuleKey, getServerRuntime } from './renderer.ts'
 
 export { resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath } from './spa-loading-template.ts'
 

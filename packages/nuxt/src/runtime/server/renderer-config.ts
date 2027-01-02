@@ -60,6 +60,15 @@ export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
 export const NUXT_CSP: boolean = false
 /** The compiled CSP policies, when CSP is enabled. */
 export const NUXT_CSP_POLICY: CompiledCSP | undefined = undefined
+/** Client manifest ids of the layouts and route components the client may fetch without evaluating. */
+export const NUXT_PRELOAD_MODULES: {
+  layouts: Record<string, string>
+  /** Keyed by the opaque key their loaders are marked with, so no source path reaches the client. */
+  pages: Record<string, string>
+  /** Whether the client build loads its chunks as module scripts; the manifest marks every `.js` file as one. */
+  moduleScripts: boolean
+  crossOrigin: boolean
+} | undefined = undefined
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}

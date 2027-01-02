@@ -66,10 +66,14 @@ export function reloadNuxtApp (options: ReloadNuxtAppOptions = {}): void {
       }
     }
 
-    if (window.location.pathname !== path) {
-      window.location.href = path
-    } else {
+    if (window.location.pathname === path || url.href === documentLocation.href) {
       window.location.reload()
+    } else {
+      window.location.href = path
+      // Assigning a URL that only changes the hash performs fragment navigation without reloading.
+      if (url.hash && url.pathname === documentLocation.pathname && url.search === documentLocation.search) {
+        window.location.reload()
+      }
     }
   }
 }
