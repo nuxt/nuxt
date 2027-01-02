@@ -107,16 +107,15 @@ export interface DescribedError {
   headers: Headers
   /** Whether the error named an HTTP status itself, rather than being given 500. */
   isHTTPError: boolean
+  isExposed: boolean
 }
 
 /**
  * Whether the error is one the app raised deliberately, as h3 recognises its own: by name and
  * status rather than by shape. Anything else reached the response by accident, so its message,
  * data and headers are the server's own and are not exposed.
- *
- * @internal
  */
-export function isRaisedByApp (error: unknown): boolean {
+function isRaisedByApp (error: unknown): boolean {
   const candidate = error as { name?: unknown, status?: unknown, unhandled?: boolean } | null
   return error instanceof Error
     && candidate!.name === 'HTTPError'
@@ -170,6 +169,7 @@ export function describeError (error: unknown): DescribedError {
     data: exposed ? jsonSafeData(data) : undefined,
     headers: new Headers(exposed ? (headers ?? undefined) as HeadersInit | undefined : undefined),
     isHTTPError,
+    isExposed: exposed,
   }
 }
 
