@@ -89,7 +89,8 @@ describe('route rule matching engines', () => {
         const expectedRequest = specRequestRouteRules(routeRules, path)
         expect(server.matchRouteRules(requestSpelling), `server ${requestSpelling}`).toEqual(expectedRequest)
         for (const variant of isSpecPayloadRequest(routeRules, path) ? payloadPathVariants(path) : []) {
-          const variantRules = server.matchRouteRules(variant)
+          // h3 decodes `%2e` before the route rules are matched
+          const variantRules = server.matchRouteRules(variant.replace('/%2e/', '/./'))
           const cacheRules = Object.entries(variantRules).filter(([name, value]) => CACHE_RULE_NAMES.includes(name) && value)
           expect(cacheRules, `server ${variant}`).toEqual([])
           expect(variantRules.headers?.['cache-control'], `server ${variant}`).toBe('private, no-store')

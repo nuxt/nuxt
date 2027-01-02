@@ -14,6 +14,8 @@ export const routeRules = {
   '/e/**': { headers: { 'cache-control': 'private, no-store', 'x-rule': 'e' } },
   '/e/é': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-accent' } },
   '/e/a b': { swr: 600, headers: { 'cache-control': 'public, max-age=600', 'x-rule': 'e-space' } },
+  '/v/**': { swr: 600 },
+  '/v/:id': { headers: { 'x-rule': 'v-detail' } },
   '/t/:id/:tab': { ssr: false },
   '/u/**': { ssr: false },
   '/u/:id/:tab': { ssr: true },
