@@ -261,6 +261,33 @@ describe('nitro config', () => {
     })
   })
 
+  it('mocks Vue compiler packages only for vue runtime importers when `vue.runtimeCompiler` is disabled', async () => {
+    const compilerPackages = ['estree-walker', '@babel/parser', '@vue/compiler-core', '@vue/compiler-dom', '@vue/compiler-ssr']
+    const findVueCompilerMockPlugin = (nitroConfig: NitroConfig) =>
+      ([nitroConfig.rollupConfig!.plugins].flat() as Array<{ name?: string, resolveId?: { handler: (id: string, importer?: string) => string | undefined } }>)
+        .find(plugin => plugin?.name === 'nuxt:vue-compiler-mock')
+
+    await withNitro({ dev: false }, (_nitro, nitroConfig) => {
+      for (const pkg of compilerPackages) {
+        expect(nitroConfig.alias).not.toHaveProperty(pkg)
+      }
+      const plugin = findVueCompilerMockPlugin(nitroConfig)
+      expect(plugin).toBeDefined()
+      const resolveId = plugin!.resolveId!.handler
+
+      expect(resolveId('@vue/compiler-dom', '/app/node_modules/.pnpm/vue@3.5.0/node_modules/vue/dist/vue.cjs.prod.js')).toMatch(/mocked-exports/)
+      expect(resolveId('@vue/compiler-ssr', '/app/node_modules/@vue/server-renderer/dist/server-renderer.cjs.prod.js?commonjs-proxy')).toMatch(/mocked-exports/)
+      expect(resolveId('@vue/compiler-dom', '/app/app.vue')).toBeUndefined()
+      expect(resolveId('@babel/parser', '/app/server/api/parse.ts')).toBeUndefined()
+      expect(resolveId('@vue/compiler-core', '/app/node_modules/@vue/compiler-dom/dist/compiler-dom.cjs.js')).toBeUndefined()
+      expect(resolveId('@babel/parser', '/app/node_modules/@vue/compiler-core/dist/compiler-core.cjs.js')).toBeUndefined()
+    })
+
+    await withNitro({ dev: false, vue: { runtimeCompiler: true } }, (_nitro, nitroConfig) => {
+      expect(findVueCompilerMockPlugin(nitroConfig)).toBeUndefined()
+    })
+  })
+
   it.for(['webpack:config', 'rspack:config'] as const)('aliases vue to the esm-bundler build in a client config without `resolve.alias` on `%s`', async (hook) => {
     await withNitro({ vue: { runtimeCompiler: true } }, async (_nitro, _nitroConfig, nuxt) => {
       const configs = [{ name: 'client' }, { name: 'client', resolve: {} }]

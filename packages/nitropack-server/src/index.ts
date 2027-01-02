@@ -13,7 +13,7 @@ import nuxtPkg from 'nuxt/package.json' with { type: 'json' }
 import { build, copyPublicAssets, createDevServer, createNitro, prepare, prerender, writeTypes } from 'nitropack'
 import type { Nitro, NitroOptions as NitroBuilderOptions, NitroConfig, NitroRouteRules } from 'nitropack/types'
 import { addPlugin, addTemplate, addVitePlugin, ensureDependencyInstalled, getAddDependencyCommand, getDirectory, getLayerDirectories, resolveAlias, resolveIgnorePatterns, resolveNuxtModule, resolveTypePaths } from '@nuxt/kit'
-import { APP_ONLY_COMPILER_OPTIONS, MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, keepRuntimeConfigNulls, mergeTsConfig, normalizeAppMiddlewareRules, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
+import { APP_ONLY_COMPILER_OPTIONS, MAY_CONTAIN_DECORATOR_RE, assertSupportedRouteRuleKey, bundlerDiagnostics, dynamicGeneratedPayloadKeys, foldRouteCase, getServerRuntime, getVueFeatureFlags, hasDecoratorSyntax, isWithinDir, keepRuntimeConfigNulls, mergeTsConfig, normalizeAppMiddlewareRules, parseNodeModulePath, reportNitroPrerender, resolveAllowedHosts, resolveAppBaseURL, resolveNitroDeployCommand, resolveSpaLoadingTemplate, resolveSpaLoadingTemplatePath, routeToHrefMatches, setServerBuild, startBuildEnvironment, wrapNitroVirtualTemplates } from '@nuxt/kit/internal'
 import escapeRE from 'escape-string-regexp'
 import { defu } from 'defu'
 import { klona } from 'klona'
@@ -518,16 +518,6 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
       ],
     },
     alias: {
-      // Vue 3 mocks
-      ...nuxt.options.vue.runtimeCompiler
-        ? {}
-        : {
-            'estree-walker': mockProxy,
-            '@babel/parser': mockProxy,
-            '@vue/compiler-core': mockProxy,
-            '@vue/compiler-dom': mockProxy,
-            '@vue/compiler-ssr': mockProxy,
-          },
       '@vue/devtools-api': resolveModulePath('vue-devtools-stub', { from: import.meta.url }),
 
       'h3': h3Entry,
@@ -715,6 +705,21 @@ export async function bundle (nuxt: Nuxt & { _nitro?: Nitro }): Promise<void> {
     },
   }
   nitroConfig.rollupConfig!.plugins!.push(unheadDedupePlugin)
+
+  if (!nuxt.options.vue.runtimeCompiler) {
+    const VUE_COMPILER_MOCK_RE = /^(?:estree-walker|@babel\/parser|@vue\/compiler-(?:core|dom|ssr))$/
+    const VUE_COMPILER_MOCK_IMPORTERS = new Set(['vue', '@vue/server-renderer'])
+    nitroConfig.rollupConfig!.plugins!.push({
+      name: 'nuxt:vue-compiler-mock',
+      resolveId (id, importer) {
+        if (!importer || !VUE_COMPILER_MOCK_RE.test(id)) { return }
+        const { name } = parseNodeModulePath(importer.split('?', 1)[0]!)
+        if (name && VUE_COMPILER_MOCK_IMPORTERS.has(name)) {
+          return mockProxy
+        }
+      },
+    } satisfies Plugin)
+  }
 
   // the app builders re-export their server entry by file URL, which has to be bundled
   nitroConfig.rollupConfig!.plugins!.unshift({
