@@ -10,6 +10,7 @@ export default withMatrix({
     '/protected/isr-appmw': { isr: 60, appMiddleware: 'require-session-app' },
     '/shared/**': { swr: 60 },
     '/shared/account/**': { cache: false },
+    '/api/sessions/cached': { swr: 60 },
   },
   experimental: {
     // `server/api/me.ts` relies on auto-imported `h3` utilities; Nuxt 5 defaults this off.

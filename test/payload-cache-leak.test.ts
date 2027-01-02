@@ -86,6 +86,24 @@ describe.skipIf(!runsOncePerEnvInMatrix)('payload cache cross-user / unauthentic
   })
 })
 
+describe.skipIf(!runsOncePerEnvInMatrix)('a session read by middleware and by a cached route', () => {
+  async function login (user: string) {
+    const res = await fetch(`/api/sessions/login?user=${user}`)
+    return { cookie: res.headers.getSetCookie().find(c => c.startsWith('nuxt-session='))!.split(';')[0]! }
+  }
+
+  it('does not serve the session of one visitor to another', async () => {
+    const [userA, userB] = [await login(USER_A), await login(USER_B)]
+    expect(JSON.parse((await get('/api/sessions/live', userA)).text)).toEqual({ user: USER_A })
+
+    for (const headers of [userA, userB, undefined]) {
+      const res = await get('/api/sessions/cached', headers)
+      expect(res.status).toBe(200)
+      expect(JSON.parse(res.text)).toEqual({})
+    }
+  })
+})
+
 describe.skipIf(!runsOncePerEnvInMatrix)('cache: false below a wildcard swr rule', () => {
   it.each(['/shared/account', '/shared/Account'])('does not cache %s for the next visitor', async (page) => {
     const warm = await get(page, cookie(USER_A))
