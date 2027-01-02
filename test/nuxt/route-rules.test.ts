@@ -10,11 +10,12 @@ const { matcher } = vi.hoisted(() => ({ matcher: vi.fn((_path: string): Record<s
 vi.mock('#build/route-rules.mjs', () => ({ default: matcher }))
 
 describe('a throwing route rules matcher', () => {
+  const routeRulesError = new Error('invalid route rules')
   let consoleError: MockInstance<typeof console.error>
 
   beforeEach(() => {
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
-    matcher.mockImplementation(() => { throw new Error('invalid route rules') })
+    matcher.mockImplementation(() => { throw routeRulesError })
   })
 
   afterEach(async () => {
@@ -27,7 +28,7 @@ describe('a throwing route rules matcher', () => {
   it('resolves no route rules and reports `NUXT_E5003`', () => {
     expect(getRouteRules({ path: '/throwing' })).toEqual({})
     expect(matcher).toHaveBeenCalledWith('/throwing')
-    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]')
+    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]', routeRulesError)
   })
 
   it('resolves the default layout', async () => {
@@ -35,7 +36,7 @@ describe('a throwing route rules matcher', () => {
       setup: () => () => h('div', useLayout().value as string),
     }))
     expect(wrapper.text()).toBe('default')
-    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]')
+    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]', routeRulesError)
   })
 
   it('does not block navigation', async () => {
@@ -43,6 +44,6 @@ describe('a throwing route rules matcher', () => {
     expect(useRoute().path).toBe('/throwing')
     expect(useError().value).toBeUndefined()
     expect(matcher).toHaveBeenCalledWith('/throwing')
-    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]')
+    expect(consoleError).toHaveBeenCalledWith('[NUXT_E5003]', routeRulesError)
   })
 })

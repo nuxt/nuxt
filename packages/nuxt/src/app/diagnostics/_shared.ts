@@ -51,7 +51,12 @@ export const reporters = [
 // production error stays traceable. Replaces the manual `console.error(
 // diagnostic.name)` calls that each reporting site used to repeat.
 const prodReporter: DiagnosticReporter = (diagnostic) => {
-  console.error(`[${diagnostic.name}]`)
+  // Surface the underlying cause in non-dev test runs so failures remain debuggable.
+  if (import.meta.test && diagnostic.cause !== undefined) {
+    console.error(`[${diagnostic.name}]`, diagnostic.cause)
+  } else {
+    console.error(`[${diagnostic.name}]`)
+  }
 }
 
 export const prodReporters = [prodReporter] as const
