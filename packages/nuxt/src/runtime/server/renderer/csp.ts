@@ -62,6 +62,13 @@ export function isStoredResponse (event: RendererEvent, routeOptions: RendererRo
     .some(([name, value]) => CACHE_HEADER_RE.test(name) && STORED_RE.test(value) && !NOT_STORED_RE.test(value))
 }
 
+export function clearCspNonceIfStored (state: CspRenderState, event: RendererEvent, ssrContext: NuxtSSRContext, routeOptions: RendererRouteRules): void {
+  if (state.nonce && isStoredResponse(event, routeOptions)) {
+    state.nonce = undefined
+    ssrContext['~cspNonce'] = undefined
+  }
+}
+
 export function createCspRenderState (event: RendererEvent, ssrContext: NuxtSSRContext, routeOptions: RendererRouteRules): CspRenderState {
   const requestState: NuxtRequestState = (event.context as { nuxt?: NuxtRequestState }).nuxt ||= {}
   const nonce = NUXT_CSP_POLICY!.nonce && !isStoredResponse(event, routeOptions)

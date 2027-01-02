@@ -186,6 +186,9 @@ test.describe('built-in CSP', () => {
       test.skip(isDev, 'the dev client adds tags that only a nonce could allow')
       await installViolationTracker(page)
       await goto(path)
+      if (path === '/cdn-page') {
+        await expect(page.locator('.cdn-page-head')).toHaveCSS('color', 'rgb(0, 128, 128)')
+      }
       expect(await getViolations(page)).toEqual([])
     })
   }

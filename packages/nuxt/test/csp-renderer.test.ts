@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CompiledCSP } from '@nuxt/schema'
 import type { NuxtSSRContext } from '#app/types'
 import { isExecutableScriptType, stampNonce } from '../src/csp/runtime/tags.ts'
-import { allowInlineScripts, applyCsp, createCspRenderState } from '../src/runtime/server/renderer/csp.ts'
+import { allowInlineScripts, applyCsp, clearCspNonceIfStored, createCspRenderState } from '../src/runtime/server/renderer/csp.ts'
 import { renderErrorResponse } from '../src/runtime/server/renderer/error-page.ts'
 import type { NuxtRendererOptions, RendererEvent } from '../src/runtime/server/renderer/runtime.ts'
 
@@ -118,6 +118,52 @@ describe('server-rendered CSP', () => {
     { 'x-powered-by': 'public, max-age=600' },
   ])('uses a nonce when a shared cache cannot reuse a response with %j', async (headers) => {
     expect((await render({}, { rules: { headers } })).state.nonce).toBeTruthy()
+  })
+
+  it.each([
+    { cacheControl: 'public, s-maxage=600', stored: true },
+    { cacheControl: 'private, max-age=600', stored: false },
+  ])('resolves the nonce of deferred head tags after the page sets Cache-Control: $cacheControl', async ({ cacheControl, stored }) => {
+    const event = createEvent()
+    const context = createContext()
+    const state = createCspRenderState(event, context, {})
+    const nonce = state.nonce
+    expect(nonce).toBeTruthy()
+    expect(context['~cspNonce']).toBe(nonce)
+
+    const readNonce = vi.fn(() => context['~cspNonce'])
+    context.head.push(() => ({ style: [{ innerHTML: '.late{}', nonce: readNonce() }] }))
+    event.res.headers.set('cache-control', cacheControl)
+    clearCspNonceIfStored(state, event, context, {})
+
+    const expectedNonce = stored ? undefined : nonce
+    expect(state.nonce).toBe(expectedNonce)
+    expect(context['~cspNonce']).toBe(expectedNonce)
+    expect(event.context).toMatchObject({ nuxt: { '~cspNonce': nonce } })
+
+    const { headTags } = context.head.render()
+    await applyCsp(state, event, headTags)
+    const policy = event.res.headers.get('content-security-policy')
+    expect(readNonce).toHaveReturnedWith(expectedNonce)
+    if (stored) {
+      expect(headTags).not.toContain('nonce')
+      expect(policy).toContain(`style-src 'self' ${sha256('.late{}')}`)
+    } else {
+      expect(headTags).toContain(`<style nonce="${nonce}">.late{}</style>`)
+      expect(policy).toContain(`style-src 'self' 'nonce-${nonce}'`)
+    }
+  })
+
+  it('keeps using hashes if the page removes a shared cache header during rendering', () => {
+    const event = createEvent({ 'cache-control': 'public' })
+    const context = createContext()
+    const state = createCspRenderState(event, context, {})
+    expect(state.nonce).toBeUndefined()
+
+    event.res.headers.delete('cache-control')
+    clearCspNonceIfStored(state, event, context, {})
+    expect(state.nonce).toBeUndefined()
+    expect(context['~cspNonce']).toBeUndefined()
   })
 
   it('uses hashes when there is no nonce policy', async () => {
