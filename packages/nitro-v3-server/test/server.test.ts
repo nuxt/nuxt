@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { resolve } from 'pathe'
 import { resolveModuleExportNames } from '@nuxt/kit/internal'
-import { H3Event } from 'nitro/h3'
+import { H3, H3Event } from 'nitro/h3'
+import { routeRules } from 'h3/rules'
+import { cache } from 'h3/rules/cache'
 import * as h3 from 'nitro/h3'
 import * as shipped from 'nuxt/server'
 import type { RequestEvent } from 'nuxt/server'
@@ -232,5 +234,44 @@ describe('session helpers given an h3 v1 event', () => {
 
     const second = new H3Event(new Request('http://127.0.0.1/', { headers: { cookie } }))
     await expect(delegate.getSession(second, config)).resolves.toMatchObject({ data: { visits: 1 } })
+  })
+})
+
+describe('session helpers in a cached route', () => {
+  async function serve (rule: Record<string, unknown>) {
+    const { defineHandler, getSession, updateSession } = await import('../src/runtime/server')
+    const config = { password: 'x'.repeat(32) }
+    const app = new H3()
+    app.use(defineHandler(async (event) => { await getSession(event, config) }) as never)
+    app.use(routeRules({ '/cached': { cache: { maxAge: 60, ...rule } } }, { handlers: { cache } }))
+    app.post('/login', defineHandler(async (event) => {
+      await updateSession(event, config, await event.req.json())
+      return 'ok'
+    }) as never)
+    app.get('/cached', defineHandler(async event => (await getSession(event, config)).data) as never)
+
+    async function login (user: string) {
+      const res = await app.fetch(new Request('http://localhost/login', { method: 'POST', body: JSON.stringify({ user }) }))
+      return res.headers.getSetCookie()[0]!.split(';')[0]!
+    }
+    async function read (cookie?: string) {
+      const res = await app.fetch(new Request('http://localhost/cached', { headers: cookie ? { cookie } : undefined }))
+      return { data: await res.json(), cookies: res.headers.getSetCookie().length }
+    }
+    return { alice: await login('alice'), bob: await login('bob'), read }
+  }
+
+  it('does not cache the session middleware loaded', async () => {
+    const { alice, bob, read } = await serve({})
+    expect(await read(alice)).toEqual({ data: {}, cookies: 0 })
+    expect(await read(bob)).toEqual({ data: {}, cookies: 0 })
+    expect((await read()).data).toEqual({})
+  })
+
+  it('reads the session when the cache is keyed on its cookie', async () => {
+    const { alice, bob, read } = await serve({ allowCookies: ['nuxt-session'] })
+    expect((await read(alice)).data).toEqual({ user: 'alice' })
+    expect((await read(bob)).data).toEqual({ user: 'bob' })
+    expect((await read()).data).toEqual({})
   })
 })
