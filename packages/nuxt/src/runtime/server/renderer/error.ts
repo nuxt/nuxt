@@ -107,6 +107,7 @@ export interface DescribedError {
   headers: Headers
   /** Whether the error named an HTTP status itself, rather than being given 500. */
   isHTTPError: boolean
+  isExposed: boolean
 }
 
 /**
@@ -168,6 +169,7 @@ export function describeError (error: unknown): DescribedError {
     data: exposed ? jsonSafeData(data) : undefined,
     headers: new Headers(exposed ? (headers ?? undefined) as HeadersInit | undefined : undefined),
     isHTTPError,
+    isExposed: exposed,
   }
 }
 
