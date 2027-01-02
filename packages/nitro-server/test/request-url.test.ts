@@ -60,6 +60,7 @@ it('sends what middleware set for the request without the base URL', async () =>
   const event = new H3Event(request('http://example.com/foo/login'))
   for (const headers of [event.res.headers, event.res.errHeaders]) {
     headers.append('set-cookie', 'session=old; Domain=.Example.com; Path=/')
+    headers.append('set-cookie', 'session=host-only; Path=/')
     headers.append('set-cookie', 'session=; Max-Age=0; Path=/foo')
     headers.append('set-cookie', 'preference=; Max-Age=0; Path=/; Secure; Partitioned')
     headers.append('set-cookie', 'theme=dark')
@@ -85,6 +86,7 @@ it('sends what middleware set for the request without the base URL', async () =>
   }
   for (const headers of [event.res.headers, event.res.errHeaders]) {
     expect([...headers]).toEqual([
+      ['set-cookie', 'session=host-only; Path=/'],
       ['set-cookie', 'session=; Max-Age=0; Path=/foo'],
       ['set-cookie', 'preference=; Max-Age=0; Path=/; Secure; Partitioned'],
       ['set-cookie', 'theme=dark'],
