@@ -10,6 +10,7 @@ import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
 
 import { NUXT_SHARED_DATA } from '#internal/nuxt/nitro-config.mjs'
 import { buildAssetsURL, publicAssetsURL } from '#internal/nuxt/paths'
+import { decodeEventPath } from '../event'
 import { getRouteRules, matchRouteRules } from '../route-rules'
 import { payloadCache, prerenderRenderingURLs, sharedPrerenderCache } from '../cache'
 import { NodeRenderResponse } from '../response'
@@ -31,7 +32,7 @@ export const rendererOptions: NuxtRendererOptions = {
   buildAssetsURL,
   publicAssetsURL,
   getRouteRules: event => getRouteRules(appEvent(event)) satisfies RendererRouteRules,
-  matchRouteRules: path => matchRouteRules(path) satisfies RendererRouteRules,
+  matchRouteRules: path => matchRouteRules(decodeEventPath(path)) satisfies RendererRouteRules,
   hooks: () => useNitroApp().hooks as RendererHooks,
   // the response never leaves this bundle, so the fields the renderer sets are enough
   createResponse: (body, init) => new NodeRenderResponse(body, init) as unknown as Response,

@@ -10,6 +10,7 @@ import { matchesOtherRules, withoutSharedCaching } from 'nuxt/internal/renderer/
 
 import { matchPayloadRouteRuleKeys, matchRouteRuleKeys, normalizeRouteRuleHandlerPath, normalizeRouteRulePath, routePathReadings, serverHandlerRoutes } from '#internal/nuxt/route-rules.mjs'
 import { getServedBaseURL } from './base-url'
+import { decodeEventPath, encodeEventPath } from './event'
 
 interface RouteRulesReadings {
   /** The rules of every reading of the path. */
@@ -87,15 +88,16 @@ function isRendererRequest (method: string, path: string): boolean | undefined {
  * matches the rules for it as a page, without caching and with a `private, no-store`
  * `cache-control` header. With a `method`, a payload URL that h3 dispatches to a handler other than
  * the app renderer matches as a page, and one that h3 may dispatch to either matches both, without
- * caching.
+ * caching. The page of a payload URL is the one the renderer resolves from the same path.
  */
 export function matchRouteRules (url: string, method?: string): NitroRouteRules {
   const path = url.split('?')[0]!
-  const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(path, matchPageRouteRules, NUXT_NO_SSR) : undefined
+  const renderedPath = encodeEventPath(path)
+  const payloadRequest = PAYLOAD_REQUESTS ? resolvePayloadRequest(renderedPath, route => matchPageRouteRules(decodeEventPath(route)), NUXT_NO_SSR) : undefined
   const renderer = payloadRequest && method ? isRendererRequest(method.toLowerCase(), path) : true
   if (!payloadRequest || renderer === false) { return matchPageRouteRules(path) }
-  const payloadRules = matchWith(payloadRequest.route.split('?')[0]!, matchPayloadRouteRuleKeys)
-  if (renderer && normalizeRouteRuleHandlerPath(path) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
+  const payloadRules = matchWith(decodeEventPath(payloadRequest.route), matchPayloadRouteRuleKeys)
+  if (renderer && normalizeRouteRuleHandlerPath(renderedPath) === normalizeRouteRuleHandlerPath(payloadRequest.path)) { return payloadRules }
   const page = readRouteRules(path, matchRouteRuleKeys)
   return withoutSharedCaching(defu({}, page.rules, payloadRules) as NitroRouteRules, [...page.readings, payloadRules], true)
 }
