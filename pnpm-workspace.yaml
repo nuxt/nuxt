@@ -23,7 +23,7 @@ overrides:
   "@oxc-project/types": "0.164.0"
   "@types/node": "24.19.5"
   "@vue/compiler-sfc": "3.5.48"
-  fork-ts-checker-webpack-plugin>minimatch: "^11.0.21"
+  fork-ts-checker-webpack-plugin>minimatch: "^11.0.33"
   nuxt: "workspace:*"
   oxc-parser: "0.164.0"
   # convergence override: edges whose range admits 1.5.1 (e.g. vite's `~1.5.1`) get 1.5.1, newer rolldown ranges are untouched
