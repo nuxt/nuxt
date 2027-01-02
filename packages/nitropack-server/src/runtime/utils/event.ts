@@ -1,5 +1,6 @@
 import { createError, getRequestHost, getRequestProtocol, getRequestURL, readRawBody } from 'h3'
 import type { H3Event } from 'h3'
+import { decodePath } from 'ufo'
 import type { RendererEvent } from 'nuxt/internal/renderer/runtime'
 import type { NuxtRequestContext, RequestEvent } from 'nuxt/schema'
 
@@ -12,10 +13,15 @@ const QUESTION_MARK_RE = /\?/g
 const DOT_SEGMENT_RE = /(?:^|\/)\.{1,2}(?:\/|$)/
 
 // h3 decodes the path, apart from `%2F`, and vue-router expects an encoded path
-function encodeEventPath (path: string): string {
+export function encodeEventPath (path: string): string {
   const queryIndex = path.indexOf('?')
   if (queryIndex === -1) { return encodeVueRouterPath(path) }
   return encodeVueRouterPath(path.slice(0, queryIndex)) + path.slice(queryIndex)
+}
+
+/** The path h3 decodes a request for a path encoded by {@link encodeEventPath} to, without its query. */
+export function decodeEventPath (path: string): string {
+  return decodePath(path.split('?')[0]!.replace(/%3f/gi, '%253F'))
 }
 
 // Kept in sync with `unrouting`, which encodes the static segments of route records with the

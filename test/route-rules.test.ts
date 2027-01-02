@@ -284,6 +284,15 @@ describe.skipIf(!runs)('route rules applied to a request for a raw path', () => 
     })
   }
 
+  for (const path of ['/v/a', '/v/a%23', '/v/a%23b', '/v/a%5Cb', '/v/a%5C..', '/v/%252e%252e', '/v/%09', '/v/%0A', '/v/a%25b']) {
+    it(`${name}: applies the rules of ${path} to its payload`, async () => {
+      const payload = await requestRaw(url('/'), `${path}/_payload.json`)
+      expect(readRendering(payload)?.payload).toBe(true)
+      expect(payload.headers['x-rule']).toBe('v-detail')
+      expect((await requestRaw(url('/'), path)).headers['x-rule']).toBe('v-detail')
+    })
+  }
+
   for (const path of MIDDLEWARE_PATHS) {
     const stored = isNitropack && NITROPACK_STORED_MIDDLEWARE_PATHS.includes(path)
     it(storedOn(`${name}: keeps the cache-control server middleware sets for ${path} and does not store the response`, stored), async () => {

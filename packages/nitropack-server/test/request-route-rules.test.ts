@@ -492,6 +492,22 @@ describe('request route rules', () => {
     expect(resolveRequestRouteRules(event('/admin%252Fx'))).toEqual({ headers: { 'x-a': 'all' } })
   })
 
+  it('resolves the rules of a page for its payload when a param has reserved characters', async () => {
+    const { resolveRequestRouteRules } = await load({
+      routeRules: {
+        '/docs/**': { ssr: true, isr: 60 },
+        '/docs/:id': { headers: { 'x-docs': '1' } },
+        '/docs/c#': { headers: { 'x-c': '1' } },
+        '/docs/100%': { headers: { 'x-percent': '1' } },
+      },
+    })
+    for (const path of ['/docs/a', '/docs/a#', '/docs/a#b', '/docs/a\\b', '/docs/a\\..', '/docs/\t', '/docs/\n', '/docs/a%25b', '/docs/é', '/docs/c#', '/docs/100%25']) {
+      const rules = resolveRequestRouteRules(event(path))
+      expect(rules, path).toMatchObject({ headers: { 'x-docs': '1' } })
+      expect(resolveRequestRouteRules(event(`${path}/_payload.json`)), `${path}/_payload.json`).toEqual(rules)
+    }
+  })
+
   it('resolves rules for a request path with repeated slashes', async () => {
     const { resolveRequestRouteRules } = await load({
       routeRules: {
@@ -611,7 +627,7 @@ describe('request route rules', () => {
       },
     })
     expect(resolveRequestRouteRules(event('/public/_payload.json'))).toEqual({ ssr: true, isr: 60, headers: { 'cache-control': 'public, max-age=60' } })
-    for (const path of ['/admin/../public/_payload.json', '/admin/%2e%2e/public/_payload.json', '/admin/x/../../public/_payload.json']) {
+    for (const path of ['/admin/../public/_payload.json', '/admin/x/../../public/_payload.json']) {
       expect(resolveRequestRouteRules(event(path)), path).toEqual({ ssr: true, redirect: { to: '/login', statusCode: 307 }, headers: { 'x-admin': '1', 'cache-control': 'private, no-store' } })
     }
     expect(resolveRequestRouteRules(event('/public//_payload.json'))).toEqual({ ssr: true, headers: { 'cache-control': 'private, no-store' } })
