@@ -251,7 +251,7 @@ class NativeRuntime {
       this.#isRestarting = true
       void nuxt.callHook('restart')
     }
-    this.#runtimeConfig = useServerBuild(nuxt).runtime?.runtimeConfig
+    this.#runtimeConfig = useServerBuild(nuxt).runtime.runtimeConfig
     this.#nuxtDir = dirname(nuxt.options.appDir)
     this.#serverDirectories = SERVER_DIRS.map(dir => resolve(this.#nuxtDir, dir))
     const featureDirectories = readdirSync(this.#nuxtDir).map(name => join(this.#nuxtDir, name, 'runtime')).filter(directory => existsSync(directory))
