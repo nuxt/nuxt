@@ -16,24 +16,19 @@ const MAX_SEALED_LENGTH = 4096
 const cachedSealer = createAsyncCache<Sealer>(32)
 
 function getSealer (password: SessionPassword): Promise<Sealer> {
+  const create = (secret: SessionPassword) => createSealer(
+    { secret, kdf: 'hkdf-sha256' },
+    { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
+  )
   if (typeof password === 'string') {
-    return cachedSealer(`text:${password}`, () => createSealer(
-      { secret: password, kdf: 'hkdf-sha256' },
-      { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
-    ))
+    return cachedSealer(`text:${password}`, () => create(password))
   }
   if (!(password instanceof Uint8Array)) {
-    return createSealer(
-      { secret: password, kdf: 'hkdf-sha256' },
-      { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
-    )
+    return create(password)
   }
   // bytes are copied and keyed by content, since they may be created per request or changed in place
   const bytes = new Uint8Array(password)
-  return cachedSealer(`bytes:${bytes.join()}`, () => createSealer(
-    { secret: bytes, kdf: 'hkdf-sha256' },
-    { algorithm: 'aes-256-gcm', maxLength: MAX_SEALED_LENGTH },
-  ))
+  return cachedSealer(`bytes:${bytes.join()}`, () => create(bytes))
 }
 
 /** Seal `value` for `ttl` milliseconds, or without expiry for `0`. It only unseals with the same `context`. */
@@ -54,7 +49,7 @@ export async function unseal (sealed: string, password: SessionPassword, context
     return unsealLegacy(sealed, secret, legacyDefaults).catch(() => undefined)
   }
   return sealer.unseal(sealed, { aad: context }).catch((error) => {
-    if (error instanceof IronError && error.code !== 'UNSUPPORTED') {
+    if (error instanceof IronError) {
       return undefined
     }
     throw error

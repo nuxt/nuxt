@@ -609,6 +609,13 @@ describe('what a request costs', () => {
     expect((await getSession(event(sessionCookie(first)), { password: bytes })).data).toEqual({})
   })
 
+  it('tells a text password from bytes that read the same', async () => {
+    const bytes = new Uint8Array(32).fill(7)
+    const first = event()
+    await updateSession(first, { password: bytes }, { user: 'daniel' })
+    expect((await getSession(event(sessionCookie(first)), { password: bytes.join() })).data).toEqual({})
+  })
+
   it('ignores a cookie longer than one it could have written', async () => {
     const sealer = await createSealer({ secret: password, kdf: 'hkdf-sha256' }, { algorithm: 'aes-256-gcm' })
     const data = { blob: 'x'.repeat(4096) }
@@ -903,6 +910,15 @@ describe('data handling', () => {
     })
     expect(session.data).toEqual({ visits: 5 })
     expect((await getSession(event(sessionCookie(e)), config)).data).toEqual({ visits: 5 })
+  })
+
+  it.each<[string, () => unknown]>([
+    ['a promise', () => Promise.resolve({ user: 'daniel' })],
+    ['a thenable', () => ({ user: 'daniel', then () {} })],
+  ])('rejects an updater that returns %s', async (_, update) => {
+    const session = await useSession(event(), config)
+    await expect(session.update(update as never)).rejects.toThrow('must be a plain object')
+    expect(session.data).toEqual({})
   })
 
   it('accepts a class instance and plain objects with a non-function `then` property as an update', async () => {
