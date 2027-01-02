@@ -68,6 +68,9 @@ export interface UseFetchOptionsWithTransform<
 }
 
 const MAYBE_REF_OR_GETTER_OPTION_KEYS = ['method', 'baseURL', 'query', 'body', 'headers'] as const
+const INTERCEPTOR_KEYS = ['onRequest', 'onRequestError', 'onResponse', 'onResponseError'] as const
+
+type Interceptor = (context: unknown) => unknown
 
 function generateOptionSegments (opts: Record<string, any>) {
   const segments: Array<string | undefined | Record<string, string>> = [
@@ -746,13 +749,23 @@ export function _createUseFetch<
         _asyncDataOptions._keyTriggersExecute = false
       }
 
-      const asyncData = useAsyncData<_ResT, ErrorT, DataT, PickKeys, DefaultT>(key, (_, { signal }) => {
+      const asyncData = useAsyncData<_ResT, ErrorT, DataT, PickKeys, DefaultT>(key, (nuxtApp, { signal }) => {
         const _$fetch: TypedFetch = customFetch || (import.meta.server ? useRequestFetch() : $fetch)
 
         const resolvedOptions = { signal, ..._fetchOptions } as Record<string, unknown>
         for (const key of MAYBE_REF_OR_GETTER_OPTION_KEYS) {
           if (typeof resolvedOptions[key] === 'function') {
             resolvedOptions[key] = toValue(resolvedOptions[key] as () => unknown)
+          }
+        }
+
+        if (import.meta.server) {
+          const bind = (interceptor: Interceptor): Interceptor => context => nuxtApp.runWithContext(() => interceptor(context))
+          for (const key of INTERCEPTOR_KEYS) {
+            const interceptors = resolvedOptions[key] as Interceptor | Interceptor[] | undefined
+            if (interceptors) {
+              resolvedOptions[key] = Array.isArray(interceptors) ? interceptors.map(bind) : bind(interceptors)
+            }
           }
         }
 

@@ -1458,6 +1458,24 @@ describe('preserves current instance', () => {
       })
     })
   })
+
+  describe.skipIf(!oncePerContext)('with a concurrent request whose middleware has resumed', () => {
+    async function read (reader: 'handler' | 'interceptors') {
+      const [html] = await Promise.all([
+        $fetch<string>(`/instance/leftover-reader?id=${reader}`, { headers: { 'x-user': 'reader' } }),
+        $fetch<string>(`/instance/leftover-middleware?id=${reader}`, { headers: { 'x-user': 'other' } }),
+      ])
+      return parseData(html).script.state.$susers
+    }
+
+    it('should not expose its nuxt app after an await', async () => {
+      expect(await read('handler')).toEqual([asyncContext ? 'reader' : null])
+    })
+
+    it('should run `useFetch` interceptors in the nuxt app that called it', async () => {
+      expect(await read('interceptors')).toEqual(Array.from({ length: 6 }, () => 'reader'))
+    })
+  })
 })
 
 describe.skipIf(!oncePerEnv)('errors', () => {
