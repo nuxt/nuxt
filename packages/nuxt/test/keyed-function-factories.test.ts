@@ -27,6 +27,21 @@ function createMockNuxt (): Nuxt {
   } satisfies DeepPartial<Nuxt>) as unknown as Nuxt
 }
 
+it.each(['my-module/runtime/fetch', '#virtual-thing'])('should scan and transform factories from bare source %s in a subdirectory', async (source) => {
+  const factories = [{ ...fetchFactory, source }]
+  const alias = {}
+  const id = '/app/composables/nested/useFetch.ts'
+  const code = `import { createUseFetch } from '${source}'\nexport const useFetch = createUseFetch()`
+  const nuxt = createMockNuxt()
+  const scanPlugin = KeyedFunctionFactoriesScanPlugin({ factories, alias })
+  await scanPlugin.scan.call(createScanPluginContext(code, id), { id, code, nuxt, autoImportsToSources: new Map() })
+  scanPlugin.afterScan?.(nuxt)
+  expect(nuxt.options.optimization.keyedFunctions).toEqual([{ name: 'useFetch', source: id, argumentLength: 3 }])
+
+  const plugin = KeyedFunctionFactoriesPlugin({ factories, alias, getAutoImports: () => Promise.resolve([]) }).raw({}, {} as any) as any
+  expect((await plugin.transform.handler(code, id))?.code).toBe(code.replace('= createUseFetch()', '= createUseFetch.__nuxt_factory()'))
+})
+
 describe('keyed function factories scan plugin', () => {
   const factories = [fetchFactory, { name: 'createUseAsyncData', source: '#app/composables/async-data', argumentLength: 2 }, keyFactory]
   const defaultAutoImports = new Map([['createUseFetch', '#app/composables/fetch']])

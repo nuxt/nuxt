@@ -48,7 +48,7 @@ export function createScanPluginContext (code: string, filePath: string) {
 export function resolveImportPath (path: string, alias: Record<string, string>, importer: string) {
   if (isAbsolute(path)) { return path }
   const resolved = resolveAlias(path, alias)
-  return isAbsolute(resolved) ? resolved : join(parse(importer).dir, resolved)
+  return /^\.{1,2}(?:\/|$)/.test(resolved) ? join(parse(importer).dir, resolved) : resolved
 }
 
 export function matchWithStringOrRegex (value: string, matcher: string | RegExp) {
