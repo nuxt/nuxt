@@ -38,6 +38,37 @@ describe('useFetch', () => {
   beforeEach(() => {
     clearNuxtData()
   })
+  it('should map cache: false to no-store and preserve explicit cache modes', async () => {
+    const customFetch = vi.fn().mockResolvedValue('ok')
+    const cache = ref<false | 'reload'>(false)
+    const options = { $fetch: customFetch as unknown as typeof $fetch, watch: false as const }
+
+    await useFetch('/api/test', { ...options, key: 'cache-disabled', cache: false })
+    expect(customFetch).toHaveBeenLastCalledWith('/api/test', expect.objectContaining({ cache: 'no-store' }))
+
+    const { refresh } = await useFetch('/api/test', { ...options, key: 'cache-reactive', cache })
+    expect(customFetch).toHaveBeenLastCalledWith('/api/test', expect.objectContaining({ cache: 'no-store' }))
+
+    cache.value = 'reload'
+    await refresh()
+    expect(customFetch).toHaveBeenLastCalledWith('/api/test', expect.objectContaining({ cache: 'reload' }))
+  })
+
+  it('should ignore cache: true for backwards compatibility', async () => {
+    const customFetch = vi.fn().mockResolvedValue('ok')
+
+    await useFetch('/api/test', {
+      key: 'cache-true',
+      cache: true as unknown as false,
+      $fetch: customFetch as unknown as typeof $fetch,
+    })
+
+    expect(customFetch).toHaveBeenLastCalledWith(
+      '/api/test',
+      expect.objectContaining({ cache: undefined }),
+    )
+  })
+
   it('should match with/without computed values', async () => {
     const nuxtApp = useNuxtApp()
     const getPayloadEntries = () => Object.keys(nuxtApp.payload.data).length
