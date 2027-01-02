@@ -140,6 +140,57 @@ describe('`useSession`', () => {
   })
 })
 
+describe('a request replaced while it is handled', () => {
+  async function signedIn () {
+    const first = event()
+    await updateSession(first, config, { user: 'daniel' })
+    return event(sessionCookie(first))
+  }
+
+  function replaceRequest (e: RequestEvent, cookie?: string) {
+    Object.assign(e, { req: new Request(e.req.url, { headers: cookie ? { cookie } : undefined }) })
+  }
+
+  it('starts an empty session when the cookie is removed, and leaves the response cookie alone', async () => {
+    const e = await signedIn()
+    expect((await getSession(e, config)).data).toEqual({ user: 'daniel' })
+
+    replaceRequest(e)
+    expect((await getSession(e, config)).data).toEqual({})
+    expect((await useSession(e, config)).data).toEqual({})
+    expect(e.res.headers.getSetCookie()).toEqual([])
+  })
+
+  it('starts an empty session when the data was set for a request without a cookie', async () => {
+    const e = event()
+    await updateSession(e, config, { user: 'daniel' })
+    const cookie = sessionCookie(e)
+
+    replaceRequest(e)
+    expect((await getSession(e, config)).data).toEqual({})
+    expect(sessionCookie(e)).toBe(cookie)
+  })
+
+  it('keeps an update or a clear when the cookie is kept', async () => {
+    const updated = await signedIn()
+    await updateSession(updated, config, { visits: 1 })
+    replaceRequest(updated, updated.req.headers.get('cookie')!)
+    expect((await getSession(updated, config)).data).toEqual({ user: 'daniel', visits: 1 })
+
+    const cleared = await signedIn()
+    await clearSession(cleared, config)
+    replaceRequest(cleared, cleared.req.headers.get('cookie')!)
+    expect((await getSession(cleared, config)).data).toEqual({})
+  })
+
+  it('keeps the session when only the request object is replaced', async () => {
+    const e = event()
+    await updateSession(e, config, { user: 'daniel' })
+    Object.assign(e, { req: new Proxy(e.req, { get: (target, key) => Reflect.get(target, key, target) }) })
+    expect((await getSession(e, config)).data).toEqual({ user: 'daniel' })
+  })
+})
+
 describe('an untrustworthy cookie', () => {
   it('is replaced when it was sealed with another password', async () => {
     const first = event()

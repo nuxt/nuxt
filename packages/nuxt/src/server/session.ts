@@ -69,6 +69,8 @@ const MAX_COOKIE_BYTES = 4096
 interface SessionEntry {
   loading: Promise<Session<any>>
   session?: Session<any>
+  headers: Headers
+  sealed: string | undefined
 }
 
 const sessionCache = new WeakMap<object, Map<string, SessionEntry>>()
@@ -129,29 +131,35 @@ export async function useSession<T extends SessionData = SessionData> (event: Se
  * sealed into the response when there is no cookie or it cannot be unsealed.
  * Unsealed once per request.
  *
+ * In a cached route, the session is empty unless its cookie is part of the cache key.
+ *
  * @since 4.6.0
  */
 export function getSession<T extends SessionData = SessionData> (event: SessionEvent, config: SessionConfig = {}): Promise<Session<T>> {
   const name = config.name ?? DEFAULT_NAME
   const sessions = sessionsOf(event)
-  let entry = sessions.get(name)
-  if (!entry) {
-    const loading = loadSession(event, config)
-    entry = { loading }
-    sessions.set(name, entry)
-    loading.then((session) => { entry!.session = session }, () => sessions.delete(name))
+  const sealed = getCookie(event, name)
+  const loaded = sessions.get(name)
+  // a cached route replaces the request of its event with one that carries only what the cache is keyed on
+  if (loaded && loaded.sealed === sealed && (sealed || loaded.headers === event.req.headers)) {
+    return loaded.loading as Promise<Session<T>>
   }
-  return entry.loading as Promise<Session<T>>
+  const loading = loadSession<T>(event, config, sealed, !loaded)
+  const entry: SessionEntry = { loading, headers: event.req.headers, sealed }
+  sessions.set(name, entry)
+  loading.then((session) => { entry.session = session }, () => sessions.delete(name))
+  return loading
 }
 
-async function loadSession<T extends SessionData> (event: SessionEvent, config: SessionConfig): Promise<Session<T>> {
-  const sealed = getCookie(event, config.name ?? DEFAULT_NAME)
+async function loadSession<T extends SessionData> (event: SessionEvent, config: SessionConfig, sealed: string | undefined, persist: boolean): Promise<Session<T>> {
   const unsealed = sealed ? await unsealSession<T>(sealed, config) : undefined
   if (unsealed) {
     return unsealed
   }
   const session: Session<T> = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  await sealSession(event, config, session)
+  if (persist) {
+    await sealSession(event, config, session)
+  }
   return session
 }
 
@@ -178,7 +186,7 @@ export async function updateSession<T extends SessionData = SessionData> (event:
 export function clearSession (event: SessionEvent, config: SessionConfig = {}): Promise<void> {
   const name = config.name ?? DEFAULT_NAME
   const session: Session = { id: globalThis.crypto.randomUUID(), data: Object.create(null) }
-  sessionsOf(event).set(name, { loading: Promise.resolve(session), session })
+  sessionsOf(event).set(name, { loading: Promise.resolve(session), session, headers: event.req.headers, sealed: getCookie(event, name) })
   setSessionCookie(event, name, '', { ...cookieOptions(config), maxAge: 0 })
   return Promise.resolve()
 }
